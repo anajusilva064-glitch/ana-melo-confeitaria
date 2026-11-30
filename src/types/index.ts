@@ -143,6 +143,15 @@ export type FinancialTransaction = {
   relatedOrderId?: string;
 };
 
+export type ProductionTask = {
+  id: string;
+  date: string; // formato YYYY-MM-DD (ex: '2026-11-30')
+  group?: string; // seção/categoria opcional (ex: 'Massas', 'Recheios', 'Massas Bolo', 'Enrolar', etc.)
+  title: string; // ex: '6 ninho', '4 massas brancas casamento'
+  completed: boolean;
+  createdAt: string;
+};
+
 export type StoreSettings = {
   storeName: string;
   tagline: string;

@@ -6,6 +6,7 @@ import {
   Order,
   FinancialTransaction,
   StoreSettings,
+  ProductionTask,
 } from '@/types';
 
 export const initialSettings: StoreSettings = {
@@ -685,4 +686,23 @@ export const initialOrders: Order[] = [
 export const initialTransactions: FinancialTransaction[] = [
   { id: 'tr-1', type: 'income', category: 'Vendas de Encomendas', description: 'Pedido #101 - Cento de Doces Gourmet', amount: 190.00, date: '2026-11-17T09:00:00Z', relatedOrderId: 'ord-101' },
   { id: 'tr-2', type: 'expense', category: 'Insumos', description: 'Compra de Chocolate Nobre, Leite Moça e Forminhas', amount: 220.00, date: '2026-11-16T14:00:00Z' },
+];
+
+export const initialProductionTasks: ProductionTask[] = [
+  // Segunda-feira - 30/11
+  { id: 'task-init-1', date: '2026-11-30', group: 'Massas', title: '6 ninho', completed: false, createdAt: '2026-11-30T10:27:00Z' },
+  { id: 'task-init-2', date: '2026-11-30', group: 'Massas', title: '6 brigadeiro', completed: false, createdAt: '2026-11-30T10:27:01Z' },
+  { id: 'task-init-3', date: '2026-11-30', group: 'Massas', title: '6 beijinho', completed: false, createdAt: '2026-11-30T10:27:02Z' },
+  { id: 'task-init-4', date: '2026-11-30', group: 'Recheios', title: '2 brigadeiros', completed: false, createdAt: '2026-11-30T10:27:03Z' },
+  { id: 'task-init-5', date: '2026-11-30', group: 'Recheios', title: '2 beijinhos', completed: false, createdAt: '2026-11-30T10:27:04Z' },
+
+  // Terça-feira - 01/12
+  { id: 'task-init-6', date: '2026-12-01', group: '', title: '6 ninho', completed: false, createdAt: '2026-11-30T10:27:05Z' },
+  { id: 'task-init-7', date: '2026-12-01', group: '', title: '7 brigadeiro', completed: false, createdAt: '2026-11-30T10:27:06Z' },
+  { id: 'task-init-8', date: '2026-12-01', group: '', title: '6 beijinhos', completed: false, createdAt: '2026-11-30T10:27:07Z' },
+  { id: 'task-init-9', date: '2026-12-01', group: '', title: '2 paçoca', completed: false, createdAt: '2026-11-30T10:27:08Z' },
+
+  // Quarta-feira - 02/12
+  { id: 'task-init-10', date: '2026-12-02', group: 'Massas Bolo', title: '4 massas brancas casamento', completed: false, createdAt: '2026-11-30T10:27:09Z' },
+  { id: 'task-init-11', date: '2026-12-02', group: 'Massas Bolo', title: '1 massa redonda', completed: false, createdAt: '2026-11-30T10:27:10Z' },
 ];

@@ -12,6 +12,7 @@ import {
   FinancialTransaction,
   StoreSettings,
   BlockedDate,
+  ProductionTask,
 } from '@/types';
 import {
   initialCategories,
@@ -21,6 +22,7 @@ import {
   initialOrders,
   initialTransactions,
   initialSettings,
+  initialProductionTasks,
 } from '@/lib/mock-data';
 
 type StoreContextType = {
@@ -69,6 +71,15 @@ type StoreContextType = {
   addTransaction: (tx: Omit<FinancialTransaction, 'id'>) => void;
   deleteTransaction: (id: string) => void;
 
+  // To-Do Semanal de Produção (separado do calendário de encomendas)
+  productionTasks: ProductionTask[];
+  addProductionTask: (task: Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }) => void;
+  addProductionTasksBulk: (tasks: Array<Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }>) => void;
+  toggleProductionTask: (id: string) => void;
+  updateProductionTask: (id: string, updates: Partial<Omit<ProductionTask, 'id'>>) => void;
+  deleteProductionTask: (id: string) => void;
+  clearCompletedProductionTasks: (dates?: string[]) => void;
+
   // Carrinho do Cliente
   cart: OrderItem[];
   addToCart: (item: Omit<OrderItem, 'id'>) => void;
@@ -99,6 +110,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ingredients, setIngredients] = useState<Ingredient[]>(initialIngredients);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
+  const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
 
   // Carrinho e Modais
   const [cart, setCart] = useState<OrderItem[]>([]);
@@ -200,6 +212,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setTransactions(initialTransactions);
       }
 
+      const savedProductionTasks = localStorage.getItem('ana_melo_production_tasks_v1');
+      if (savedProductionTasks) {
+        setProductionTasks(JSON.parse(savedProductionTasks));
+      } else {
+        setProductionTasks(initialProductionTasks);
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -245,6 +264,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!isClient) return;
     localStorage.setItem('ana_melo_transactions_v5', JSON.stringify(transactions));
   }, [transactions, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    localStorage.setItem('ana_melo_production_tasks_v1', JSON.stringify(productionTasks));
+  }, [productionTasks, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -576,6 +600,76 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setTransactions((prev) => prev.filter((t) => t.id !== id));
   };
 
+  // Funções do To-Do Semanal de Produção
+  const addProductionTask = (
+    task: Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }
+  ) => {
+    const newTask: ProductionTask = {
+      ...task,
+      group: task.group?.trim() || '',
+      title: task.title.trim(),
+      completed: task.completed ?? false,
+      id: `task-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    if (!newTask.title) return;
+    setProductionTasks((prev) => [...prev, newTask]);
+  };
+
+  const addProductionTasksBulk = (
+    tasks: Array<Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }>
+  ) => {
+    const now = Date.now();
+    const newTasks: ProductionTask[] = tasks
+      .filter((t) => t.title.trim().length > 0)
+      .map((t, idx) => ({
+        ...t,
+        group: t.group?.trim() || '',
+        title: t.title.trim(),
+        completed: t.completed ?? false,
+        id: `task-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date(now + idx).toISOString(),
+      }));
+    if (newTasks.length === 0) return;
+    setProductionTasks((prev) => [...prev, ...newTasks]);
+  };
+
+  const toggleProductionTask = (id: string) => {
+    setProductionTasks((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
+    );
+  };
+
+  const updateProductionTask = (id: string, updates: Partial<Omit<ProductionTask, 'id'>>) => {
+    setProductionTasks((prev) =>
+      prev.map((t) => {
+        if (t.id !== id) return t;
+        return {
+          ...t,
+          ...updates,
+          group: updates.group !== undefined ? updates.group.trim() : t.group,
+          title: updates.title !== undefined ? updates.title.trim() : t.title,
+        };
+      })
+    );
+  };
+
+  const deleteProductionTask = (id: string) => {
+    setProductionTasks((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const clearCompletedProductionTasks = (dates?: string[]) => {
+    setProductionTasks((prev) =>
+      prev.filter((t) => {
+        if (!t.completed) return true;
+        if (dates && dates.length > 0) {
+          return !dates.includes(t.date);
+        }
+        return false;
+      })
+    );
+  };
+
   // Funções do Carrinho
   const addToCart = (item: Omit<OrderItem, 'id'>) => {
     const newItem: OrderItem = { ...item, id: `cart-${Date.now()}-${Math.random().toString(36).substr(2, 4)}` };
@@ -648,6 +742,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         transactions,
         addTransaction,
         deleteTransaction,
+        productionTasks,
+        addProductionTask,
+        addProductionTasksBulk,
+        toggleProductionTask,
+        updateProductionTask,
+        deleteProductionTask,
+        clearCompletedProductionTasks,
         cart,
         addToCart,
         removeFromCart,

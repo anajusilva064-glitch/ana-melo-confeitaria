@@ -14,16 +14,24 @@ import {
   Cake,
   ArrowUpRight,
   Plus,
+  SquareCheck,
 } from 'lucide-react';
+import WeeklyProductionTodo from '@/components/admin/WeeklyProductionTodo';
 
 export default function AdminDashboardPage() {
-  const { orders, ingredients, transactions, products } = useStore();
+  const { orders, ingredients, transactions, productionTasks } = useStore();
 
-  // Métricas do dia
-  const [today, setToday] = React.useState('2026-11-17');
+  // Métricas do dia (usando data local do navegador)
+  const [today, setToday] = React.useState('2026-11-30');
   React.useEffect(() => {
-    setToday(new Date().toISOString().split('T')[0]);
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    const d = String(now.getDate()).padStart(2, '0');
+    setToday(`${y}-${m}-${d}`);
   }, []);
+  const todayTasks = productionTasks.filter((t) => t.date === today);
+  const todayPendingTasks = todayTasks.filter((t) => !t.completed);
   const todayOrders = orders.filter((o) => o.createdAt.startsWith(today));
   const todayRevenue = todayOrders
     .filter((o) => o.paymentStatus === 'paid')
@@ -82,7 +90,7 @@ export default function AdminDashboardPage() {
       </div>
 
       {/* KPI Stats Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {/* Vendas Hoje */}
         <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-2xs space-y-3">
           <div className="flex items-center justify-between">
@@ -188,6 +196,36 @@ export default function AdminDashboardPage() {
             </span>
           </div>
         </div>
+
+        {/* Tarefas de Produção Hoje (To-Do) */}
+        <a
+          href="#todo-semanal"
+          className="p-5 rounded-2xl bg-white border border-stone-200 shadow-2xs space-y-3 hover:border-[#C69255] transition-all block"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-stone-500">To-Do de Produção Hoje</span>
+            <div className="w-8 h-8 rounded-lg bg-[#FAF0E2] text-[#9A6B32] flex items-center justify-center">
+              <SquareCheck className="w-4 h-4" />
+            </div>
+          </div>
+          <div>
+            <span className="text-2xl font-bold text-stone-900 font-sans">
+              {todayPendingTasks.length}
+            </span>
+            <span className="block text-[11px] text-[#9A6B32] font-medium mt-0.5">
+              {todayTasks.length === 0
+                ? 'Nenhuma tarefa para hoje'
+                : todayPendingTasks.length === 0
+                ? 'Todas as tarefas de hoje concluídas!'
+                : `pendente(s) de ${todayTasks.length} hoje`}
+            </span>
+          </div>
+        </a>
+      </div>
+
+      {/* To-Do Semanal de Produção (Separado do Calendário de Encomendas) */}
+      <div id="todo-semanal" className="scroll-mt-6">
+        <WeeklyProductionTodo />
       </div>
 
       {/* Main Grid: Pedidos Recentes & Alertas de Estoque */}
