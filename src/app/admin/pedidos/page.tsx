@@ -9,14 +9,15 @@ import {
   Printer,
   ChevronRight,
   ChevronLeft,
-  Calendar,
   X,
   Send,
   Check,
   ArrowRight,
-  ShoppingBag,
   Bike,
   Store,
+  Ban,
+  Trash2,
+  RotateCcw,
 } from 'lucide-react';
 import { sendAutomaticWhatsAppNotification } from '@/lib/whatsapp';
 
@@ -28,13 +29,24 @@ const columns: { id: OrderStatus; title: string; color: string; badgeColor: stri
 ];
 
 export default function AdminPedidosKanbanPage() {
-  const { orders, updateOrderStatus, settings } = useStore();
+  const { orders, updateOrderStatus, deleteOrder, settings } = useStore();
   const [selectedOrderForPrint, setSelectedOrderForPrint] = useState<Order | null>(null);
   const [notificationSuccess, setNotificationSuccess] = useState<string | null>(null);
+  const [showCancelled, setShowCancelled] = useState(false);
 
-  // Filtro Estrito: Apenas Pedidos de Pronta Entrega (Cozinha Imediata / Delivery na hora)
-  // Encomendas antecipadas, bolos decorados e pedidos da planilha do parceiro (#EX-) ficam 100% no Calendário
+  // Filtro Estrito: Apenas Pedidos de Pronta Entrega
   const immediateOrders = orders.filter(isImmediateOrder);
+  const cancelledOrders = immediateOrders.filter((o) => o.orderStatus === 'cancelled');
+
+  const handleCancelOrder = (order: Order) => {
+    if (!confirm(`Cancelar o pedido ${order.orderNumber} de ${order.customerName}?`)) return;
+    updateOrderStatus(order.id, 'cancelled');
+  };
+
+  const handleDeleteOrder = (order: Order) => {
+    if (!confirm(`Excluir definitivamente o pedido ${order.orderNumber} de ${order.customerName}?`)) return;
+    deleteOrder(order.id);
+  };
 
   const handleNotifyCustomer = async (order: Order) => {
     const result = await sendAutomaticWhatsAppNotification(
@@ -166,39 +178,60 @@ export default function AdminPedidosKanbanPage() {
                         )}
 
                         {/* Actions */}
-                        <div className="pt-2 border-t border-[#F2E8DF] flex items-center justify-between gap-1 text-xs">
+                        <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-1 text-xs">
                           <div className="flex items-center gap-1">
                             <button
+                              type="button"
                               onClick={() => setSelectedOrderForPrint(order)}
-                              title="Imprimir Comanda"
-                              className="p-1.5 rounded-lg bg-[#FAF7F3] hover:bg-[#EFE4D8] text-[#3D1F0D]"
+                              title="Imprimir"
+                              className="p-1.5 rounded-lg bg-stone-50 hover:bg-stone-100 text-stone-600 cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleNotifyCustomer(order)}
-                              title="Enviar Notificação WhatsApp"
-                              className={`p-1.5 rounded-lg flex items-center gap-1 ${
-                                justNotified ? 'bg-emerald-100 text-emerald-800' : 'bg-[#FAF7F3] text-[#5A3821]'
+                              title="WhatsApp"
+                              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer ${
+                                justNotified ? 'bg-emerald-100 text-emerald-700' : 'bg-stone-50 hover:bg-stone-100 text-stone-600'
                               }`}
                             >
                               {justNotified ? <Check className="w-3.5 h-3.5" /> : <Send className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCancelOrder(order)}
+                              title="Cancelar pedido"
+                              className="p-1.5 rounded-lg bg-stone-50 hover:bg-rose-50 text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteOrder(order)}
+                              title="Excluir pedido"
+                              className="p-1.5 rounded-lg bg-stone-50 hover:bg-rose-50 text-stone-400 hover:text-rose-600 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
                           <div className="flex items-center gap-1">
                             {prevStatus && (
                               <button
+                                type="button"
                                 onClick={() => updateOrderStatus(order.id, prevStatus)}
-                                className="p-1.5 rounded-lg bg-[#FAF7F3] text-[#7A5A43] hover:bg-[#EFE4D8]"
+                                title="Voltar etapa"
+                                className="p-1.5 rounded-lg bg-stone-50 text-stone-600 hover:bg-stone-100 cursor-pointer"
                               >
                                 <ChevronLeft className="w-3.5 h-3.5" />
                               </button>
                             )}
                             {nextStatus && (
                               <button
+                                type="button"
                                 onClick={() => updateOrderStatus(order.id, nextStatus)}
-                                className="px-2.5 py-1 rounded-lg bg-[#3D1F0D] hover:bg-[#2C1407] text-[#FAF7F3] text-[11px] font-semibold flex items-center gap-1"
+                                className="px-2.5 py-1 rounded-lg bg-[#2E1609] hover:bg-[#4A2810] text-white text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                               >
                                 <span>Avançar</span>
                                 <ChevronRight className="w-3 h-3" />
@@ -215,6 +248,65 @@ export default function AdminPedidosKanbanPage() {
           );
         })}
       </div>
+
+      {/* Pedidos Cancelados (se houver) */}
+      {cancelledOrders.length > 0 && (
+        <div className="bg-white rounded-xl border border-stone-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowCancelled((v) => !v)}
+            className="w-full px-4 py-3 flex items-center justify-between text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors cursor-pointer"
+          >
+            <span>Cancelados ({cancelledOrders.length})</span>
+            <span className="text-[11px] text-stone-400">
+              {showCancelled ? 'Ocultar' : 'Mostrar'}
+            </span>
+          </button>
+
+          {showCancelled && (
+            <div className="divide-y divide-stone-100 border-t border-stone-100">
+              {cancelledOrders.map((order) => (
+                <div
+                  key={order.id}
+                  className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
+                >
+                  <div className="min-w-0">
+                    <span className="font-semibold text-stone-500 line-through">
+                      {order.orderNumber} · {order.customerName}
+                    </span>
+                    <span className="block text-[11px] text-stone-400 truncate">
+                      {order.items.map((i) => `${i.quantity}x ${i.productName}`).join(', ')}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-stone-400 line-through tabular-nums">
+                      {formatCurrency(order.totalAmount)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => updateOrderStatus(order.id, 'received')}
+                      title="Reativar pedido"
+                      className="px-2 py-1 rounded-md border border-stone-200 hover:bg-stone-50 text-stone-600 flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reativar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteOrder(order)}
+                      title="Excluir"
+                      className="p-1.5 rounded-md text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Comanda Modal */}
       {selectedOrderForPrint && (
