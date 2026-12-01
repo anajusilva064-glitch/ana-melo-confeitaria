@@ -215,6 +215,8 @@ export default function CartDrawer() {
       }
 
       // 2. Registra o pedido no StoreContext
+      // Pedidos pelo site: sinal de 50% já contabiliza automaticamente na entrada, e o restante entra automaticamente na entrega
+      const todayLocal = getLocalDateString();
       const createdOrder = addOrder({
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
@@ -224,19 +226,20 @@ export default function CartDrawer() {
         deliveryAddress: !isPreOrderCart && deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
         deliveryNeighborhood: !isPreOrderCart && deliveryType === 'delivery' ? deliveryNeighborhood.trim() : undefined,
         deliveryFee,
-        scheduledDate: isPreOrderCart ? scheduledDate : getLocalDateString(),
+        scheduledDate: isPreOrderCart ? scheduledDate : todayLocal,
         scheduledTime: isPreOrderCart ? scheduledTime : 'Imediato (30-50 min)',
         items: cart,
         totalAmount: grandTotal,
         paymentMethod: paymentMethod === 'card_link' ? 'card_link' : 'pix',
-        paymentStatus: 'pending',
+        paymentStatus: isHalfDeposit ? 'pending' : 'paid',
         orderStatus: 'received',
         notes: notes.trim() || undefined,
         paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
         depositAmount: isHalfDeposit ? amountToPayNow : undefined,
-        depositPaid: false,
+        depositPaid: isHalfDeposit ? true : undefined,
         remainingAmount: isHalfDeposit ? remainingAmount : undefined,
         remainingPaid: false,
+        paidAt: todayLocal,
         pixPayload: pixPayload || undefined,
         cardPaymentUrl: paymentMethod === 'card_link' ? settings.cardPaymentLink : undefined,
       });

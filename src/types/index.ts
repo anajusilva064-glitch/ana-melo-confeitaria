@@ -126,6 +126,8 @@ export type Order = {
   depositPaid?: boolean;
   remainingAmount?: number;
   remainingPaid?: boolean;
+  paymentConfirmedByUser?: boolean; // confirmação manual (obrigatória para acerto quinzenal do parceiro)
+  paidAt?: string; // data YYYY-MM-DD em que o pagamento entrou no caixa
 
   // Links e Códigos de Pagamento Direto
   pixPayload?: string;

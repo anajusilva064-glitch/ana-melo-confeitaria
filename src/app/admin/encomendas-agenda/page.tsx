@@ -70,6 +70,7 @@ export default function AdminEncomendasAgendaPage() {
     isSyncingPartnerSpreadsheet,
     lastSpreadsheetSync,
     settings,
+    markOrderPaymentStatus,
     markOrderDepositPaid,
     markOrderRemainingPaid,
     addBlockedDate,
@@ -202,7 +203,7 @@ export default function AdminEncomendasAgendaPage() {
     setTimeout(() => setSyncToast(null), 3000);
   };
 
-  // Formulário de Nova Encomenda
+  // Formulário de Nova Encomenda (WhatsApp / Boca a Boca / Loja / Parceiro)
   const [newOrderForm, setNewOrderForm] = useState({
     customerName: '',
     customerPhone: '',
@@ -211,7 +212,8 @@ export default function AdminEncomendasAgendaPage() {
     productName: 'Cento de Doces Gourmet de Festa (100 unidades)',
     totalAmount: 190.0,
     notes: '',
-    source: 'partner_excel' as 'partner_excel' | 'storefront',
+    source: 'direct_whatsapp' as 'direct_whatsapp' | 'storefront' | 'partner_excel',
+    paymentOption: 'half_paid' as 'pending' | 'half_paid' | 'full_paid',
   });
 
   // Sincroniza mês, ano e data de hoje dinamicamente com o relógio local do dispositivo
@@ -351,21 +353,38 @@ export default function AdminEncomendasAgendaPage() {
     }
   };
 
-  // Criação rápida de encomenda
+  // Criação rápida de encomenda (WhatsApp / Boca a Boca / Loja / Parceiro)
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newOrderForm.customerName.trim()) return;
 
+    const total = Number(newOrderForm.totalAmount) || 150.0;
+    const isPartner = newOrderForm.source === 'partner_excel';
+    const half = Math.round((total / 2) * 100) / 100;
+    const rem = Math.max(0, Math.round((total - half) * 100) / 100);
+    const todayLocal = getLocalDateString();
+
+    const isFullPaid = !isPartner && newOrderForm.paymentOption === 'full_paid';
+    const isHalfPaid = !isPartner && newOrderForm.paymentOption === 'half_paid';
+
     addOrder({
       customerName: newOrderForm.customerName,
       customerPhone: newOrderForm.customerPhone || 'Não informado',
+      isPreOrder: true,
       scheduledDate: newOrderForm.scheduledDate,
       scheduledTime: newOrderForm.scheduledTime,
       deliveryType: 'pickup',
       deliveryFee: 0,
-      totalAmount: Number(newOrderForm.totalAmount) || 150.0,
+      totalAmount: total,
       paymentMethod: 'pix',
-      paymentStatus: 'paid',
+      paymentScheme: isPartner ? 'full' : isFullPaid ? 'full' : 'half_deposit',
+      depositAmount: isPartner ? undefined : isFullPaid ? undefined : half,
+      depositPaid: isPartner ? false : isFullPaid || isHalfPaid,
+      remainingAmount: isPartner ? undefined : isFullPaid ? undefined : rem,
+      remainingPaid: isPartner ? false : isFullPaid,
+      paymentStatus: isFullPaid ? 'paid' : 'pending',
+      paymentConfirmedByUser: isFullPaid || isHalfPaid,
+      paidAt: isFullPaid || isHalfPaid ? todayLocal : undefined,
       orderStatus: 'received',
       source: newOrderForm.source,
       notes: newOrderForm.notes,
@@ -375,14 +394,20 @@ export default function AdminEncomendasAgendaPage() {
           productId: 'prod-cento-tradicional',
           productName: newOrderForm.productName,
           quantity: 1,
-          unitPrice: Number(newOrderForm.totalAmount) || 150.0,
-          totalPrice: Number(newOrderForm.totalAmount) || 150.0,
+          unitPrice: total,
+          totalPrice: total,
         },
       ],
     });
 
+    setNewOrderForm((prev) => ({
+      ...prev,
+      customerName: '',
+      customerPhone: '',
+      notes: '',
+    }));
     setIsAddModalOpen(false);
-    setSyncToast('Nova encomenda adicionada com sucesso!');
+    setSyncToast('Nova encomenda adicionada na agenda e no financeiro!');
     setTimeout(() => setSyncToast(null), 3000);
   };
 
@@ -1247,78 +1272,148 @@ export default function AdminEncomendasAgendaPage() {
                   </span>
                 </div>
 
-                {selectedOrderDetails.paymentScheme === 'half_deposit' ? (
-                  <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#E8D5C4]">
-                    {/* Sinal 50% */}
-                    <div className="p-2.5 rounded-xl bg-white border border-[#D5BFA8] space-y-1.5">
-                      <div className="text-[10px] text-[#7A5A43] font-semibold">
-                        Sinal de 50% (Reserva da Data):
-                      </div>
-                      <div className="font-bold text-sm text-[#2E1609]">
-                        {formatCurrency(
-                          selectedOrderDetails.depositAmount ?? selectedOrderDetails.totalAmount * 0.5
-                        )}
+                {selectedOrderDetails.source === 'partner_excel' ? (
+                  <div className="pt-2 border-t border-[#E8D5C4] space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-semibold text-[#2E1609] block">
+                          Pagamento Quinzenal do Parceiro
+                        </span>
+                        <span className="text-[10px] text-[#7A5A43]">
+                          Entregar não contabiliza no caixa — só quando o parceiro acertar a quinzena.
+                        </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => {
-                          const nextVal = !selectedOrderDetails.depositPaid;
-                          markOrderDepositPaid(selectedOrderDetails.id, nextVal);
+                          const nextStatus =
+                            selectedOrderDetails.paymentStatus === 'paid' ? 'pending' : 'paid';
+                          markOrderPaymentStatus(selectedOrderDetails.id, nextStatus);
                           setSelectedOrderDetails((prev) =>
-                            prev ? { ...prev, depositPaid: nextVal } : null
+                            prev
+                              ? {
+                                  ...prev,
+                                  paymentStatus: nextStatus,
+                                  paymentConfirmedByUser: nextStatus === 'paid',
+                                }
+                              : null
                           );
                         }}
-                        className={`w-full py-1.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-                          selectedOrderDetails.depositPaid
+                        className={`px-3 py-1.5 rounded-lg text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+                          selectedOrderDetails.paymentStatus === 'paid'
                             ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
                             : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
                         }`}
                       >
-                        {selectedOrderDetails.depositPaid ? '✓ Sinal 50% Pago' : 'Marcar Sinal Pago'}
-                      </button>
-                    </div>
-
-                    {/* Restante 50% */}
-                    <div className="p-2.5 rounded-xl bg-white border border-[#D5BFA8] space-y-1.5">
-                      <div className="text-[10px] text-[#7A5A43] font-semibold">
-                        Restante na Véspera (50%):
-                      </div>
-                      <div className="font-bold text-sm text-[#2E1609]">
-                        {formatCurrency(
-                          selectedOrderDetails.remainingAmount ?? selectedOrderDetails.totalAmount * 0.5
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const nextVal = !selectedOrderDetails.remainingPaid;
-                          markOrderRemainingPaid(selectedOrderDetails.id, nextVal);
-                          setSelectedOrderDetails((prev) =>
-                            prev ? { ...prev, remainingPaid: nextVal } : null
-                          );
-                        }}
-                        className={`w-full py-1.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-                          selectedOrderDetails.remainingPaid
-                            ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                            : 'bg-stone-200 text-stone-800 hover:bg-stone-300'
-                        }`}
-                      >
-                        {selectedOrderDetails.remainingPaid ? '✓ Restante Quitado' : 'Marcar Restante Pago'}
+                        {selectedOrderDetails.paymentStatus === 'paid'
+                          ? '✓ Acerto Pago'
+                          : 'Marcar Acerto Pago'}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div className="pt-2 border-t border-[#E8D5C4] flex items-center justify-between text-xs">
-                    <span className="text-[#7A5A43]">Condição: Quitação Integral (100%)</span>
-                    <span
-                      className={`px-2 py-0.5 rounded-full font-bold text-[10px] ${
-                        selectedOrderDetails.paymentStatus === 'paid'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-amber-100 text-amber-900'
-                      }`}
-                    >
-                      {selectedOrderDetails.paymentStatus === 'paid' ? 'Pago' : 'Aguardando Pagamento'}
-                    </span>
+                  <div className="space-y-2.5 pt-2 border-t border-[#E8D5C4]">
+                    {selectedOrderDetails.source === 'storefront' && (
+                      <div className="text-[10px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                        Pedido pelo site: o sinal (50%) entra automaticamente e o restante entra no caixa ao marcar como <strong>Entregue</strong>.
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 gap-2">
+                      {/* Sinal 50% */}
+                      <div className="p-2.5 rounded-xl bg-white border border-[#D5BFA8] space-y-1.5">
+                        <div className="text-[10px] text-[#7A5A43] font-semibold">
+                          Sinal de 50%:
+                        </div>
+                        <div className="font-bold text-sm text-[#2E1609]">
+                          {formatCurrency(
+                            selectedOrderDetails.depositAmount ?? selectedOrderDetails.totalAmount * 0.5
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextVal = !(
+                              selectedOrderDetails.depositPaid ||
+                              selectedOrderDetails.paymentStatus === 'paid'
+                            );
+                            markOrderDepositPaid(selectedOrderDetails.id, nextVal);
+                            setSelectedOrderDetails((prev) =>
+                              prev
+                                ? {
+                                    ...prev,
+                                    paymentScheme: 'half_deposit',
+                                    depositPaid: nextVal,
+                                    paymentStatus:
+                                      nextVal && prev.remainingPaid ? 'paid' : 'pending',
+                                  }
+                                : null
+                            );
+                          }}
+                          className={`w-full py-1.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                            selectedOrderDetails.depositPaid ||
+                            selectedOrderDetails.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : 'bg-amber-100 text-amber-900 hover:bg-amber-200'
+                          }`}
+                        >
+                          {selectedOrderDetails.depositPaid ||
+                          selectedOrderDetails.paymentStatus === 'paid'
+                            ? '✓ Sinal 50% Pago'
+                            : 'Marcar Sinal Pago'}
+                        </button>
+                      </div>
+
+                      {/* Restante 50% / Total */}
+                      <div className="p-2.5 rounded-xl bg-white border border-[#D5BFA8] space-y-1.5">
+                        <div className="text-[10px] text-[#7A5A43] font-semibold">
+                          Restante (Quitar Total):
+                        </div>
+                        <div className="font-bold text-sm text-[#2E1609]">
+                          {formatCurrency(
+                            selectedOrderDetails.remainingAmount ?? selectedOrderDetails.totalAmount * 0.5
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const isCurrentlyPaid =
+                              selectedOrderDetails.remainingPaid ||
+                              selectedOrderDetails.paymentStatus === 'paid';
+                            if (isCurrentlyPaid) {
+                              markOrderRemainingPaid(selectedOrderDetails.id, false);
+                              setSelectedOrderDetails((prev) =>
+                                prev
+                                  ? { ...prev, remainingPaid: false, paymentStatus: 'pending' }
+                                  : null
+                              );
+                            } else {
+                              markOrderPaymentStatus(selectedOrderDetails.id, 'paid');
+                              setSelectedOrderDetails((prev) =>
+                                prev
+                                  ? {
+                                      ...prev,
+                                      depositPaid: true,
+                                      remainingPaid: true,
+                                      paymentStatus: 'paid',
+                                    }
+                                  : null
+                              );
+                            }
+                          }}
+                          className={`w-full py-1.5 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+                            selectedOrderDetails.remainingPaid ||
+                            selectedOrderDetails.paymentStatus === 'paid'
+                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                              : 'bg-stone-200 text-stone-800 hover:bg-stone-300'
+                          }`}
+                        >
+                          {selectedOrderDetails.remainingPaid ||
+                          selectedOrderDetails.paymentStatus === 'paid'
+                            ? '✓ Total Quitado'
+                            : 'Marcar Total Pago'}
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1533,11 +1628,45 @@ export default function AdminEncomendasAgendaPage() {
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, source: e.target.value as any })}
                     className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
                   >
-                    <option value="partner_excel">Planilha Parceiro (Excel)</option>
-                    <option value="storefront">Loja Oficial</option>
+                    <option value="direct_whatsapp">WhatsApp / Boca a Boca</option>
+                    <option value="storefront">Loja Oficial (Site)</option>
+                    <option value="partner_excel">Parceiro (Acerto Quinzenal)</option>
                   </select>
                 </div>
               </div>
+
+              {/* Status de Pagamento Inicial */}
+              {newOrderForm.source === 'partner_excel' ? (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                  <strong>Pagamento Quinzenal:</strong> entra na previsão do mês e só contabiliza no caixa quando o parceiro acertar a quinzena.
+                </div>
+              ) : (
+                <div>
+                  <label className="block font-semibold text-[#2E1609] mb-1">Pagamento Recebido</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        { id: 'pending', label: 'A Receber (0%)' },
+                        { id: 'half_paid', label: 'Sinal 50%' },
+                        { id: 'full_paid', label: 'Total (100%)' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setNewOrderForm({ ...newOrderForm, paymentOption: opt.id })}
+                        className={`py-2 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                          newOrderForm.paymentOption === opt.id
+                            ? 'bg-[#2E1609] text-white border-[#2E1609]'
+                            : 'bg-white text-[#5A3821] border-[#D5BFA8] hover:bg-[#FAF7F3]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-[#2E1609] mb-1">Descrição / Sabores</label>

@@ -16,7 +16,7 @@ import {
   PartnerCalendarEvent,
   ProductionTask,
 } from '@/types';
-import { isNonOrderCalendarEvent } from '@/lib/utils';
+import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
 import {
   initialCategories,
   initialProducts,
@@ -63,6 +63,7 @@ type StoreContextType = {
   markOrderPaymentStatus: (id: string, paymentStatus: PaymentStatus) => void;
   markOrderDepositPaid: (id: string, depositPaid: boolean) => void;
   markOrderRemainingPaid: (id: string, remainingPaid: boolean) => void;
+  settlePartnerFortnight: (yearMonth: string, fortnight: 1 | 2 | 'all', paid: boolean) => number;
   syncPartnerSpreadsheet: () => Promise<{ success: boolean; count: number; message: string }>;
   isSyncingPartnerSpreadsheet: boolean;
   lastSpreadsheetSync: Date | null;
@@ -210,6 +211,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         : [];
 
       const savedOrders = localStorage.getItem('ana_melo_orders_v5');
+      const partnerQuinzenalMigrated = localStorage.getItem('ana_melo_partner_quinzenal_v1') === 'true';
+
       if (savedOrders) {
         const parsedOrders: Order[] = JSON.parse(savedOrders);
         // Remove automaticamente avisos/acontecimentos (ex: "INICIO FÉRIAS") que possam ter ficado em cache como encomenda
@@ -229,15 +232,41 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               });
             }
           } else {
-            validOrders.push(o);
+            // Regra quinzenal do parceiro: limpa marcação automática antiga de "paid" por data passada
+            // quando o acerto não foi confirmado manualmente pelo usuário
+            if (
+              !partnerQuinzenalMigrated &&
+              o.source === 'partner_excel' &&
+              !o.paymentConfirmedByUser &&
+              o.paymentStatus === 'paid'
+            ) {
+              validOrders.push({ ...o, paymentStatus: 'pending' });
+            } else {
+              validOrders.push(o);
+            }
           }
+        }
+
+        if (!partnerQuinzenalMigrated) {
+          try {
+            localStorage.setItem('ana_melo_partner_quinzenal_v1', 'true');
+          } catch {}
         }
 
         setOrders(validOrders);
         setPartnerEvents(migratedEvents);
       } else {
-        setOrders(initialOrders);
+        setOrders(
+          initialOrders.map((o) =>
+            o.source === 'partner_excel' && !o.paymentConfirmedByUser
+              ? { ...o, paymentStatus: 'pending' }
+              : o
+          )
+        );
         setPartnerEvents(loadedEvents);
+        try {
+          localStorage.setItem('ana_melo_partner_quinzenal_v1', 'true');
+        } catch {}
       }
 
       const savedTransactions = localStorage.getItem('ana_melo_transactions_v5');
@@ -443,6 +472,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
+        // Pedidos feitos pelo SITE: ao marcar como Entregue ('finished'), detecta automaticamente o pagamento do restante
+        // Pedidos do PARCEIRO: entregar NÃO altera pagamento (só entra no caixa quando o acerto quinzenal for registrado)
+        // Pedidos MANUAIS (WhatsApp / Boca a Boca): pagamento controlado manualmente pelo usuário
+        if (status === 'finished' && o.source === 'storefront') {
+          return {
+            ...o,
+            orderStatus: status,
+            paymentStatus: 'paid',
+            depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
+            remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
+            paidAt: o.paidAt || getLocalDateString(),
+          };
+        }
         return { ...o, orderStatus: status };
       })
     );
@@ -474,6 +516,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderPaymentStatus = (id: string, paymentStatus: PaymentStatus) => {
+    const todayLocal = getLocalDateString();
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
@@ -481,6 +524,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return {
             ...o,
             paymentStatus: 'paid',
+            paymentConfirmedByUser: true,
+            paidAt: todayLocal,
             depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
             remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
           };
@@ -488,6 +533,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         return {
           ...o,
           paymentStatus: 'pending',
+          paymentConfirmedByUser: false,
+          paidAt: undefined,
           depositPaid: false,
           remainingPaid: false,
         };
@@ -496,6 +543,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderDepositPaid = (id: string, depositPaid: boolean) => {
+    const todayLocal = getLocalDateString();
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
@@ -508,6 +556,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           depositAmount,
           remainingAmount,
           depositPaid,
+          paymentConfirmedByUser: depositPaid || (o.remainingPaid ?? false),
+          paidAt: depositPaid ? (o.paidAt || todayLocal) : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
       })
@@ -515,6 +565,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderRemainingPaid = (id: string, remainingPaid: boolean) => {
+    const todayLocal = getLocalDateString();
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
@@ -527,10 +578,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           depositAmount,
           remainingAmount,
           remainingPaid,
+          paymentConfirmedByUser: bothPaid || (o.depositPaid ?? false),
+          paidAt: remainingPaid ? todayLocal : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
       })
     );
+  };
+
+  // Acerto Quinzenal do Parceiro: marca todas as encomendas da 1ª quinzena (01–15), 2ª quinzena (16–31) ou mês inteiro como pagas/pendentes
+  const settlePartnerFortnight = (
+    yearMonth: string,
+    fortnight: 1 | 2 | 'all',
+    paid: boolean
+  ): number => {
+    const todayLocal = getLocalDateString();
+    let affectedCount = 0;
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.source !== 'partner_excel' || o.orderStatus === 'cancelled') return o;
+        if (!o.scheduledDate || !o.scheduledDate.startsWith(yearMonth)) return o;
+
+        const dayNum = parseInt(o.scheduledDate.split('-')[2] || '0', 10);
+        const matchesFortnight =
+          fortnight === 'all' ||
+          (fortnight === 1 && dayNum >= 1 && dayNum <= 15) ||
+          (fortnight === 2 && dayNum >= 16 && dayNum <= 31);
+
+        if (!matchesFortnight) return o;
+        if ((paid && o.paymentStatus === 'paid') || (!paid && o.paymentStatus !== 'paid')) {
+          return o;
+        }
+
+        affectedCount += 1;
+        return {
+          ...o,
+          paymentStatus: paid ? 'paid' : 'pending',
+          paymentConfirmedByUser: paid,
+          paidAt: paid ? todayLocal : undefined,
+        };
+      })
+    );
+
+    return affectedCount;
   };
 
   const addBlockedDate = (date: string, reason?: string) => {
@@ -598,7 +689,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 remainingAmount: existing.remainingAmount ?? liveOrd.remainingAmount,
                 depositPaid: existing.depositPaid,
                 remainingPaid: existing.remainingPaid,
-                paymentStatus: existing.paymentStatus,
+                paymentStatus: existing.paymentConfirmedByUser ? existing.paymentStatus : 'pending',
+                paymentConfirmedByUser: existing.paymentConfirmedByUser,
+                paidAt: existing.paidAt,
                 notes: existing.notes || liveOrd.notes,
               };
             }
@@ -814,6 +907,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         markOrderPaymentStatus,
         markOrderDepositPaid,
         markOrderRemainingPaid,
+        settlePartnerFortnight,
         syncPartnerSpreadsheet,
         isSyncingPartnerSpreadsheet,
         lastSpreadsheetSync,

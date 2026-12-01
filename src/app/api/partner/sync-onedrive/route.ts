@@ -190,7 +190,9 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
               ],
               totalAmount,
               paymentMethod: 'pix',
-              paymentStatus: isPast ? 'paid' : 'pending',
+              // Parceiro paga quinzenalmente: entregar a encomenda NÃO contabiliza no caixa, só quando o acerto for registrado
+              paymentStatus: 'pending',
+              paymentConfirmedByUser: false,
               orderStatus: isPast ? 'finished' : isToday ? 'ready' : 'received',
               notes: text,
               createdAt: `${scheduledDate}T10:00:00Z`,
