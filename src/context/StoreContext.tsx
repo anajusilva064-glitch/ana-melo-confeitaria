@@ -744,7 +744,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 paymentStatus: existing.paymentConfirmedByUser ? existing.paymentStatus : 'pending',
                 paymentConfirmedByUser: existing.paymentConfirmedByUser,
                 paidAt: existing.paidAt,
-                notes: existing.notes || liveOrd.notes,
+                notes: liveOrd.notes || existing.notes,
               };
             }
             return liveOrd;

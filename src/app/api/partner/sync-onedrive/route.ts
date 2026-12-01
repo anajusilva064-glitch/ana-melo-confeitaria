@@ -85,6 +85,62 @@ function downloadOneDriveBuffer(initialUrl: string): Promise<Buffer> {
   });
 }
 
+function parseBrazilianNumber(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let normalized = trimmed;
+  if (normalized.includes(',')) {
+    normalized = normalized.replace(/\./g, '').replace(',', '.');
+  } else if (/^\d{1,3}(?:\.\d{3})+$/.test(normalized)) {
+    normalized = normalized.replace(/\./g, '');
+  }
+  const parsed = parseFloat(normalized);
+  return Number.isNaN(parsed) ? null : parsed;
+}
+
+function extractPartnerQuantity(text: string): number | null {
+  // Remove valores em R$ e horários para não confundir com quantidade de doces
+  const cleaned = text
+    .replace(/R\$\s*[\d.,]+/gi, ' ')
+    .replace(/\b\d{1,2}\s*[:hH]\s*\d{0,2}\b/g, ' ');
+
+  const unitMatch = cleaned.match(/(\d+)\s*(?:UND|UNID|UNI|UN|UNIDADES?|DOCES?|DOCINHOS?)\b/i);
+  if (unitMatch) {
+    const qty = parseInt(unitMatch[1], 10);
+    if (qty > 0 && qty <= 5000) return qty;
+  }
+
+  const labelFirstMatch = cleaned.match(/(?:DOCES?|DOCINHOS?)\s*[:\-]?\s*(\d+)\b/i);
+  if (labelFirstMatch) {
+    const qty = parseInt(labelFirstMatch[1], 10);
+    if (qty > 0 && qty <= 5000) return qty;
+  }
+
+  if (/\bmeio\s+cento\b/i.test(cleaned)) {
+    return 50;
+  }
+
+  const centosMatch = cleaned.match(/(\d+)\s*centos?\b/i);
+  if (centosMatch) {
+    const n = parseInt(centosMatch[1], 10);
+    if (n > 0 && n <= 50) return n * 100;
+  }
+
+  if (/\b(?:um\s+)?cento\b/i.test(cleaned)) {
+    return 100;
+  }
+
+  return null;
+}
+
+function extractPartnerTime(text: string): string {
+  const match = text.match(/\b([01]?\d|2[0-3])\s*(?:[:hH]\s*([0-5]\d)|[hH]\b)/);
+  if (!match) return '15:00';
+  const hour = String(parseInt(match[1], 10)).padStart(2, '0');
+  const minute = match[2] ? match[2] : '00';
+  return `${hour}:${minute}`;
+}
+
 function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents: PartnerCalendarEvent[] } {
   const wb = XLSX.read(buffer, { type: 'buffer' });
   const extractedOrders: Order[] = [];
@@ -110,6 +166,7 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
 
         if (textCell && typeof textCell === 'string' && textCell.trim() !== '') {
           const text = textCell.trim();
+          const cleanText = text.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
 
           let scheduledDate: string | null = null;
           if (typeof dateCell === 'number') {
@@ -117,46 +174,72 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
           }
 
           if (scheduledDate) {
-            // Se for apenas um aviso/acontecimento (ex: "INICIO FÉRIAS", "FERIADO", "RECESSO"),
+            // Se for apenas um aviso/acontecimento (ex: "SEM DOCES", "INICIO FÉRIAS", "FERIADO", "CANCELADO"),
             // guarda em calendarEvents para aparecer como lembrete no calendário sem virar encomenda nem entrar no financeiro
-            if (isNonOrderCalendarEvent(text)) {
+            if (isNonOrderCalendarEvent(cleanText)) {
               const eventId = `evt-partner-${scheduledDate}-${c}`;
               if (!extractedEvents.some((e) => e.id === eventId)) {
                 extractedEvents.push({
                   id: eventId,
                   date: scheduledDate,
-                  title: text,
+                  title: cleanText,
                   source: 'partner_excel',
                 });
               }
               continue;
             }
 
-            // Valor em Reais
-            let totalAmount = 150.0;
-            const priceMatch = text.match(/R\$\s*([\d\.,]+)/i);
+            // Valor em Reais explícito na célula
+            let explicitPrice: number | null = null;
+            const priceMatch =
+              cleanText.match(/R\$\s*(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/i) ||
+              cleanText.match(/(\d+(?:[.,]\d{1,2})?)\s*reais\b/i);
             if (priceMatch) {
-              const rawPrice = priceMatch[1].replace('.', '').replace(',', '.');
-              const parsed = parseFloat(rawPrice);
-              if (!isNaN(parsed)) totalAmount = parsed;
+              explicitPrice = parseBrazilianNumber(priceMatch[1]);
             }
 
-            // Quantidade de Doces
-            let productName = 'Pacote de Doces de Festa';
-            const qtyMatch = text.match(/(\d+)\s*(?:UND|UN|UNI|UNID)/i);
-            if (qtyMatch) {
-              productName = `Pacote de Doces (${qtyMatch[1]} unidades)`;
-            } else if (text.toUpperCase().includes('PCT A ESCOLHER')) {
-              productName = 'Pacote de Doces a Escolher';
+            // Quantidade de Doces explícita na célula (não confunde com idade, horário ou nº de convidados)
+            const detectedQty = extractPartnerQuantity(cleanText);
+            const isToChoose = /\b(?:pct\s+a\s+escolher|a\s+escolher|a\s+definir|a\s+confirmar)\b/i.test(cleanText);
+
+            let productName: string;
+            let totalAmount: number;
+
+            if (detectedQty !== null) {
+              productName = isToChoose
+                ? `Pacote a Escolher (${detectedQty} un)`
+                : `Pacote de Doces (${detectedQty} un)`;
+              if (explicitPrice !== null) {
+                totalAmount = explicitPrice;
+              } else {
+                // Tabela padrão do parceiro: 120 un = R$ 155,00; demais ~ R$ 1,29/un
+                totalAmount =
+                  detectedQty === 120 ? 155.0 : Math.round(detectedQty * 1.29 * 100) / 100;
+              }
+            } else {
+              // Quando o parceiro não colocou a quantidade na planilha
+              productName = isToChoose
+                ? 'Pacote a Escolher — Quantidade a confirmar'
+                : 'Doces — Quantidade a confirmar';
+              totalAmount = explicitPrice !== null ? explicitPrice : 0;
             }
+
+            // Horário (extrai se informado na célula, senão padrão 15:00)
+            const scheduledTime = extractPartnerTime(cleanText);
 
             // Nome do Cliente / Evento
-            let customerName = text.split(/(\d+\s*(?:UND|UN|UNI|UNID)|R\$|PCT)/i)[0].trim();
-            if (!customerName) customerName = text;
+            let customerName = cleanText
+              .split(
+                /(\d+\s*(?:UND|UNID|UNI|UN|UNIDADES?|DOCES?|DOCINHOS?|CENTOS?)\b|R\$|\bPCT\b|\bPACOTE\b|\bMEIO\s+CENTO\b|\bCENTO\b|\bA\s+(?:ESCOLHER|CONFIRMAR|DEFINIR)\b)/i
+              )[0]
+              .replace(/[\s\-–—/:,;|]+$/g, '')
+              .trim();
+            if (!customerName) customerName = cleanText;
 
-            // Limpeza de palavras comuns
+            // Limpeza de abreviações comuns
             customerName = customerName
-              .replace(/ANIVER|ANIVE|ANIV/gi, '(Aniversário)')
+              .replace(/\b(?:ANIVERS[AÁ]RIO|ANIVER|ANIVE|ANIV)\b/gi, '(Aniversário)')
+              .replace(/\s+/g, ' ')
               .trim();
 
             const orderId = `ord-partner-${scheduledDate}-${c}`;
@@ -177,7 +260,7 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
               deliveryType: 'pickup',
               deliveryFee: 0,
               scheduledDate,
-              scheduledTime: '15:00',
+              scheduledTime,
               items: [
                 {
                   id: `it-${orderId}`,

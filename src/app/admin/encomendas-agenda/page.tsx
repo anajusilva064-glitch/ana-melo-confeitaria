@@ -887,7 +887,17 @@ export default function AdminEncomendasAgendaPage() {
                           )}
 
                           <div className="flex items-center justify-between text-[9px] font-semibold text-[#5A3821] mt-1 pt-0.5 border-t border-black/5">
-                            <span className={isCancelled ? 'line-through opacity-70' : ''}>{formatCurrency(ord.totalAmount)}</span>
+                            <span
+                              className={
+                                isCancelled
+                                  ? 'line-through opacity-70'
+                                  : ord.totalAmount <= 0
+                                  ? 'text-amber-700 italic'
+                                  : ''
+                              }
+                            >
+                              {ord.totalAmount > 0 ? formatCurrency(ord.totalAmount) : 'Valor a confirmar'}
+                            </span>
                             <div className="flex items-center gap-1">
                               <span className="opacity-75">{ord.scheduledTime}</span>
                               {isPartner && (
@@ -1054,8 +1064,8 @@ export default function AdminEncomendasAgendaPage() {
                               <span className="font-semibold">
                                 {order.paymentMethod === 'card_link' ? 'Cartão de Crédito' : 'Pix Direto'}
                               </span>
-                              <span className="font-bold text-[#2E1609]">
-                                {formatCurrency(order.totalAmount)}
+                              <span className={`font-bold ${order.totalAmount > 0 ? 'text-[#2E1609]' : 'text-amber-700 italic'}`}>
+                                {order.totalAmount > 0 ? formatCurrency(order.totalAmount) : 'Valor a confirmar'}
                               </span>
                             </div>
 
@@ -1090,8 +1100,14 @@ export default function AdminEncomendasAgendaPage() {
                           {/* Footer & Actions */}
                           <div className="pt-2 border-t border-[#E8D5C4] flex items-center justify-between text-xs">
                             <div className="flex items-center gap-1.5">
-                              <span className="font-serif font-bold text-sm text-[#2E1609]">
-                                {formatCurrency(order.totalAmount)}
+                              <span
+                                className={
+                                  order.totalAmount > 0
+                                    ? 'font-serif font-bold text-sm text-[#2E1609]'
+                                    : 'text-xs font-semibold text-amber-700 italic'
+                                }
+                              >
+                                {order.totalAmount > 0 ? formatCurrency(order.totalAmount) : 'A confirmar'}
                               </span>
                               {order.orderStatus === 'cancelled' && (
                                 <span className="text-[9px] px-1.5 py-0.2 rounded-md bg-rose-100 text-rose-800 font-bold">
@@ -1101,7 +1117,7 @@ export default function AdminEncomendasAgendaPage() {
                             </div>
 
                             <div className="flex items-center gap-1">
-                              {isPartner ? (
+                              {isPartner && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1124,26 +1140,31 @@ export default function AdminEncomendasAgendaPage() {
                                   <Check className="w-3 h-3" />
                                   <span>{order.orderStatus === 'finished' ? '✓ Já Fiz' : 'Marcar Feito'}</span>
                                 </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleCancelOrder(order)}
-                                    className="p-1.5 rounded-lg hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer"
-                                    title={order.orderStatus === 'cancelled' ? 'Reativar Encomenda' : 'Cancelar Encomenda'}
-                                  >
-                                    <Ban className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDeleteOrder(order)}
-                                    className="p-1.5 rounded-lg hover:bg-rose-100 text-rose-700 transition-colors cursor-pointer"
-                                    title="Excluir Encomenda Definitivamente"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => openEditOrderModal(order)}
+                                className="p-1.5 rounded-lg hover:bg-[#EFE4D8] text-[#5A3821] transition-colors cursor-pointer"
+                                title="Editar Encomenda"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleCancelOrder(order)}
+                                className="p-1.5 rounded-lg hover:bg-amber-100 text-amber-800 transition-colors cursor-pointer"
+                                title={order.orderStatus === 'cancelled' ? 'Reativar Encomenda' : 'Cancelar Encomenda'}
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteOrder(order)}
+                                className="p-1.5 rounded-lg hover:bg-rose-100 text-rose-700 transition-colors cursor-pointer"
+                                title="Excluir Encomenda Definitivamente"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
 
                               {prevStatus && (
                                 <button
@@ -1283,8 +1304,10 @@ export default function AdminEncomendasAgendaPage() {
                       </>
                     )}
                   </div>
-                  <span className="font-bold text-[#2E1609] text-sm">
-                    {formatCurrency(selectedOrderDetails.totalAmount)}
+                  <span className={`font-bold text-sm ${selectedOrderDetails.totalAmount > 0 ? 'text-[#2E1609]' : 'text-amber-700 italic'}`}>
+                    {selectedOrderDetails.totalAmount > 0
+                      ? formatCurrency(selectedOrderDetails.totalAmount)
+                      : 'Valor a confirmar'}
                   </span>
                 </div>
 

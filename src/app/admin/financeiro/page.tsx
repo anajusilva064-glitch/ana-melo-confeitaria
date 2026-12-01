@@ -624,14 +624,16 @@ export default function AdminFinanceiroPage() {
                       <div className="text-left sm:text-right">
                         <span
                           className={`text-sm font-semibold tabular-nums block ${
-                            status === 'paid'
+                            order.totalAmount <= 0
+                              ? 'text-amber-700 italic text-xs'
+                              : status === 'paid'
                               ? 'text-emerald-700'
                               : status === 'partial'
                               ? 'text-amber-700'
                               : 'text-stone-700'
                           }`}
                         >
-                          + {formatCurrency(order.totalAmount)}
+                          {order.totalAmount > 0 ? `+ ${formatCurrency(order.totalAmount)}` : 'Valor a confirmar'}
                         </span>
                         {status === 'partial' && (
                           <span className="text-[10px] text-stone-400 tabular-nums">

@@ -107,27 +107,52 @@ export function isImmediateOrder(order: Order): boolean {
 
 /**
  * Identifica se um texto vindo da planilha do calendário do parceiro é apenas um
- * acontecimento/aviso (ex: "INICIO FÉRIAS", "FERIADO", "RECESSO", "FECHADO")
+ * acontecimento/aviso (ex: "SEM DOCES", "INICIO FÉRIAS", "FERIADO", "RECESSO", "FECHADO", "CANCELADO")
  * e NÃO uma encomenda real.
  */
 export function isNonOrderCalendarEvent(rawText: string): boolean {
   const text = (rawText || '').trim();
   if (!text) return true;
 
-  // Se tiver sinal claro de encomenda (valor em reais, unidades, pacote, bolo, festa, aniversário...), é encomenda
-  const hasOrderSignal =
-    /R\$\s*\d/i.test(text) ||
-    /\b\d+\s*(?:UND|UN|UNI|UNID|DOCES?|CENTOS?)\b/i.test(text) ||
-    /\b(?:PCT|PACOTE|CENTO|MEIO\s+CENTO|BOLO|TORTA|BRIGADEIRO|BEIJINHO|ANIVER|ANIVE|ANIV|CASAMENTO|BATIZADO|FORMATURA|MESVERS[AÁ]RIO|CH[AÁ]\s+DE)\b/i.test(
-      text
-    );
-
-  if (hasOrderSignal) return false;
+  // Ignora células contendo apenas pontuação, traços ou número de dia solto
+  if (/^[\s\-–—_./\\|,;:!?*+]+$/.test(text) || /^\d{1,2}$/.test(text)) {
+    return true;
+  }
 
   const normalized = text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase();
+
+  // Regras de exclusão explícita têm PRIORIDADE MÁXIMA (mesmo que a célula também diga "ANIVER", "FESTA", etc.)
+  // Ex: "MARIA ANIVER SEM DOCES", "JOAO S/ DOCE", "FESTA CANCELADA", "CLIENTE TRAZ DOCES"
+  const explicitExclusionPatterns = [
+    /\bsem\s+doces?\b/,
+    /\bs\s*\/\s*doces?\b/,
+    /\bnao\s+(?:vai|tem|leva|quer|precisa|tera|havera|inclui)\s+(?:de\s+)?(?:os\s+)?doces?\b/,
+    /\bdoces?\s+(?:por\s+conta|de\s+fora|do\s+cliente|com\s+o\s+cliente|externos?)\b/,
+    /\b(?:cliente|clientes)\s+traz(?:em)?\b/,
+    /\btraz(?:em)?\s+(?:os\s+)?doces?\b/,
+    /\b(?:so|somente|apenas)\s+salgados?\b/,
+    /\bsem\s+(?:encomenda|pedido|festa|evento)s?\b/,
+    /\bcancelad[oa]\b/,
+    /\bdesmarcad[oa]\b/,
+    /\bnao\s+(?:fechou|confirmou|confirmad[oa])\b/,
+  ];
+
+  if (explicitExclusionPatterns.some((pattern) => pattern.test(normalized))) {
+    return true;
+  }
+
+  // Se tiver sinal claro de encomenda (valor em reais, unidades, pacote, bolo, festa, aniversário...), é encomenda
+  const hasOrderSignal =
+    /R\$\s*\d/i.test(text) ||
+    /\b\d+\s*(?:UND|UN|UNI|UNID|UNIDADES?|DOCES?|DOCINHOS?|CENTOS?)\b/i.test(text) ||
+    /\b(?:PCT|PACOTE|CENTO|MEIO\s+CENTO|BOLO|TORTA|BRIGADEIRO|BEIJINHO|ANIVER|ANIVE|ANIV|CASAMENTO|BATIZADO|FORMATURA|MESVERS[AÁ]RIO|CH[AÁ]\s+DE)\b/i.test(
+      text
+    );
+
+  if (hasOrderSignal) return false;
 
   const nonOrderPatterns = [
     /\bferias\b/,
@@ -140,6 +165,10 @@ export function isNonOrderCalendarEvent(rawText: string): boolean {
     /\bnao\s+atendemos\b/,
     /\bagenda\s+fechada\b/,
     /\bbloqueado\b/,
+    /\blivre\b/,
+    /\bvag[oa]\b/,
+    /\bdisponivel\b/,
+    /\bsem\s+reserva\b/,
     /\bnatal\b/,
     /\bano\s+novo\b/,
     /\breveillon\b/,
