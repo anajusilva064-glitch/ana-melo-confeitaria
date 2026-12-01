@@ -20,9 +20,8 @@ import {
   ExternalLink,
   ChevronRight,
   LogOut,
-  Bell,
-  ShieldCheck,
-  UserCheck,
+  Menu,
+  X,
 } from 'lucide-react';
 
 const navItems = [
@@ -43,6 +42,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const { settings, orders, ingredients } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentUser, setCurrentUser] = useState<AdminUserProfile | null>(null);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+
+  // Fecha o drawer mobile automaticamente ao trocar de tela
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [pathname]);
 
   useEffect(() => {
     if (pathname === '/admin/login') {
@@ -208,77 +213,81 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const scheduledOrdersCount = orders.filter((o) => isScheduledOrder(o) && o.orderStatus === 'received').length;
   const lowStockCount = ingredients.filter((i) => i.currentStock <= i.minStockAlert).length;
 
+  const currentSectionLabel = navItems.find((n) => n.href === pathname)?.label || 'Dashboard';
+
+  const renderSidebarLinks = (onItemClick?: () => void) => (
+    <nav className="p-3 space-y-1">
+      {navItems.map((item) => {
+        const isActive = pathname === item.href;
+        const Icon = item.icon;
+
+        let badge = null;
+        if (item.badgeCountKey === 'readyDelivery' && readyOrdersCount > 0) {
+          badge = (
+            <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#C69255] text-white">
+              {readyOrdersCount}
+            </span>
+          );
+        } else if (item.badgeCountKey === 'scheduledPreOrder' && scheduledOrdersCount > 0) {
+          badge = (
+            <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#A67540] text-white">
+              {scheduledOrdersCount}
+            </span>
+          );
+        } else if (item.badgeCountKey === 'lowStock' && lowStockCount > 0) {
+          badge = (
+            <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#7A5A43] text-white">
+              {lowStockCount}
+            </span>
+          );
+        }
+
+        return (
+          <Link
+            key={item.href}
+            href={item.href}
+            onClick={onItemClick}
+            className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition-all ${
+              isActive
+                ? 'bg-[#3D1F0D] text-[#C69255] border border-[#5C3317]'
+                : 'text-[#B59F8B] hover:text-white hover:bg-[#3D1F0D]/60'
+            }`}
+          >
+            <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-[#C69255]' : 'text-[#8A725E]'}`} />
+            <span>{item.label}</span>
+            {badge}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen bg-[#F7F2EC] flex flex-col md:flex-row text-[#3D1F0D]">
-      {/* Sidebar Navigation */}
-      <aside className="w-full md:w-64 bg-[#2C1407] text-[#D8C4B2] flex flex-col justify-between shrink-0 border-r border-[#4A2810]">
-        <div>
-          {/* Brand Header */}
+    <div className="min-h-screen bg-[#FAF8F5] flex flex-col md:flex-row text-[#3D1F0D]">
+      {/* Sidebar Desktop (fixa à esquerda em telas médias/grandes) */}
+      <aside className="hidden md:flex md:w-60 bg-[#2C1407] text-[#D8C4B2] flex-col justify-between shrink-0 border-r border-[#4A2810] sticky top-0 h-screen">
+        <div className="overflow-y-auto">
           <div className="p-5 border-b border-[#3D1F0D] flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full overflow-hidden border border-[#5C3317] bg-[#3D1F0D]">
+            <div className="w-9 h-9 rounded-full overflow-hidden border border-[#5C3317] bg-[#3D1F0D] shrink-0">
               <img
                 src="/logo-dark.jpg"
-                alt="Ana Melo Confeitaria"
+                alt={settings.storeName}
                 className="w-full h-full object-cover"
               />
             </div>
-            <div>
-              <h2 className="font-serif text-sm font-bold text-white tracking-wide">
+            <div className="min-w-0">
+              <h2 className="font-serif text-sm font-bold text-white tracking-wide truncate">
                 {settings.storeName}
               </h2>
-              <span className="text-[10px] text-[#C69255] uppercase tracking-widest font-medium">
-                Gestão e Produção
+              <span className="text-[10px] text-[#C69255] uppercase tracking-widest font-medium block">
+                Painel
               </span>
             </div>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="p-3 space-y-1">
-            {navItems.map((item) => {
-              const isActive = pathname === item.href;
-              const Icon = item.icon;
-
-              let badge = null;
-              if (item.badgeCountKey === 'readyDelivery' && readyOrdersCount > 0) {
-                badge = (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#C69255] text-white">
-                    {readyOrdersCount}
-                  </span>
-                );
-              } else if (item.badgeCountKey === 'scheduledPreOrder' && scheduledOrdersCount > 0) {
-                badge = (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#A67540] text-white">
-                    {scheduledOrdersCount}
-                  </span>
-                );
-              } else if (item.badgeCountKey === 'lowStock' && lowStockCount > 0) {
-                badge = (
-                  <span className="ml-auto px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#7A5A43] text-white">
-                    {lowStockCount}
-                  </span>
-                );
-              }
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-medium transition-all ${
-                    isActive
-                      ? 'bg-[#3D1F0D] text-[#C69255] border border-[#5C3317]'
-                      : 'text-[#B59F8B] hover:text-white hover:bg-[#3D1F0D]/60'
-                  }`}
-                >
-                  <Icon className={`w-4 h-4 ${isActive ? 'text-[#C69255]' : 'text-[#8A725E]'}`} />
-                  <span>{item.label}</span>
-                  {badge}
-                </Link>
-              );
-            })}
-          </nav>
+          {renderSidebarLinks()}
         </div>
 
-        {/* Bottom Actions */}
         <div className="p-4 border-t border-[#3D1F0D] space-y-1.5">
           <Link
             href="/"
@@ -290,6 +299,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </Link>
 
           <button
+            type="button"
             onClick={handleLogout}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#8A725E] hover:text-rose-300 hover:bg-rose-950/30 transition-colors cursor-pointer"
           >
@@ -299,18 +309,81 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 overflow-y-auto bg-[#FAF8F5]">
-        <header className="bg-white/90 backdrop-blur-xs border-b border-stone-200/80 px-6 py-3.5 flex items-center justify-between sticky top-0 z-20">
-          <div className="flex items-center gap-1.5 text-xs text-stone-400">
-            <span>Painel</span>
-            <ChevronRight className="w-3 h-3" />
-            <span className="font-semibold text-stone-800">
-              {navItems.find((n) => n.href === pathname)?.label || 'Dashboard'}
-            </span>
+      {/* Drawer Mobile (menu completo deslizante) */}
+      {isMobileMenuOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-black/50 backdrop-blur-[1px]"
+            onClick={() => setIsMobileMenuOpen(false)}
+          />
+          <aside className="relative w-72 max-w-[85vw] bg-[#2C1407] text-[#D8C4B2] flex flex-col justify-between h-full shadow-2xl z-10">
+            <div className="overflow-y-auto">
+              <div className="p-4 border-b border-[#3D1F0D] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-full overflow-hidden border border-[#5C3317] shrink-0">
+                    <img src="/logo-dark.jpg" alt={settings.storeName} className="w-full h-full object-cover" />
+                  </div>
+                  <span className="font-serif text-sm font-bold text-white truncate">
+                    {settings.storeName}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="p-1.5 rounded-lg text-[#B59F8B] hover:bg-[#3D1F0D]"
+                  aria-label="Fechar menu"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {renderSidebarLinks(() => setIsMobileMenuOpen(false))}
+            </div>
+
+            <div className="p-4 border-t border-[#3D1F0D] space-y-1.5">
+              <Link
+                href="/"
+                target="_blank"
+                className="w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-xs font-medium text-[#D8C4B2] hover:bg-[#3D1F0D]"
+              >
+                <span>Abrir loja</span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#8A725E]" />
+              </Link>
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-xs font-medium text-[#8A725E] hover:text-rose-300"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Sair</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Área Principal */}
+      <main className="flex-1 min-w-0 overflow-x-hidden bg-[#FAF8F5]">
+        <header className="bg-white/95 backdrop-blur-xs border-b border-stone-200/80 px-4 sm:px-6 py-3 flex items-center justify-between sticky top-0 z-20">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              className="md:hidden p-1.5 -ml-1 rounded-lg text-stone-700 hover:bg-stone-100 cursor-pointer"
+              aria-label="Abrir menu"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-1.5 text-xs text-stone-400 truncate">
+              <span className="hidden sm:inline">Painel</span>
+              <ChevronRight className="w-3 h-3 hidden sm:inline" />
+              <span className="font-semibold text-stone-900 text-sm sm:text-xs truncate">
+                {currentSectionLabel}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 shrink-0">
             {currentUser && (
               <span className="hidden sm:inline text-xs font-medium text-stone-600">
                 {currentUser.full_name || currentUser.email}
@@ -323,8 +396,49 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         </header>
 
-        <div className="p-5 sm:p-8 max-w-7xl mx-auto">{children}</div>
+        <div className="p-4 sm:p-8 pb-24 md:pb-8 max-w-7xl mx-auto">{children}</div>
       </main>
+
+      {/* Barra Inferior Fixa no Celular (acesso rápido com o polegar) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-stone-200 px-1 py-1.5 grid grid-cols-5 gap-0.5">
+        {[
+          { label: 'Início', href: '/admin', icon: LayoutDashboard, badge: 0 },
+          { label: 'Agenda', href: '/admin/encomendas-agenda', icon: Calendar, badge: scheduledOrdersCount },
+          { label: 'Pronta', href: '/admin/pedidos', icon: ClipboardList, badge: readyOrdersCount },
+          { label: 'Caixa', href: '/admin/financeiro', icon: DollarSign, badge: 0 },
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = pathname === tab.href;
+          return (
+            <Link
+              key={tab.href}
+              href={tab.href}
+              className={`relative flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-medium transition-colors ${
+                isActive ? 'text-[#2E1609] font-semibold' : 'text-stone-400'
+              }`}
+            >
+              <div className="relative">
+                <Icon className={`w-5 h-5 ${isActive ? 'text-[#C69255]' : 'text-stone-400'}`} />
+                {tab.badge > 0 && (
+                  <span className="absolute -top-1 -right-2 min-w-[15px] h-[15px] px-1 rounded-full bg-[#C69255] text-white text-[9px] font-bold flex items-center justify-center">
+                    {tab.badge}
+                  </span>
+                )}
+              </div>
+              <span className="mt-0.5">{tab.label}</span>
+            </Link>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setIsMobileMenuOpen(true)}
+          className="flex flex-col items-center justify-center py-1 rounded-lg text-[10px] font-medium text-stone-400 cursor-pointer"
+        >
+          <Menu className="w-5 h-5 text-stone-400" />
+          <span className="mt-0.5">Menu</span>
+        </button>
+      </nav>
     </div>
   );
 }

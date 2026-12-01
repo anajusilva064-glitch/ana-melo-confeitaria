@@ -610,17 +610,20 @@ export default function AdminEncomendasAgendaPage() {
             </button>
           </div>
 
-          {/* Weekday Headers */}
-          <div className="grid grid-cols-7 border-b border-[#E8D5C4] bg-[#F5EBE1] text-center py-2.5 text-[11px] font-bold text-[#6E4F38] uppercase tracking-wider">
-            {weekDays.map((w, idx) => (
-              <div key={idx} className={idx === 0 || idx === 6 ? 'text-amber-800' : ''}>
-                {w}
+          {/* Grade do Calendário com rolagem horizontal suave no celular */}
+          <div className="overflow-x-auto">
+            <div className="min-w-[680px]">
+              {/* Weekday Headers */}
+              <div className="grid grid-cols-7 border-b border-[#E8D5C4] bg-[#F5EBE1] text-center py-2.5 text-[11px] font-bold text-[#6E4F38] uppercase tracking-wider">
+                {weekDays.map((w, idx) => (
+                  <div key={idx} className={idx === 0 || idx === 6 ? 'text-amber-800' : ''}>
+                    {w}
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
 
-          {/* Calendar Grid Cells */}
-          <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#E8D5C4] min-h-[550px]">
+              {/* Calendar Grid Cells */}
+              <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#E8D5C4] min-h-[550px]">
             {calendarGrid.map((cell, idx) => {
               const isToday = cell.dateStr === todayStr;
 
@@ -864,6 +867,8 @@ export default function AdminEncomendasAgendaPage() {
                 </div>
               );
             })}
+              </div>
+            </div>
           </div>
         </div>
       )}
