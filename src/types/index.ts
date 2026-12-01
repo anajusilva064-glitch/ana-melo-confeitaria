@@ -92,6 +92,13 @@ export type BlockedDate = {
   reason?: string; // ex: 'Capacidade Esgotada', 'Férias Ateliê'
 };
 
+export type PartnerCalendarEvent = {
+  id: string;
+  date: string; // formato YYYY-MM-DD
+  title: string; // ex: 'INICIO FÉRIAS', 'FERIADO'
+  source: 'partner_excel';
+};
+
 export type Order = {
   id: string;
   orderNumber: string;

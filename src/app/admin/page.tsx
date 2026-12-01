@@ -3,7 +3,14 @@
 import React from 'react';
 import Link from 'next/link';
 import { useStore } from '@/context/StoreContext';
-import { formatCurrency, formatDateTime, getLocalDateString, isImmediateOrder, isScheduledOrder } from '@/lib/utils';
+import {
+  formatCurrency,
+  formatDateTime,
+  getLocalDateString,
+  getOrderFinancialBreakdown,
+  isImmediateOrder,
+  isScheduledOrder,
+} from '@/lib/utils';
 import {
   DollarSign,
   ShoppingBag,
@@ -29,15 +36,19 @@ export default function AdminDashboardPage() {
   const todayTasks = productionTasks.filter((t) => t.date === today);
   const todayPendingTasks = todayTasks.filter((t) => !t.completed);
   const todayOrders = orders.filter((o) => {
+    const b = getOrderFinancialBreakdown(o);
+    if (b.status === 'cancelled') return false;
+    if (b.effectiveDate === today) return true;
     if (!o.createdAt) return false;
     const parsed = new Date(o.createdAt);
     return !Number.isNaN(parsed.getTime())
       ? getLocalDateString(parsed) === today
       : o.createdAt.startsWith(today);
   });
-  const todayRevenue = todayOrders
-    .filter((o) => o.paymentStatus === 'paid')
-    .reduce((sum, o) => sum + o.totalAmount, 0);
+  const todayRevenue = todayOrders.reduce(
+    (sum, o) => sum + getOrderFinancialBreakdown(o).receivedAmount,
+    0
+  );
 
   // Pedidos separados: Pronta Entrega na cozinha vs Encomendas no Calendário
   const pendingKitchenOrders = orders.filter(
@@ -50,14 +61,41 @@ export default function AdminDashboardPage() {
 
   const lowStockItems = ingredients.filter((i) => i.currentStock <= i.minStockAlert);
 
-  const totalMonthlyIncome = transactions
-    .filter((t) => t.type === 'income')
+  // Financeiro do mês atual alinhado com encomendas + fluxo de caixa
+  const currentMonthPrefix = today.slice(0, 7);
+  const existingOrderIds = new Set(orders.map((o) => o.id));
+
+  let monthlyOrdersForecast = 0;
+  let monthlyOrdersRealized = 0;
+  for (const ord of orders) {
+    const b = getOrderFinancialBreakdown(ord);
+    if (b.status !== 'cancelled' && b.effectiveDate.startsWith(currentMonthPrefix)) {
+      monthlyOrdersForecast += b.totalExpected;
+      monthlyOrdersRealized += b.receivedAmount;
+    }
+  }
+
+  const monthlyManualIncome = transactions
+    .filter((t) => {
+      if (t.type !== 'income') return false;
+      if (t.relatedOrderId && existingOrderIds.has(t.relatedOrderId)) return false;
+      const parsed = new Date(t.date);
+      const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
+      return localDate.startsWith(currentMonthPrefix);
+    })
     .reduce((sum, t) => sum + t.amount, 0);
 
   const totalMonthlyExpenses = transactions
-    .filter((t) => t.type === 'expense')
+    .filter((t) => {
+      if (t.type !== 'expense') return false;
+      const parsed = new Date(t.date);
+      const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
+      return localDate.startsWith(currentMonthPrefix);
+    })
     .reduce((sum, t) => sum + t.amount, 0);
 
+  const totalMonthlyIncome = monthlyOrdersRealized + monthlyManualIncome;
+  const totalMonthlyForecast = monthlyOrdersForecast + monthlyManualIncome;
   const netProfit = totalMonthlyIncome - totalMonthlyExpenses;
 
   return (
@@ -153,10 +191,13 @@ export default function AdminDashboardPage() {
           </div>
         </Link>
 
-        {/* Lucro Líquido Acumulado */}
-        <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-2xs space-y-3">
+        {/* Lucro Líquido / Caixa do Mês */}
+        <Link
+          href="/admin/financeiro"
+          className="p-5 rounded-2xl bg-white border border-stone-200 shadow-2xs space-y-3 hover:border-[#C69255] transition-all block"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-stone-500">Lucro Líquido Real</span>
+            <span className="text-xs font-medium text-stone-500">Caixa Real do Mês</span>
             <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
               <TrendingUp className="w-4 h-4" />
             </div>
@@ -169,11 +210,11 @@ export default function AdminDashboardPage() {
             >
               {formatCurrency(netProfit)}
             </span>
-            <span className="block text-[11px] text-stone-400 mt-0.5">
-              Receitas (-) Despesas
+            <span className="block text-[11px] text-stone-500 mt-0.5">
+              Previsto no mês: <strong className="text-stone-800">{formatCurrency(totalMonthlyForecast)}</strong>
             </span>
           </div>
-        </div>
+        </Link>
 
         {/* Alertas de Estoque Baixo */}
         <div className="p-5 rounded-2xl bg-white border border-stone-200 shadow-2xs space-y-3">

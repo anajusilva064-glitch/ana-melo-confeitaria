@@ -9,11 +9,14 @@ import {
   Order,
   OrderItem,
   OrderStatus,
+  PaymentStatus,
   FinancialTransaction,
   StoreSettings,
   BlockedDate,
+  PartnerCalendarEvent,
   ProductionTask,
 } from '@/types';
+import { isNonOrderCalendarEvent } from '@/lib/utils';
 import {
   initialCategories,
   initialProducts,
@@ -53,9 +56,11 @@ type StoreContextType = {
 
   // Pedidos & Kanban & Calendário
   orders: Order[];
+  partnerEvents: PartnerCalendarEvent[];
   addOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>) => Order;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
   deleteOrder: (id: string) => void;
+  markOrderPaymentStatus: (id: string, paymentStatus: PaymentStatus) => void;
   markOrderDepositPaid: (id: string, depositPaid: boolean) => void;
   markOrderRemainingPaid: (id: string, remainingPaid: boolean) => void;
   syncPartnerSpreadsheet: () => Promise<{ success: boolean; count: number; message: string }>;
@@ -109,6 +114,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [customOptions, setCustomOptions] = useState<CustomOrderOption[]>(initialCustomOptions);
   const [ingredients, setIngredients] = useState<Ingredient[]>(initialIngredients);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
   const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
 
@@ -198,11 +204,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setIngredients(initialIngredients);
       }
 
+      const savedPartnerEvents = localStorage.getItem('ana_melo_partner_events_v1');
+      const loadedEvents: PartnerCalendarEvent[] = savedPartnerEvents
+        ? JSON.parse(savedPartnerEvents)
+        : [];
+
       const savedOrders = localStorage.getItem('ana_melo_orders_v5');
       if (savedOrders) {
-        setOrders(JSON.parse(savedOrders));
+        const parsedOrders: Order[] = JSON.parse(savedOrders);
+        // Remove automaticamente avisos/acontecimentos (ex: "INICIO FÉRIAS") que possam ter ficado em cache como encomenda
+        const validOrders: Order[] = [];
+        const migratedEvents: PartnerCalendarEvent[] = [...loadedEvents];
+
+        for (const o of parsedOrders) {
+          const rawLabel = o.partnerInfo?.rawText || o.notes || o.customerName || '';
+          if (o.source === 'partner_excel' && isNonOrderCalendarEvent(rawLabel)) {
+            const evtId = `evt-${o.id}`;
+            if (!migratedEvents.some((e) => e.date === o.scheduledDate && e.title === rawLabel.trim())) {
+              migratedEvents.push({
+                id: evtId,
+                date: o.scheduledDate,
+                title: rawLabel.trim(),
+                source: 'partner_excel',
+              });
+            }
+          } else {
+            validOrders.push(o);
+          }
+        }
+
+        setOrders(validOrders);
+        setPartnerEvents(migratedEvents);
       } else {
         setOrders(initialOrders);
+        setPartnerEvents(loadedEvents);
       }
 
       const savedTransactions = localStorage.getItem('ana_melo_transactions_v5');
@@ -259,6 +294,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (!isClient) return;
     localStorage.setItem('ana_melo_orders_v5', JSON.stringify(orders));
   }, [orders, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    localStorage.setItem('ana_melo_partner_events_v1', JSON.stringify(partnerEvents));
+  }, [partnerEvents, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -433,13 +473,40 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const markOrderPaymentStatus = (id: string, paymentStatus: PaymentStatus) => {
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== id) return o;
+        if (paymentStatus === 'paid') {
+          return {
+            ...o,
+            paymentStatus: 'paid',
+            depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
+            remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
+          };
+        }
+        return {
+          ...o,
+          paymentStatus: 'pending',
+          depositPaid: false,
+          remainingPaid: false,
+        };
+      })
+    );
+  };
+
   const markOrderDepositPaid = (id: string, depositPaid: boolean) => {
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
+        const depositAmount = o.depositAmount ?? Math.round((o.totalAmount / 2) * 100) / 100;
+        const remainingAmount = o.remainingAmount ?? Math.max(0, Math.round((o.totalAmount - depositAmount) * 100) / 100);
         const bothPaid = depositPaid && (o.remainingPaid ?? false);
         return {
           ...o,
+          paymentScheme: 'half_deposit',
+          depositAmount,
+          remainingAmount,
           depositPaid,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
@@ -451,9 +518,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
+        const depositAmount = o.depositAmount ?? Math.round((o.totalAmount / 2) * 100) / 100;
+        const remainingAmount = o.remainingAmount ?? Math.max(0, Math.round((o.totalAmount - depositAmount) * 100) / 100);
         const bothPaid = (o.depositPaid ?? true) && remainingPaid;
         return {
           ...o,
+          paymentScheme: o.paymentScheme || 'half_deposit',
+          depositAmount,
+          remainingAmount,
           remainingPaid,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
@@ -498,6 +570,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (data.success && Array.isArray(data.orders)) {
         const liveOrders: Order[] = data.orders;
         const liveIds = new Set(liveOrders.map((o) => o.id));
+        if (Array.isArray(data.calendarEvents)) {
+          setPartnerEvents(data.calendarEvents);
+        }
 
         // Ler lista de deletados do localStorage para sincronia confiável
         let currentDeleted = deletedOrderIds;
@@ -518,6 +593,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               return {
                 ...liveOrd,
                 orderStatus: existing.orderStatus,
+                paymentScheme: existing.paymentScheme ?? liveOrd.paymentScheme,
+                depositAmount: existing.depositAmount ?? liveOrd.depositAmount,
+                remainingAmount: existing.remainingAmount ?? liveOrd.remainingAmount,
                 depositPaid: existing.depositPaid,
                 remainingPaid: existing.remainingPaid,
                 paymentStatus: existing.paymentStatus,
@@ -729,9 +807,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         deleteIngredient,
         adjustStock,
         orders,
+        partnerEvents,
         addOrder,
         updateOrderStatus,
         deleteOrder,
+        markOrderPaymentStatus,
         markOrderDepositPaid,
         markOrderRemainingPaid,
         syncPartnerSpreadsheet,

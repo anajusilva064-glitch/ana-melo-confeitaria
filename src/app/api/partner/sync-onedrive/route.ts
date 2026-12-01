@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import https from 'https';
 import * as XLSX from 'xlsx';
-import { Order } from '@/types';
+import { Order, PartnerCalendarEvent } from '@/types';
+import { isNonOrderCalendarEvent } from '@/lib/utils';
 
 function excelSerialToDate(serial: number): string {
   // Offset base do Excel (25569 dias entre 1900-01-01 e 1970-01-01)
@@ -84,9 +85,10 @@ function downloadOneDriveBuffer(initialUrl: string): Promise<Buffer> {
   });
 }
 
-function parseWorkbookOrders(buffer: Buffer): Order[] {
+function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents: PartnerCalendarEvent[] } {
   const wb = XLSX.read(buffer, { type: 'buffer' });
   const extractedOrders: Order[] = [];
+  const extractedEvents: PartnerCalendarEvent[] = [];
 
   wb.SheetNames.forEach((sheetName) => {
     const sheet = wb.Sheets[sheetName];
@@ -115,6 +117,21 @@ function parseWorkbookOrders(buffer: Buffer): Order[] {
           }
 
           if (scheduledDate) {
+            // Se for apenas um aviso/acontecimento (ex: "INICIO FÉRIAS", "FERIADO", "RECESSO"),
+            // guarda em calendarEvents para aparecer como lembrete no calendário sem virar encomenda nem entrar no financeiro
+            if (isNonOrderCalendarEvent(text)) {
+              const eventId = `evt-partner-${scheduledDate}-${c}`;
+              if (!extractedEvents.some((e) => e.id === eventId)) {
+                extractedEvents.push({
+                  id: eventId,
+                  date: scheduledDate,
+                  title: text,
+                  source: 'partner_excel',
+                });
+              }
+              continue;
+            }
+
             // Valor em Reais
             let totalAmount = 150.0;
             const priceMatch = text.match(/R\$\s*([\d\.,]+)/i);
@@ -189,7 +206,7 @@ function parseWorkbookOrders(buffer: Buffer): Order[] {
     }
   });
 
-  return extractedOrders;
+  return { orders: extractedOrders, calendarEvents: extractedEvents };
 }
 
 export async function POST(req: Request) {
@@ -207,13 +224,14 @@ export async function POST(req: Request) {
     } catch {}
 
     const buffer = await downloadOneDriveBuffer(targetUrl);
-    const orders = parseWorkbookOrders(buffer);
+    const { orders, calendarEvents } = parseWorkbookOrders(buffer);
 
     return NextResponse.json(
       {
         success: true,
         count: orders.length,
         orders,
+        calendarEvents,
         message: `Sincronização concluída com sucesso! ${orders.length} encomendas extraídas diretamente do link do OneDrive.`,
         syncedAt: new Date().toISOString(),
       },

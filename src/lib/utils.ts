@@ -99,3 +99,154 @@ export function isImmediateOrder(order: Order): boolean {
   return !isScheduledOrder(order);
 }
 
+/**
+ * Identifica se um texto vindo da planilha do calendário do parceiro é apenas um
+ * acontecimento/aviso (ex: "INICIO FÉRIAS", "FERIADO", "RECESSO", "FECHADO")
+ * e NÃO uma encomenda real.
+ */
+export function isNonOrderCalendarEvent(rawText: string): boolean {
+  const text = (rawText || '').trim();
+  if (!text) return true;
+
+  // Se tiver sinal claro de encomenda (valor em reais, unidades, pacote, bolo, festa, aniversário...), é encomenda
+  const hasOrderSignal =
+    /R\$\s*\d/i.test(text) ||
+    /\b\d+\s*(?:UND|UN|UNI|UNID|DOCES?|CENTOS?)\b/i.test(text) ||
+    /\b(?:PCT|PACOTE|CENTO|MEIO\s+CENTO|BOLO|TORTA|BRIGADEIRO|BEIJINHO|ANIVER|ANIVE|ANIV|CASAMENTO|BATIZADO|FORMATURA|MESVERS[AÁ]RIO|CH[AÁ]\s+DE)\b/i.test(
+      text
+    );
+
+  if (hasOrderSignal) return false;
+
+  const normalized = text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+
+  const nonOrderPatterns = [
+    /\bferias\b/,
+    /\brecesso\b/,
+    /\bferiado\b/,
+    /\bponto\s+facultativo\b/,
+    /\bfolga\b/,
+    /\bfechado\b/,
+    /\bsem\s+atendimento\b/,
+    /\bnao\s+atendemos\b/,
+    /\bagenda\s+fechada\b/,
+    /\bbloqueado\b/,
+    /\bnatal\b/,
+    /\bano\s+novo\b/,
+    /\breveillon\b/,
+    /\bcarnaval\b/,
+    /\bpascoa\b/,
+    /\bfinados\b/,
+    /\btiradentes\b/,
+    /\bproclamacao\b/,
+    /\bindependencia\b/,
+    /\bconfraternizacao\b/,
+    /\bviagem\b/,
+    /\breuniao\b/,
+    /\blembrete\b/,
+    /\baviso\b/,
+    /\bmanutencao\b/,
+    /\bvolta\s+as\s+aulas\b/,
+    /\binicio\s+(?:de|das|dos)?\s*ferias\b/,
+    /\bfim\s+(?:de|das|dos)?\s*ferias\b/,
+    /\bretorno\s+(?:de|das|dos)?\s*ferias\b/,
+  ];
+
+  return nonOrderPatterns.some((pattern) => pattern.test(normalized));
+}
+
+export type OrderFinancialBreakdown = {
+  totalExpected: number;
+  receivedAmount: number;
+  pendingAmount: number;
+  status: 'paid' | 'partial' | 'pending' | 'cancelled';
+  effectiveDate: string; // YYYY-MM-DD (data de competência: scheduledDate ou data local do createdAt)
+};
+
+/**
+ * Calcula exatamente quanto de um pedido/encomenda está previsto vs. já entrou no caixa.
+ */
+export function getOrderFinancialBreakdown(order: Order): OrderFinancialBreakdown {
+  let effectiveDate = order.scheduledDate || '';
+  if (!effectiveDate && order.createdAt) {
+    const parsed = new Date(order.createdAt);
+    effectiveDate = !Number.isNaN(parsed.getTime())
+      ? getLocalDateString(parsed)
+      : order.createdAt.slice(0, 10);
+  }
+
+  if (order.orderStatus === 'cancelled') {
+    return {
+      totalExpected: 0,
+      receivedAmount: 0,
+      pendingAmount: 0,
+      status: 'cancelled',
+      effectiveDate,
+    };
+  }
+
+  const total = Number(order.totalAmount) || 0;
+
+  if (order.paymentStatus === 'paid') {
+    return {
+      totalExpected: total,
+      receivedAmount: total,
+      pendingAmount: 0,
+      status: 'paid',
+      effectiveDate,
+    };
+  }
+
+  if (order.paymentScheme === 'half_deposit') {
+    const deposit =
+      typeof order.depositAmount === 'number'
+        ? order.depositAmount
+        : Math.round((total / 2) * 100) / 100;
+    const remaining =
+      typeof order.remainingAmount === 'number'
+        ? order.remainingAmount
+        : Math.max(0, Math.round((total - deposit) * 100) / 100);
+
+    if (order.depositPaid && order.remainingPaid) {
+      return {
+        totalExpected: total,
+        receivedAmount: total,
+        pendingAmount: 0,
+        status: 'paid',
+        effectiveDate,
+      };
+    }
+
+    if (order.depositPaid) {
+      return {
+        totalExpected: total,
+        receivedAmount: deposit,
+        pendingAmount: Math.max(0, Math.round((total - deposit) * 100) / 100),
+        status: 'partial',
+        effectiveDate,
+      };
+    }
+
+    if (order.remainingPaid) {
+      return {
+        totalExpected: total,
+        receivedAmount: remaining,
+        pendingAmount: Math.max(0, Math.round((total - remaining) * 100) / 100),
+        status: 'partial',
+        effectiveDate,
+      };
+    }
+  }
+
+  return {
+    totalExpected: total,
+    receivedAmount: 0,
+    pendingAmount: total,
+    status: 'pending',
+    effectiveDate,
+  };
+}
+

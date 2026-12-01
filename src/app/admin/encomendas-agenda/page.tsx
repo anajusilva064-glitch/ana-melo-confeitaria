@@ -62,6 +62,7 @@ const agendaColumns: { id: OrderStatus; title: string; color: string; badgeColor
 export default function AdminEncomendasAgendaPage() {
   const {
     orders,
+    partnerEvents,
     updateOrderStatus,
     deleteOrder,
     addOrder,
@@ -676,6 +677,7 @@ export default function AdminEncomendasAgendaPage() {
               }
 
               const isBlocked = settings.blockedDates?.find((b) => b.date === cell.dateStr);
+              const dayEvents = partnerEvents.filter((ev) => ev.date === cell.dateStr);
 
               return (
                 <div
@@ -749,6 +751,27 @@ export default function AdminEncomendasAgendaPage() {
                     <div className="mb-1.5 px-1.5 py-0.5 rounded-md bg-red-100 border border-red-300 text-red-900 text-[9px] font-bold flex items-center gap-1">
                       <Ban className="w-2.5 h-2.5 text-red-600 shrink-0" />
                       <span className="truncate">{isBlocked.reason || 'Agenda Fechada'}</span>
+                    </div>
+                  )}
+
+                  {/* Acontecimentos / Avisos da Planilha (não são encomendas) */}
+                  {dayEvents.length > 0 && (
+                    <div className="mb-1.5 space-y-1">
+                      {dayEvents.map((ev) => (
+                        <div
+                          key={ev.id}
+                          className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-[10px] font-semibold flex items-center justify-between gap-1"
+                          title="Aviso/acontecimento da planilha (não contabilizado como encomenda nem no financeiro)"
+                        >
+                          <div className="flex items-center gap-1 min-w-0">
+                            <CalendarIcon className="w-2.5 h-2.5 text-sky-600 shrink-0" />
+                            <span className="truncate">{ev.title}</span>
+                          </div>
+                          <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-0.2 rounded bg-sky-100 text-sky-700 shrink-0">
+                            Aviso
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   )}
 
