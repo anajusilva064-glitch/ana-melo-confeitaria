@@ -9,6 +9,7 @@ import makeWASocket, {
   BufferJSON,
   proto,
 } from '@whiskeysockets/baileys';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 
 // Tipos para estado interno do WhatsApp
 export type WaStatus = 'DESCONECTADO' | 'CONECTANDO' | 'QR_PRONTO' | 'CONECTADO' | 'ERRO';
@@ -23,6 +24,7 @@ type WaGlobalState = {
   nomeConectado: string | null;
   ultimoErro: string | null;
   saveTimeout: any | null;
+  flushSave: (() => Promise<void>) | null;
 };
 
 // Mantém estado global na memória do processo Node.js entre hot reloads
@@ -40,6 +42,7 @@ if (!globalAny[globalKey]) {
     nomeConectado: null,
     ultimoErro: null,
     saveTimeout: null,
+    flushSave: null,
   };
 }
 
@@ -81,7 +84,44 @@ export function getWhatsappAuth(): { json: string | null; updatedAt: number } | 
 }
 
 /**
- * Salva credenciais persistidas serializadas com BufferJSON
+ * Lê credenciais persistidas (disco local/tmp e fallback permanente no Supabase)
+ */
+export async function getWhatsappAuthAsync(): Promise<{ json: string | null; updatedAt: number } | null> {
+  const local = getWhatsappAuth();
+  if (local && local.json) {
+    return local;
+  }
+
+  // Na Vercel (serverless), /tmp pode ser limpo entre requisições: busca a sessão permanente no Supabase
+  if (supabase && isSupabaseConfigured) {
+    try {
+      const { data, error } = await supabase
+        .from('whatsapp_sessions')
+        .select('session_json, updated_at')
+        .eq('id', 'default')
+        .maybeSingle();
+
+      if (!error && data && data.session_json) {
+        const authObj = {
+          json: String(data.session_json),
+          updatedAt: data.updated_at ? new Date(data.updated_at).getTime() : Date.now(),
+        };
+        // Cacheia em /tmp para acesso rápido nas próximas requisições do mesmo container
+        try {
+          fs.writeFileSync(getAuthFilePath(), JSON.stringify(authObj), 'utf-8');
+        } catch {}
+        return authObj;
+      }
+    } catch (err: any) {
+      console.warn('[WhatsApp Auth] Aviso ao ler sessão no Supabase:', err?.message);
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Salva credenciais persistidas no disco/tmp E no Supabase (nunca perde pareamento na Vercel)
  */
 export async function salvarWhatsappAuth(authObj: { json: string; updatedAt: number }) {
   try {
@@ -96,7 +136,22 @@ export async function salvarWhatsappAuth(authObj: { json: string; updatedAt: num
       }
     } catch {}
   } catch (err: any) {
-    console.warn('[WhatsApp Auth] Aviso ao salvar credenciais:', err?.message);
+    console.warn('[WhatsApp Auth] Aviso ao salvar credenciais em disco:', err?.message);
+  }
+
+  if (supabase && isSupabaseConfigured && authObj.json) {
+    try {
+      await supabase.from('whatsapp_sessions').upsert(
+        {
+          id: 'default',
+          session_json: authObj.json,
+          updated_at: new Date(authObj.updatedAt || Date.now()).toISOString(),
+        },
+        { onConflict: 'id' }
+      );
+    } catch (err: any) {
+      console.warn('[WhatsApp Auth] Aviso ao salvar sessão no Supabase:', err?.message);
+    }
   }
 }
 
@@ -114,7 +169,15 @@ export async function limparWhatsappAuth() {
       fs.unlinkSync(tmpPath);
     }
   } catch (err: any) {
-    console.warn('[WhatsApp Auth] Aviso ao limpar credenciais:', err?.message);
+    console.warn('[WhatsApp Auth] Aviso ao limpar credenciais em disco:', err?.message);
+  }
+
+  if (supabase && isSupabaseConfigured) {
+    try {
+      await supabase.from('whatsapp_sessions').delete().eq('id', 'default');
+    } catch (err: any) {
+      console.warn('[WhatsApp Auth] Aviso ao limpar sessão no Supabase:', err?.message);
+    }
   }
 }
 
@@ -136,8 +199,8 @@ export function normalizarNumeroWhatsApp(valor: string): string {
 /**
  * Cria AuthState serializado com BufferJSON (mesma arquitetura do Cotafácil)
  */
-function criarAuthStateCustomizado() {
-  const rawSalvo = getWhatsappAuth();
+async function criarAuthStateCustomizado() {
+  const rawSalvo = await getWhatsappAuthAsync();
   let parsed: any = null;
 
   if (rawSalvo && typeof rawSalvo === 'object' && rawSalvo.json) {
@@ -269,7 +332,8 @@ export async function iniciarConexaoWhatsApp({
     return obterStatusWhatsApp();
   }
 
-  const { state, saveCreds } = criarAuthStateCustomizado();
+  const { state, saveCreds } = await criarAuthStateCustomizado();
+  waState.flushSave = saveCreds;
 
   try {
     if (waState.sock) {
@@ -336,9 +400,20 @@ export async function iniciarConexaoWhatsApp({
 
       if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode || 0;
-        console.log(`[WhatsApp] Socket fechado (código ${statusCode}). Preservando credenciais salvas.`);
+        const foiDeslogado = statusCode === DisconnectReason.loggedOut || statusCode === 401;
 
-        // Preserva credenciais e tenta reconectar em background
+        if (foiDeslogado) {
+          console.log('[WhatsApp] Sessão desconectada pelo aparelho (401). Limpando credenciais.');
+          waState.sock = null;
+          waState.status = 'DESCONECTADO';
+          waState.numeroConectado = null;
+          await limparWhatsappAuth();
+          clearTimeout(timer);
+          resolve();
+          return;
+        }
+
+        console.log(`[WhatsApp] Socket fechado (código ${statusCode}). Preservando credenciais salvas.`);
         waState.sock = null;
         waState.status = 'CONECTANDO';
         clearTimeout(timer);
@@ -346,9 +421,9 @@ export async function iniciarConexaoWhatsApp({
 
         setTimeout(() => {
           if (waState.status !== 'CONECTADO') {
-            iniciarConexaoWhatsApp({ forcarNovoQr: false, timeoutMs: 5000 }).catch(() => {});
+            iniciarConexaoWhatsApp({ forcarNovoQr: false, timeoutMs: 8000 }).catch(() => {});
           }
-        }, 1500);
+        }, 1200);
       }
     });
   });
@@ -361,7 +436,7 @@ export async function iniciarConexaoWhatsApp({
  * Obtém o status da conexão do WhatsApp
  */
 export async function obterStatusWhatsApp() {
-  const authSalva = getWhatsappAuth();
+  const authSalva = await getWhatsappAuthAsync();
   const possuiSessaoSalva = Boolean(authSalva && authSalva.json);
 
   let numeroSalvo = waState.numeroConectado;
@@ -425,30 +500,30 @@ async function garantirSocketPronto(): Promise<any> {
     return waState.sock;
   }
 
-  const authSalva = getWhatsappAuth();
+  const authSalva = await getWhatsappAuthAsync();
   if (!authSalva || !authSalva.json) {
-    throw new Error('Nenhum WhatsApp conectado. Por favor, leia o QR Code na aba de configurações para conectar seu número.');
+    throw new Error('Nenhum WhatsApp conectado. Leia o QR Code em Configurações para parear seu número.');
   }
 
-  await iniciarConexaoWhatsApp({ forcarNovoQr: false, timeoutMs: 8000 });
+  await iniciarConexaoWhatsApp({ forcarNovoQr: false, timeoutMs: 12000 });
 
   if (waState.sock && waState.status === 'CONECTADO') {
     return waState.sock;
   }
 
-  // Aguardar até 3 segundos caso esteja finalizando o handshake rotineiro 515 após leitura do QR Code
-  for (let i = 0; i < 6; i++) {
+  // Aguarda até 6 segundos caso esteja concluindo handshake 515 ou reconexão após cold start
+  for (let i = 0; i < 12; i++) {
     await new Promise((r) => setTimeout(r, 500));
     if (waState.sock && waState.status === 'CONECTADO') {
       return waState.sock;
     }
   }
 
-  throw new Error('Não foi possível restabelecer conexão com o WhatsApp. Verifique se o aparelho está com internet.');
+  throw new Error('Não foi possível restabelecer conexão com o WhatsApp. Verifique se o aparelho está conectado.');
 }
 
 /**
- * Envia mensagem direta para o WhatsApp do cliente
+ * Envia mensagem direta para o WhatsApp do cliente e persiste as chaves atualizadas no Supabase
  */
 export async function enviarMensagemWhatsAppDireta(
   telefone: string,
@@ -464,6 +539,11 @@ export async function enviarMensagemWhatsAppDireta(
 
     const jid = await resolverJidParaNumero(sock, cleanPhone);
     const res = await sock.sendMessage(jid, { text: mensagem });
+
+    // Salva imediatamente as chaves de criptografia atualizadas no Supabase antes do fim da requisição serverless
+    if (waState.flushSave) {
+      await waState.flushSave().catch(() => {});
+    }
 
     return {
       success: true,

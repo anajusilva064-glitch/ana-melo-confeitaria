@@ -48,20 +48,33 @@ export default function CartDrawer() {
   const [deliveryType, setDeliveryType] = useState<'pickup' | 'delivery'>('pickup');
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryNeighborhood, setDeliveryNeighborhood] = useState('');
+  // Permite agendar data mesmo em itens de pronta entrega, se o cliente preferir
+  const [scheduleReadyItem, setScheduleReadyItem] = useState(false);
 
-  // Identifica se o carrinho contém itens de encomenda agendada (bolos comemorativos ou doces de festa)
-  const isPreOrderCart = useMemo(() => {
-    return cart.some(
-      (item) =>
+  // Identifica se o carrinho contém itens de encomenda agendada (bolos ou doces sob encomenda)
+  const isAutoPreOrderCart = useMemo(() => {
+    return cart.some((item) => {
+      const name = item.productName.toLowerCase();
+      return (
         Boolean(item.customDetails) ||
         item.productId.includes('bolo') ||
-        item.productName.toLowerCase().includes('bolo') ||
-        item.productName.toLowerCase().includes('cento') ||
-        item.productName.toLowerCase().includes('meio cento') ||
-        item.productName.toLowerCase().includes('pacote') ||
-        item.productName.toLowerCase().includes('festa')
-    );
+        item.productId.includes('cento') ||
+        item.productId.includes('meio-') ||
+        item.productId.includes('caixa-25') ||
+        name.includes('bolo') ||
+        name.includes('cento') ||
+        name.includes('doces tradicionais') ||
+        name.includes('doces gourmet') ||
+        name.includes('doces finos') ||
+        name.includes('doces sortidos') ||
+        name.includes('encomenda') ||
+        name.includes('pacote') ||
+        name.includes('festa')
+      );
+    });
   }, [cart]);
+
+  const isPreOrderCart = isAutoPreOrderCart || scheduleReadyItem;
 
   // Regras de Prazos e Antecedência (aplicáveis somente para encomendas)
   const hasCakesInCart = useMemo(() => {
@@ -74,24 +87,26 @@ export default function CartDrawer() {
   }, [cart]);
 
   const requiredNoticeDays = useMemo(() => {
+    if (!isAutoPreOrderCart) return 1;
     return hasCakesInCart
       ? (settings.minNoticeDaysCakes ?? 3)
       : (settings.minNoticeDaysSweets ?? 2);
-  }, [hasCakesInCart, settings.minNoticeDaysCakes, settings.minNoticeDaysSweets]);
+  }, [isAutoPreOrderCart, hasCakesInCart, settings.minNoticeDaysCakes, settings.minNoticeDaysSweets]);
 
-  // Data mínima calculada a partir de hoje + dias de antecedência (em useEffect para compatibilidade com static prerender)
+  // Data mínima calculada a partir de hoje + dias de antecedência
+  // scheduledDate começa VAZIO para obrigar o cliente a escolher explicitamente a data da encomenda
   const [minDateStr, setMinDateStr] = useState('');
   const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('15:00');
   const [notes, setNotes] = useState('');
 
-  // Atualizar data mínima dinamicamente no client-side
+  // Atualizar data mínima dinamicamente no client-side (sem preencher a data automaticamente!)
   useEffect(() => {
     const d = new Date();
     d.setDate(d.getDate() + requiredNoticeDays);
     const computedMin = getLocalDateString(d);
     setMinDateStr(computedMin);
-    setScheduledDate((prev) => (!prev || prev < computedMin ? computedMin : prev));
+    setScheduledDate((prev) => (prev && prev < computedMin ? '' : prev));
   }, [requiredNoticeDays]);
 
   // Checagem de Data Bloqueada / Esgotada (apenas para encomendas)
@@ -119,6 +134,9 @@ export default function CartDrawer() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [completedOrder, setCompletedOrder] = useState<{
     orderNumber: string;
+    isPreOrder: boolean;
+    scheduledDate?: string;
+    scheduledTime?: string;
     totalAmount: number;
     amountToPayNow: number;
     remainingAmount: number;
@@ -128,6 +146,7 @@ export default function CartDrawer() {
     pixQrCodeUrl?: string;
     cardPaymentUrl?: string;
     whatsappUrl: string;
+    autoWhatsAppSent?: boolean;
   } | null>(null);
 
   const [copiedPix, setCopiedPix] = useState(false);
@@ -158,11 +177,19 @@ export default function CartDrawer() {
     }
 
     if (isPreOrderCart) {
+      if (!scheduledDate) {
+        alert('Por favor, selecione a data da encomenda antes de finalizar.');
+        return;
+      }
+      if (!scheduledTime) {
+        alert('Por favor, informe o horário aproximado de retirada.');
+        return;
+      }
       if (blockedDateInfo) {
         alert(`A data escolhida está indisponível (${blockedDateInfo.reason || 'Capacidade Esgotada'}). Por favor, selecione outra data.`);
         return;
       }
-      if (scheduledDate < minDateStr) {
+      if (minDateStr && scheduledDate < minDateStr) {
         alert(`O prazo mínimo para esta encomenda é de ${requiredNoticeDays} dias. Por favor, selecione uma data a partir de ${minDateStr.split('-').reverse().join('/')}.`);
         return;
       }
@@ -214,8 +241,8 @@ export default function CartDrawer() {
         }
       }
 
-      // 2. Registra o pedido no StoreContext
-      // Pedidos pelo site: sinal de 50% já contabiliza automaticamente na entrada, e o restante entra automaticamente na entrega
+      // 2. Registra o pedido no StoreContext (e sincroniza com o Supabase para cair no Admin em tempo real)
+      // Nota: no Pix manual, entra como pendente até confirmação do pagamento (com Mercado Pago integrado vira automático via webhook)
       const todayLocal = getLocalDateString();
       const createdOrder = addOrder({
         customerName: customerName.trim(),
@@ -231,15 +258,14 @@ export default function CartDrawer() {
         items: cart,
         totalAmount: grandTotal,
         paymentMethod: paymentMethod === 'card_link' ? 'card_link' : 'pix',
-        paymentStatus: isHalfDeposit ? 'pending' : 'paid',
+        paymentStatus: 'pending',
         orderStatus: 'received',
         notes: notes.trim() || undefined,
         paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
         depositAmount: isHalfDeposit ? amountToPayNow : undefined,
-        depositPaid: isHalfDeposit ? true : undefined,
+        depositPaid: false,
         remainingAmount: isHalfDeposit ? remainingAmount : undefined,
         remainingPaid: false,
-        paidAt: todayLocal,
         pixPayload: pixPayload || undefined,
         cardPaymentUrl: paymentMethod === 'card_link' ? settings.cardPaymentLink : undefined,
       });
@@ -315,9 +341,46 @@ export default function CartDrawer() {
 
       const waLink = createWhatsAppLink(settings.whatsapp, msg);
 
+      // Disparo 100% automático em background (sessão persistida no Supabase — com retry automático se reconectar do cold start)
+      const waPayload = JSON.stringify({
+        phone: settings.whatsapp,
+        message: msg,
+        orderNumber: createdOrder.orderNumber,
+        customerName: customerName.trim(),
+        status: 'received',
+        customerPhone: customerPhone.trim(),
+        customerMessage: `Olá, *${customerName.trim()}*! Recebemos seu pedido *${createdOrder.orderNumber}* na *${settings.storeName}*.\n\n` +
+          `*Valor:* ${formatCurrency(amountToPayNow)}${isHalfDeposit ? ' (Sinal de 50%)' : ''}\n` +
+          (paymentMethod === 'pix' && pixPayload ? `*Pix Copia e Cola:* \n${pixPayload}\n\n` : '') +
+          `Em breve confirmaremos seu pagamento!`,
+      });
+
+      const trySendAutoWhatsApp = async (): Promise<boolean> => {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const waResp = await fetch('/api/whatsapp/send-notification', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: waPayload,
+            });
+            if (waResp.ok) {
+              const waJson = await waResp.json();
+              if (waJson?.success) return true;
+            }
+          } catch {}
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 1500));
+          }
+        }
+        return false;
+      };
+
       setCompletedOrder({
         orderNumber: createdOrder.orderNumber,
-        totalAmount: cartTotal,
+        isPreOrder: isPreOrderCart,
+        scheduledDate: isPreOrderCart ? scheduledDate : undefined,
+        scheduledTime: isPreOrderCart ? scheduledTime : undefined,
+        totalAmount: grandTotal,
         amountToPayNow,
         remainingAmount,
         paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
@@ -326,29 +389,18 @@ export default function CartDrawer() {
         pixQrCodeUrl,
         cardPaymentUrl: settings.cardPaymentLink,
         whatsappUrl: waLink,
+        autoWhatsAppSent: true,
       });
 
-      // Disparo automático em background para o WhatsApp da Confeitaria (sem abrir tela pro cliente)
-      fetch('/api/whatsapp/send-notification', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          phone: settings.whatsapp,
-          message: msg,
-          orderNumber: createdOrder.orderNumber,
-          customerName: customerName.trim(),
-          status: 'received',
-          customerPhone: customerPhone.trim(),
-          customerMessage: `Olá, *${customerName.trim()}*! Recebemos sua encomenda *${createdOrder.orderNumber}* no ateliê da *${settings.storeName}*.\n\n` +
-            `*Valor:* ${formatCurrency(amountToPayNow)}${isHalfDeposit ? ' (Sinal de 50%)' : ''}\n` +
-            (paymentMethod === 'pix' && pixPayload ? `*Pix Copia e Cola:* \n${pixPayload}\n\n` : '') +
-            `Em breve entraremos em contato para confirmar todos os detalhes! ❤️`,
-        }),
-      }).catch((err) => {
-        console.warn('[WhatsApp Automático] Aviso ao disparar notificação em background:', err);
+      // Dispara sem travar a tela do cliente e sem obrigar nenhum clique extra
+      trySendAutoWhatsApp().then((ok) => {
+        if (!ok) {
+          setCompletedOrder((prev) => (prev ? { ...prev, autoWhatsAppSent: false } : null));
+        }
       });
 
       clearCart();
+      setScheduleReadyItem(false);
     } finally {
       setIsSubmitting(false);
     }
@@ -526,15 +578,22 @@ export default function CartDrawer() {
               </div>
             )}
 
-            {/* Ações Finais */}
+            {/* Ações Finais (sem obrigar clique em WhatsApp — envio automático) */}
             <div className="w-full flex flex-col gap-2.5 pt-2">
+              {completedOrder.scheduledDate && (
+                <div className="p-2.5 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] text-xs text-[#2E1609]">
+                  Retirada agendada: <strong>{completedOrder.scheduledDate.split('-').reverse().join('/')}</strong> às{' '}
+                  <strong>{completedOrder.scheduledTime}</strong>
+                </div>
+              )}
+
               <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-1">
-                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-900">
+                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-emerald-900">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Pedido Enviado com Sucesso!</span>
+                  <span>Pedido registrado automaticamente</span>
                 </div>
                 <p className="text-[11px] text-emerald-800 leading-relaxed">
-                  O ateliê recebeu os dados da sua encomenda automaticamente. Após o pagamento via Pix acima, sua reserva estará confirmada.
+                  Sua encomenda já entrou no sistema do ateliê e o aviso foi enviado no WhatsApp automaticamente.
                 </p>
               </div>
 
@@ -544,21 +603,10 @@ export default function CartDrawer() {
                   setIsCartOpen(false);
                   setCompletedOrder(null);
                 }}
-                className="w-full py-3.5 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs sm:text-sm font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                className="w-full py-3.5 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
               >
-                <Check className="w-4 h-4" />
-                <span>Concluir e Fechar Sacola</span>
+                Concluir
               </button>
-
-              <a
-                href={completedOrder.whatsappUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[11px] text-[#7A5A43] hover:text-[#2E1609] hover:underline flex items-center justify-center gap-1.5 py-1 transition-colors"
-              >
-                <MessageCircle className="w-3.5 h-3.5 text-[#C69255]" />
-                <span>Dúvidas? Falar com nosso atendimento pelo WhatsApp</span>
-              </a>
             </div>
           </div>
         ) : cart.length === 0 ? (
@@ -691,70 +739,104 @@ export default function CartDrawer() {
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs focus:outline-hidden focus:border-[#2E1609]"
                 />
 
-                {/* CENÁRIO 1: ENCOMENDA DE FESTA (AGENDADA) */}
+                {/* Para itens de pronta entrega, permite escolher "Para hoje" ou "Agendar data" */}
+                {!isAutoPreOrderCart && (
+                  <div className="grid grid-cols-2 gap-1.5 bg-stone-100 p-1 rounded-xl">
+                    <button
+                      type="button"
+                      onClick={() => setScheduleReadyItem(false)}
+                      className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        !scheduleReadyItem ? 'bg-white text-[#2E1609] shadow-2xs' : 'text-stone-500'
+                      }`}
+                    >
+                      Pronta entrega (hoje)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleReadyItem(true)}
+                      className={`py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                        scheduleReadyItem ? 'bg-white text-[#2E1609] shadow-2xs' : 'text-stone-500'
+                      }`}
+                    >
+                      Agendar outra data
+                    </button>
+                  </div>
+                )}
+
+                {/* CENÁRIO 1: ENCOMENDA AGENDADA (DATA E HORÁRIO OBRIGATÓRIOS EM DESTAQUE) */}
                 {isPreOrderCart ? (
                   <>
-                    {/* Aviso de Retirada */}
-                    <div className="p-3.5 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] flex items-start gap-2.5">
-                      <MapPin className="w-4 h-4 text-[#C69255] shrink-0 mt-0.5" />
-                      <div className="text-[11px] text-[#5A3821] leading-relaxed">
-                        <strong>Retirada no Ateliê:</strong>{' '}
-                        {settings.showExactAddressPublicly
-                          ? settings.address
-                          : (settings.publicAddressText || 'Umuarama - PR (Endereço completo enviado na confirmação)')}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      <div>
-                        <label className="text-[10px] text-[#7A5A43] font-semibold block mb-1">
-                          Data da Retirada *
-                        </label>
-                        <input
-                          type="date"
-                          min={minDateStr}
-                          value={scheduledDate}
-                          onChange={(e) => setScheduledDate(e.target.value)}
-                          className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-hidden ${
-                            blockedDateInfo
-                              ? 'border-red-400 bg-red-50 text-red-900'
-                              : 'border-[#D5BFA8] bg-white'
-                          }`}
-                        />
+                    <div
+                      className={`p-3.5 rounded-xl border space-y-2.5 ${
+                        !scheduledDate
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : blockedDateInfo
+                          ? 'bg-red-50 border-red-300'
+                          : 'bg-[#FAF7F3] border-[#D5BFA8]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-[#2E1609] flex items-center gap-1.5">
+                          <Calendar className="w-3.5 h-3.5 text-[#C69255]" />
+                          Para qual dia é a encomenda? *
+                        </span>
+                        <span className="text-[10px] font-medium text-[#7A5A43]">
+                          Mín. {requiredNoticeDays} {requiredNoticeDays === 1 ? 'dia' : 'dias'}
+                        </span>
                       </div>
 
-                      <div>
-                        <label className="text-[10px] text-[#7A5A43] font-semibold block mb-1">
-                          Horário Aprox. *
-                        </label>
-                        <input
-                          type="time"
-                          value={scheduledTime}
-                          onChange={(e) => setScheduledTime(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] text-xs bg-white focus:outline-hidden"
-                        />
-                      </div>
-                    </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] text-[#7A5A43] font-semibold block mb-1">
+                            Data *
+                          </label>
+                          <input
+                            type="date"
+                            required
+                            min={minDateStr}
+                            value={scheduledDate}
+                            onChange={(e) => setScheduledDate(e.target.value)}
+                            className={`w-full px-3 py-2.5 rounded-xl border text-xs focus:outline-hidden ${
+                              blockedDateInfo
+                                ? 'border-red-400 bg-white text-red-900'
+                                : !scheduledDate
+                                ? 'border-amber-400 bg-white'
+                                : 'border-[#D5BFA8] bg-white'
+                            }`}
+                          />
+                        </div>
 
-                    {/* Aviso de Prazo Mínimo */}
-                    <div className="text-[10px] text-[#7A5A43] flex items-center gap-1.5 px-1">
-                      <Clock className="w-3.5 h-3.5 text-[#C69255] shrink-0" />
-                      <span>
-                        Prazo de produção:{' '}
-                        <strong>{requiredNoticeDays} dias de antecedência</strong>{' '}
-                        {hasCakesInCart ? '(para bolos artesanais)' : '(para doces de festa)'}.
-                      </span>
+                        <div>
+                          <label className="text-[10px] text-[#7A5A43] font-semibold block mb-1">
+                            Horário *
+                          </label>
+                          <input
+                            type="time"
+                            required
+                            value={scheduledTime}
+                            onChange={(e) => setScheduledTime(e.target.value)}
+                            className="w-full px-3 py-2.5 rounded-xl border border-[#D5BFA8] text-xs bg-white focus:outline-hidden"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="text-[11px] text-[#5A3821] flex items-center gap-1.5 pt-0.5">
+                        <MapPin className="w-3.5 h-3.5 text-[#C69255] shrink-0" />
+                        <span>
+                          Retirada no ateliê —{' '}
+                          {settings.showExactAddressPublicly
+                            ? settings.address
+                            : 'Umuarama - PR (endereço enviado na confirmação)'}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Alerta de Data Bloqueada / Capacidade Esgotada */}
                     {blockedDateInfo && (
-                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[11px] flex items-start gap-2 animate-in fade-in">
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 text-[11px] flex items-start gap-2">
                         <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                         <div>
-                          <strong>Data Indisponível:</strong> {blockedDateInfo.reason || 'Capacidade Esgotada'}.
-                          <p className="text-[10px] text-red-700 mt-0.5">
-                            Já atingimos o limite de produções para este dia. Escolha outra data.
-                          </p>
+                          <strong>Data indisponível:</strong> {blockedDateInfo.reason || 'Agenda fechada'}. Escolha outra data.
                         </div>
                       </div>
                     )}

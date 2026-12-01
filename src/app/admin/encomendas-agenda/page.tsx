@@ -32,6 +32,7 @@ import {
   CreditCard,
   QrCode,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 import { sendAutomaticWhatsAppNotification } from '@/lib/whatsapp';
 
@@ -63,6 +64,7 @@ export default function AdminEncomendasAgendaPage() {
   const {
     orders,
     partnerEvents,
+    updateOrder,
     updateOrderStatus,
     deleteOrder,
     addOrder,
@@ -102,6 +104,86 @@ export default function AdminEncomendasAgendaPage() {
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
   const [syncToast, setSyncToast] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
+  const [editingOrder, setEditingOrder] = useState<Order | null>(null);
+  const [editForm, setEditForm] = useState({
+    customerName: '',
+    customerPhone: '',
+    scheduledDate: '',
+    scheduledTime: '15:00',
+    totalAmount: '',
+    productName: '',
+    notes: '',
+  });
+
+  const openEditOrderModal = (order: Order) => {
+    setEditingOrder(order);
+    setEditForm({
+      customerName: order.customerName || '',
+      customerPhone: order.customerPhone || '',
+      scheduledDate: order.scheduledDate || todayStr,
+      scheduledTime: order.scheduledTime || '15:00',
+      totalAmount: String(order.totalAmount ?? ''),
+      productName: order.items?.[0]?.productName || '',
+      notes: order.notes || '',
+    });
+  };
+
+  const handleSaveEditOrder = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingOrder || !editForm.customerName.trim()) return;
+
+    const parsedTotal = parseFloat(String(editForm.totalAmount).replace(',', '.'));
+    const nextTotal = !Number.isNaN(parsedTotal) && parsedTotal >= 0 ? parsedTotal : editingOrder.totalAmount;
+
+    const updatedItems =
+      editingOrder.items && editingOrder.items.length > 0
+        ? editingOrder.items.map((item, idx) =>
+            idx === 0
+              ? {
+                  ...item,
+                  productName: editForm.productName.trim() || item.productName,
+                  unitPrice: editingOrder.items.length === 1 ? nextTotal : item.unitPrice,
+                  totalPrice: editingOrder.items.length === 1 ? nextTotal : item.totalPrice,
+                }
+              : item
+          )
+        : [
+            {
+              id: `it-${Date.now()}`,
+              productId: 'prod-edit',
+              productName: editForm.productName.trim() || 'Encomenda',
+              quantity: 1,
+              unitPrice: nextTotal,
+              totalPrice: nextTotal,
+            },
+          ];
+
+    const half = Math.round((nextTotal / 2) * 100) / 100;
+    const rem = Math.max(0, Math.round((nextTotal - half) * 100) / 100);
+
+    const updates: Partial<Omit<Order, 'id'>> = {
+      customerName: editForm.customerName.trim(),
+      customerPhone: editForm.customerPhone.trim() || editingOrder.customerPhone,
+      scheduledDate: editForm.scheduledDate || editingOrder.scheduledDate,
+      scheduledTime: editForm.scheduledTime || editingOrder.scheduledTime,
+      totalAmount: nextTotal,
+      notes: editForm.notes.trim() || undefined,
+      items: updatedItems,
+      ...(editingOrder.paymentScheme === 'half_deposit'
+        ? { depositAmount: half, remainingAmount: rem }
+        : {}),
+    };
+
+    updateOrder(editingOrder.id, updates);
+
+    if (selectedOrderDetails?.id === editingOrder.id) {
+      setSelectedOrderDetails((prev) => (prev ? { ...prev, ...updates } : null));
+    }
+
+    setEditingOrder(null);
+    setSyncToast('Encomenda atualizada!');
+    setTimeout(() => setSyncToast(null), 3000);
+  };
 
   // Estados de Bloqueio de Período / Fechamento de Agenda (do Dia X ao Dia Y)
   const [isBlockModalOpen, setIsBlockModalOpen] = useState<boolean>(false);
@@ -808,18 +890,18 @@ export default function AdminEncomendasAgendaPage() {
                             <span className={isCancelled ? 'line-through opacity-70' : ''}>{formatCurrency(ord.totalAmount)}</span>
                             <div className="flex items-center gap-1">
                               <span className="opacity-75">{ord.scheduledTime}</span>
-                              {isPartner ? (
+                              {isPartner && (
                                 <button
                                   type="button"
-                                  title={isFinished ? 'Marcar como Pendente' : 'Marcar como Feito ✓'}
+                                  title={isFinished ? 'Marcar como pendente' : 'Marcar como feito'}
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     const nextStatus = isFinished ? 'received' : 'finished';
                                     updateOrderStatus(ord.id, nextStatus);
                                     setSyncToast(
                                       nextStatus === 'finished'
-                                        ? `Encomenda de "${ord.customerName}" marcada como FEITA ✓`
-                                        : `Encomenda de "${ord.customerName}" desmarcada como feita`
+                                        ? `${ord.customerName} marcada como feita`
+                                        : `${ord.customerName} marcada como pendente`
                                     );
                                     setTimeout(() => setSyncToast(null), 3000);
                                   }}
@@ -830,34 +912,31 @@ export default function AdminEncomendasAgendaPage() {
                                   }`}
                                 >
                                   <Check className="w-2.5 h-2.5" />
-                                  <span>{isFinished ? 'Feito ✓' : 'Fazer'}</span>
+                                  <span>{isFinished ? 'Feito' : 'Fazer'}</span>
                                 </button>
-                              ) : (
-                                <>
-                                  <button
-                                    type="button"
-                                    title={isCancelled ? 'Reativar Encomenda' : 'Cancelar Encomenda'}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleCancelOrder(ord);
-                                    }}
-                                    className="opacity-0 group-hover:opacity-100 hover:text-amber-600 transition-opacity p-0.5 cursor-pointer"
-                                  >
-                                    <Ban className="w-3 h-3 text-amber-700" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    title="Excluir Encomenda Definitivamente"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleDeleteOrder(ord);
-                                    }}
-                                    className="opacity-0 group-hover:opacity-100 hover:text-rose-600 transition-opacity p-0.5 cursor-pointer"
-                                  >
-                                    <Trash2 className="w-3 h-3 text-rose-600" />
-                                  </button>
-                                </>
                               )}
+                              <button
+                                type="button"
+                                title="Editar encomenda"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openEditOrderModal(ord);
+                                }}
+                                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[#2E1609] transition-opacity p-0.5 cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3 text-[#7A5A43]" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Excluir encomenda"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleDeleteOrder(ord);
+                                }}
+                                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-600 transition-opacity p-0.5 cursor-pointer"
+                              >
+                                <Trash2 className="w-3 h-3 text-rose-600" />
+                              </button>
                             </div>
                           </div>
                         </div>
@@ -1429,41 +1508,44 @@ export default function AdminEncomendasAgendaPage() {
                     ))}
                   </div>
                 </div>
-
-                {/* Ações de Cancelamento e Exclusão */}
-                <div className="space-y-2 pt-2 border-t border-[#E8D5C4]">
-                  <span className="font-bold text-xs uppercase tracking-wider text-[#6E4F38] block">
-                    Ações da Encomenda
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleCancelOrder(selectedOrderDetails)}
-                      className={`p-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all cursor-pointer ${
-                        selectedOrderDetails.orderStatus === 'cancelled'
-                          ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
-                          : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
-                      }`}
-                    >
-                      <Ban className="w-4 h-4 shrink-0" />
-                      <span>
-                        {selectedOrderDetails.orderStatus === 'cancelled'
-                          ? 'Reativar Encomenda'
-                          : 'Cancelar Encomenda'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteOrder(selectedOrderDetails)}
-                      className="p-2.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 bg-red-50 hover:bg-red-100 border border-red-300 text-red-700 transition-all cursor-pointer"
-                    >
-                      <Trash2 className="w-4 h-4 shrink-0" />
-                      <span>Excluir Definitivamente</span>
-                    </button>
-                  </div>
-                </div>
               </>
             )}
+
+            {/* Editar, Cancelar e Excluir — disponível para TODAS as encomendas (inclusive Parceiro) */}
+            <div className="space-y-2 pt-2 border-t border-[#E8D5C4]">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => openEditOrderModal(selectedOrderDetails)}
+                  className="p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-[#FAF7F3] hover:bg-[#EFE4D8] border border-[#D5BFA8] text-[#2E1609] transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Editar</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleCancelOrder(selectedOrderDetails)}
+                  className={`p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                    selectedOrderDetails.orderStatus === 'cancelled'
+                      ? 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-900'
+                      : 'bg-white hover:bg-rose-50 border-stone-200 text-stone-700 hover:text-rose-700'
+                  }`}
+                >
+                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {selectedOrderDetails.orderStatus === 'cancelled' ? 'Reativar' : 'Cancelar'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteOrder(selectedOrderDetails)}
+                  className="p-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Excluir</span>
+                </button>
+              </div>
+            </div>
 
             {/* Footer Actions */}
             <div className="pt-3 border-t border-[#E8D5C4] flex items-center justify-between gap-3">
@@ -1490,6 +1572,120 @@ export default function AdminEncomendasAgendaPage() {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================= MODAL DE EDITAR ENCOMENDA (TODAS, INCLUSIVE PARCEIRO) ======================= */}
+      {editingOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1108]/60 backdrop-blur-xs">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl p-6 space-y-4 border border-stone-200 text-xs">
+            <div className="flex items-center justify-between border-b border-stone-100 pb-3">
+              <h3 className="font-serif text-base font-bold text-[#2E1609]">
+                Editar encomenda {editingOrder.orderNumber}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingOrder(null)}
+                className="w-7 h-7 rounded-full hover:bg-stone-100 flex items-center justify-center text-stone-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEditOrder} className="space-y-3">
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Cliente / Evento</label>
+                <input
+                  type="text"
+                  required
+                  value={editForm.customerName}
+                  onChange={(e) => setEditForm({ ...editForm, customerName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">Data</label>
+                  <input
+                    type="date"
+                    required
+                    value={editForm.scheduledDate}
+                    onChange={(e) => setEditForm({ ...editForm, scheduledDate: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">Horário</label>
+                  <input
+                    type="time"
+                    required
+                    value={editForm.scheduledTime}
+                    onChange={(e) => setEditForm({ ...editForm, scheduledTime: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">Valor (R$)</label>
+                  <input
+                    type="text"
+                    required
+                    value={editForm.totalAmount}
+                    onChange={(e) => setEditForm({ ...editForm, totalAmount: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-stone-700 mb-1">Telefone</label>
+                  <input
+                    type="text"
+                    value={editForm.customerPhone}
+                    onChange={(e) => setEditForm({ ...editForm, customerPhone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Descrição / Produto</label>
+                <input
+                  type="text"
+                  value={editForm.productName}
+                  onChange={(e) => setEditForm({ ...editForm, productName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-stone-700 mb-1">Observações</label>
+                <input
+                  type="text"
+                  value={editForm.notes}
+                  onChange={(e) => setEditForm({ ...editForm, notes: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 focus:border-[#2E1609] outline-hidden"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-stone-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingOrder(null)}
+                  className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold cursor-pointer"
+                >
+                  Salvar
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

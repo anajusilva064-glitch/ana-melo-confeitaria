@@ -76,6 +76,11 @@ export function isScheduledOrder(order: Order): boolean {
     return (
       name.includes('cento') ||
       name.includes('meio cento') ||
+      name.includes('doces tradicionais') ||
+      name.includes('doces gourmet') ||
+      name.includes('doces finos') ||
+      name.includes('doces sortidos') ||
+      name.includes('encomenda') ||
       name.includes('pacote de doces') ||
       name.includes('pacote especial') ||
       name.includes('pacote a escolher') ||
@@ -84,6 +89,7 @@ export function isScheduledOrder(order: Order): boolean {
       name.includes('decorado') ||
       name.includes('personalizado') ||
       id.includes('cento') ||
+      id.includes('meio-') ||
       id.includes('bolo')
     );
   });

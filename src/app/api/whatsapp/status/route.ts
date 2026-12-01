@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import { obterStatusWhatsApp } from '@/lib/whatsapp-baileys';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 30;
+
 export async function GET() {
   try {
     // Força execução dinâmica a cada requisição

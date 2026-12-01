@@ -18,6 +18,11 @@ import {
 } from '@/types';
 import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
 import {
+  fetchOrdersFromSupabase,
+  upsertOrderInSupabase,
+  deleteOrderFromSupabase,
+} from '@/lib/orders-db';
+import {
   initialCategories,
   initialProducts,
   initialCustomOptions,
@@ -58,6 +63,7 @@ type StoreContextType = {
   orders: Order[];
   partnerEvents: PartnerCalendarEvent[];
   addOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>) => Order;
+  updateOrder: (id: string, updates: Partial<Omit<Order, 'id'>>) => void;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
   deleteOrder: (id: string) => void;
   markOrderPaymentStatus: (id: string, paymentStatus: PaymentStatus) => void;
@@ -451,6 +457,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     setOrders((prev) => [newOrder, ...prev]);
 
+    // Salva pedido no Supabase para sincronizar entre o celular do cliente e o painel Admin
+    upsertOrderInSupabase(newOrder);
+
     // Registrar no financeiro se já estiver pago
     if (newOrder.paymentStatus === 'paid') {
       addTransaction({
@@ -466,17 +475,35 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return newOrder;
   };
 
+  const updateOrder = (id: string, updates: Partial<Omit<Order, 'id'>>) => {
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id !== id) return o;
+        const updated: Order = {
+          ...o,
+          ...updates,
+          editedManually: true,
+        };
+        if (updated.source !== 'partner_excel') {
+          upsertOrderInSupabase(updated);
+        }
+        return updated;
+      })
+    );
+  };
+
   const updateOrderStatus = (id: string, status: OrderStatus) => {
     const targetOrder = orders.find((o) => o.id === id);
 
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
+        let updated: Order;
         // Pedidos feitos pelo SITE: ao marcar como Entregue ('finished'), detecta automaticamente o pagamento do restante
         // Pedidos do PARCEIRO: entregar NÃO altera pagamento (só entra no caixa quando o acerto quinzenal for registrado)
         // Pedidos MANUAIS (WhatsApp / Boca a Boca): pagamento controlado manualmente pelo usuário
         if (status === 'finished' && o.source === 'storefront') {
-          return {
+          updated = {
             ...o,
             orderStatus: status,
             paymentStatus: 'paid',
@@ -484,8 +511,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
             paidAt: o.paidAt || getLocalDateString(),
           };
+        } else {
+          updated = { ...o, orderStatus: status };
         }
-        return { ...o, orderStatus: status };
+        if (updated.source !== 'partner_excel') {
+          upsertOrderInSupabase(updated);
+        }
+        return updated;
       })
     );
 
@@ -505,6 +537,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const deleteOrder = (id: string) => {
     setOrders((prev) => prev.filter((o) => o.id !== id));
+    deleteOrderFromSupabase(id);
     setDeletedOrderIds((prev) => {
       if (prev.includes(id)) return prev;
       const next = [...prev, id];
@@ -520,24 +553,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setOrders((prev) =>
       prev.map((o) => {
         if (o.id !== id) return o;
-        if (paymentStatus === 'paid') {
-          return {
-            ...o,
-            paymentStatus: 'paid',
-            paymentConfirmedByUser: true,
-            paidAt: todayLocal,
-            depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
-            remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
-          };
+        const updated: Order =
+          paymentStatus === 'paid'
+            ? {
+                ...o,
+                paymentStatus: 'paid',
+                paymentConfirmedByUser: true,
+                paidAt: todayLocal,
+                depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
+                remainingPaid: o.paymentScheme === 'half_deposit' ? true : o.remainingPaid,
+              }
+            : {
+                ...o,
+                paymentStatus: 'pending',
+                paymentConfirmedByUser: false,
+                paidAt: undefined,
+                depositPaid: false,
+                remainingPaid: false,
+              };
+        if (updated.source !== 'partner_excel') {
+          upsertOrderInSupabase(updated);
         }
-        return {
-          ...o,
-          paymentStatus: 'pending',
-          paymentConfirmedByUser: false,
-          paidAt: undefined,
-          depositPaid: false,
-          remainingPaid: false,
-        };
+        return updated;
       })
     );
   };
@@ -550,7 +587,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const depositAmount = o.depositAmount ?? Math.round((o.totalAmount / 2) * 100) / 100;
         const remainingAmount = o.remainingAmount ?? Math.max(0, Math.round((o.totalAmount - depositAmount) * 100) / 100);
         const bothPaid = depositPaid && (o.remainingPaid ?? false);
-        return {
+        const updated: Order = {
           ...o,
           paymentScheme: 'half_deposit',
           depositAmount,
@@ -560,6 +597,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           paidAt: depositPaid ? (o.paidAt || todayLocal) : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
+        if (updated.source !== 'partner_excel') {
+          upsertOrderInSupabase(updated);
+        }
+        return updated;
       })
     );
   };
@@ -572,7 +613,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const depositAmount = o.depositAmount ?? Math.round((o.totalAmount / 2) * 100) / 100;
         const remainingAmount = o.remainingAmount ?? Math.max(0, Math.round((o.totalAmount - depositAmount) * 100) / 100);
         const bothPaid = (o.depositPaid ?? true) && remainingPaid;
-        return {
+        const updated: Order = {
           ...o,
           paymentScheme: o.paymentScheme || 'half_deposit',
           depositAmount,
@@ -582,6 +623,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           paidAt: remainingPaid ? todayLocal : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
+        if (updated.source !== 'partner_excel') {
+          upsertOrderInSupabase(updated);
+        }
+        return updated;
       })
     );
   };
@@ -677,10 +722,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           // Filtrar os pedidos que o usuário excluiu definitivamente
           const activeLive = liveOrders.filter((o) => !deletedSet.has(o.id));
 
-          // Preservar alterações manuais do usuário em pedidos existentes (ex: cancelamento, pagamento de sinal, status)
+          // Preservar alterações manuais do usuário em pedidos existentes (edição de dados, cancelamento, pagamento, status)
           const mergedLive = activeLive.map((liveOrd) => {
             const existing = prev.find((p) => p.id === liveOrd.id);
             if (existing) {
+              if (existing.editedManually) {
+                return {
+                  ...liveOrd,
+                  ...existing,
+                  paymentStatus: existing.paymentConfirmedByUser ? existing.paymentStatus : 'pending',
+                };
+              }
               return {
                 ...liveOrd,
                 orderStatus: existing.orderStatus,
@@ -725,28 +777,50 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Auto-sync automático em segundo plano com a planilha do parceiro (OneDrive)
+  // Sincroniza pedidos do site/WhatsApp salvos no Supabase (para que pedidos de qualquer celular caiam no Admin)
+  const syncSupabaseOrders = async () => {
+    const remoteOrders = await fetchOrdersFromSupabase();
+    if (!remoteOrders) return;
+
+    let currentDeleted = deletedOrderIds;
+    try {
+      const s = localStorage.getItem('ana_melo_deleted_order_ids_v1');
+      if (s) currentDeleted = JSON.parse(s);
+    } catch {}
+    const deletedSet = new Set(currentDeleted);
+
+    const activeRemote = remoteOrders.filter((o) => !deletedSet.has(o.id));
+    const remoteIds = new Set(activeRemote.map((o) => o.id));
+
+    setOrders((prev) => {
+      const localOnly = prev.filter((o) => !remoteIds.has(o.id));
+      return [...activeRemote, ...localOnly];
+    });
+  };
+
+  // Auto-sync automático em segundo plano (Planilha Parceiro + Pedidos do Site no Supabase)
   useEffect(() => {
     if (!isClient) return;
 
-    // Dispara auto-sync imediato 500ms após o carregamento inicial
     const initialTimer = setTimeout(() => {
       syncPartnerSpreadsheet();
-    }, 500);
+      syncSupabaseOrders();
+    }, 400);
 
-    // Polling a cada 45 segundos para manter o calendário sempre sincronizado
     const interval = setInterval(() => {
       syncPartnerSpreadsheet();
-    }, 45000);
+      syncSupabaseOrders();
+    }, 30000);
 
-    // Sincroniza imediatamente sempre que a aba voltar a ter foco (ex: o usuário estava editando a planilha no Excel e voltou pro sistema)
     const handleFocus = () => {
       syncPartnerSpreadsheet();
+      syncSupabaseOrders();
     };
 
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         syncPartnerSpreadsheet();
+        syncSupabaseOrders();
       }
     };
 
@@ -902,6 +976,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         orders,
         partnerEvents,
         addOrder,
+        updateOrder,
         updateOrderStatus,
         deleteOrder,
         markOrderPaymentStatus,

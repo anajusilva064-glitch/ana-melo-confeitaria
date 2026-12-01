@@ -128,6 +128,7 @@ export type Order = {
   remainingPaid?: boolean;
   paymentConfirmedByUser?: boolean; // confirmação manual (obrigatória para acerto quinzenal do parceiro)
   paidAt?: string; // data YYYY-MM-DD em que o pagamento entrou no caixa
+  editedManually?: boolean; // preserva alterações feitas manualmente no calendário mesmo em encomendas do parceiro
 
   // Links e Códigos de Pagamento Direto
   pixPayload?: string;
