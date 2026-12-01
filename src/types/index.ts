@@ -99,13 +99,15 @@ export type PartnerCalendarEvent = {
   source: 'partner_excel';
 };
 
+export type OrderSource = 'storefront' | 'partner_excel' | 'direct_whatsapp' | 'referral';
+
 export type Order = {
   id: string;
   orderNumber: string;
   customerName: string;
   customerPhone: string;
   isPreOrder?: boolean; // se é encomenda agendada ou pronta entrega imediata
-  source?: 'storefront' | 'partner_excel' | 'direct_whatsapp';
+  source?: OrderSource;
   deliveryType: DeliveryType;
   deliveryAddress?: string;
   deliveryNeighborhood?: string;

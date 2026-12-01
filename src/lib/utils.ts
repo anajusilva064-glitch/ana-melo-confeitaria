@@ -97,6 +97,20 @@ export function isScheduledOrder(order: Order): boolean {
   return Boolean(hasScheduledItems);
 }
 
+export function getOrderSourceLabel(source?: Order['source']): string {
+  switch (source) {
+    case 'partner_excel':
+      return 'Planilha Parceiro';
+    case 'direct_whatsapp':
+      return 'Contato Direto';
+    case 'referral':
+      return 'Indicação';
+    case 'storefront':
+    default:
+      return 'Loja Online';
+  }
+}
+
 /**
  * Determina se um pedido é de Pronta Entrega (Cozinha Imediata / Delivery na hora).
  * São pedidos feitos durante o horário da loja para consumo imediato (fatias, potes, sobremesas prontas).

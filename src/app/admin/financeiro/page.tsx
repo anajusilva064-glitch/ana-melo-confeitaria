@@ -578,7 +578,8 @@ export default function AdminFinanceiroPage() {
               if (row.kind === 'order') {
                 const { order, receivedAmount, pendingAmount, status, effectiveDate } = row;
                 const isPartner = order.source === 'partner_excel';
-                const isWhatsApp = order.source === 'direct_whatsapp';
+                const isDirect = order.source === 'direct_whatsapp';
+                const isReferral = order.source === 'referral';
                 const dayNum = parseInt(effectiveDate.split('-')[2] || '0', 10);
                 const fortnightTag = dayNum >= 1 && dayNum <= 15 ? '1ª quinz.' : '2ª quinz.';
 
@@ -604,9 +605,11 @@ export default function AdminFinanceiroPage() {
                           <span className="text-[11px] text-stone-400">
                             {isPartner
                               ? `Parceiro · ${fortnightTag}`
-                              : isWhatsApp
-                              ? 'WhatsApp'
-                              : 'Site'}
+                              : isReferral
+                              ? 'Indicação'
+                              : isDirect
+                              ? 'Contato Direto'
+                              : 'Loja Online'}
                           </span>
                           {status === 'partial' && (
                             <span className="text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">

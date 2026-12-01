@@ -2,8 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useStore } from '@/context/StoreContext';
-import { Order, OrderStatus, BlockedDate } from '@/types';
-import { formatCurrency, formatDateTime, getLocalDateString, isScheduledOrder } from '@/lib/utils';
+import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate } from '@/types';
+import { formatCurrency, formatDateTime, getLocalDateString, getOrderSourceLabel, isScheduledOrder } from '@/lib/utils';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -63,6 +63,8 @@ const agendaColumns: { id: OrderStatus; title: string; color: string; badgeColor
 export default function AdminEncomendasAgendaPage() {
   const {
     orders,
+    products,
+    customOptions,
     partnerEvents,
     updateOrder,
     updateOrderStatus,
@@ -113,6 +115,7 @@ export default function AdminEncomendasAgendaPage() {
     totalAmount: '',
     productName: '',
     notes: '',
+    source: 'direct_whatsapp' as OrderSource,
   });
 
   const openEditOrderModal = (order: Order) => {
@@ -125,6 +128,7 @@ export default function AdminEncomendasAgendaPage() {
       totalAmount: String(order.totalAmount ?? ''),
       productName: order.items?.[0]?.productName || '',
       notes: order.notes || '',
+      source: order.source || 'storefront',
     });
   };
 
@@ -167,6 +171,7 @@ export default function AdminEncomendasAgendaPage() {
       scheduledDate: editForm.scheduledDate || editingOrder.scheduledDate,
       scheduledTime: editForm.scheduledTime || editingOrder.scheduledTime,
       totalAmount: nextTotal,
+      source: editForm.source,
       notes: editForm.notes.trim() || undefined,
       items: updatedItems,
       ...(editingOrder.paymentScheme === 'half_deposit'
@@ -285,18 +290,161 @@ export default function AdminEncomendasAgendaPage() {
     setTimeout(() => setSyncToast(null), 3000);
   };
 
-  // Formulário de Nova Encomenda (WhatsApp / Boca a Boca / Loja / Parceiro)
+  // Produtos do Cardápio de Encomendas e Sabores de Doces para seleção rápida no cadastro manual
+  const customOrderMenuProducts = useMemo(
+    () => products.filter((p) => p.isAvailable && p.isCustomOrder),
+    [products]
+  );
+  const otherMenuProducts = useMemo(
+    () => products.filter((p) => p.isAvailable && !p.isCustomOrder),
+    [products]
+  );
+  const sweetFlavorOptions = useMemo(
+    () =>
+      customOptions.filter(
+        (opt) =>
+          opt.isAvailable &&
+          (opt.type === 'sweet_traditional' ||
+            opt.type === 'sweet_gourmet' ||
+            opt.type === 'sweet_fine')
+      ),
+    [customOptions]
+  );
+
+  const getFlavorUnitPrice = (opt: { type: string; extraPrice: number }) => {
+    if (opt.type === 'sweet_traditional') return 1.4;
+    if (opt.type === 'sweet_gourmet') return 1.8;
+    if (opt.type === 'sweet_fine') return opt.extraPrice > 0 ? opt.extraPrice : 3.5;
+    return opt.extraPrice || 1.8;
+  };
+
+  // Formulário de Nova Encomenda (Contato Direto / Indicação / Loja Online / Parceiro)
   const [newOrderForm, setNewOrderForm] = useState({
     customerName: '',
     customerPhone: '',
     scheduledDate: '2026-12-01',
     scheduledTime: '15:00',
-    productName: 'Cento de Doces Gourmet de Festa (100 unidades)',
-    totalAmount: 190.0,
+    totalAmount: 180.0,
     notes: '',
-    source: 'direct_whatsapp' as 'direct_whatsapp' | 'storefront' | 'partner_excel',
+    source: 'direct_whatsapp' as OrderSource,
     paymentOption: 'half_paid' as 'pending' | 'half_paid' | 'full_paid',
   });
+
+  // Seletor de Itens do Cardápio de Encomendas na Nova Encomenda Manual
+  const [newOrderItems, setNewOrderItems] = useState<OrderItem[]>([]);
+  const [itemPickerMode, setItemPickerMode] = useState<'menu' | 'flavor' | 'custom'>('menu');
+  const [selectedMenuProductId, setSelectedMenuProductId] = useState<string>('');
+  const [selectedMenuQty, setSelectedMenuQty] = useState<number>(1);
+  const [selectedMenuDetail, setSelectedMenuDetail] = useState<string>('');
+  const [selectedFlavorId, setSelectedFlavorId] = useState<string>('');
+  const [selectedFlavorQty, setSelectedFlavorQty] = useState<number>(25);
+  const [customItemName, setCustomItemName] = useState<string>('');
+  const [customItemPrice, setCustomItemPrice] = useState<string>('');
+  const [customItemQty, setCustomItemQty] = useState<number>(1);
+
+  // Mantém um produto e sabor inicial selecionados assim que o cardápio carregar
+  React.useEffect(() => {
+    if (!selectedMenuProductId && customOrderMenuProducts.length > 0) {
+      setSelectedMenuProductId(customOrderMenuProducts[0].id);
+      if (newOrderItems.length === 0) {
+        setNewOrderForm((prev) => ({ ...prev, totalAmount: customOrderMenuProducts[0].price }));
+      }
+    }
+  }, [customOrderMenuProducts, selectedMenuProductId]);
+
+  React.useEffect(() => {
+    if (!selectedFlavorId && sweetFlavorOptions.length > 0) {
+      setSelectedFlavorId(sweetFlavorOptions[0].id);
+    }
+  }, [sweetFlavorOptions, selectedFlavorId]);
+
+  const buildCurrentDraftItem = (): OrderItem | null => {
+    const nowId = `it-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+
+    if (itemPickerMode === 'menu') {
+      const product =
+        products.find((p) => p.id === selectedMenuProductId) || customOrderMenuProducts[0];
+      if (!product) return null;
+      const qty = Math.max(1, Number(selectedMenuQty) || 1);
+      const unitPrice = Number(product.price) || 0;
+      const totalPrice = Math.round(unitPrice * qty * 100) / 100;
+      const detail = selectedMenuDetail.trim();
+      return {
+        id: nowId,
+        productId: product.id,
+        productName: detail ? `${product.name} (${detail})` : product.name,
+        quantity: qty,
+        unitPrice,
+        totalPrice,
+      };
+    }
+
+    if (itemPickerMode === 'flavor') {
+      const opt =
+        sweetFlavorOptions.find((f) => f.id === selectedFlavorId) || sweetFlavorOptions[0];
+      if (!opt) return null;
+      const qty = Math.max(1, Number(selectedFlavorQty) || 25);
+      const unitPrice = getFlavorUnitPrice(opt);
+      const totalPrice = Math.round(unitPrice * qty * 100) / 100;
+      const lineLabel =
+        opt.type === 'sweet_traditional'
+          ? 'Tradicional'
+          : opt.type === 'sweet_fine'
+          ? 'Fino'
+          : 'Gourmet';
+      return {
+        id: nowId,
+        productId: opt.id,
+        productName: `${opt.name} (${lineLabel} · ${qty} un)`,
+        quantity: 1,
+        unitPrice: totalPrice,
+        totalPrice,
+      };
+    }
+
+    // Modo personalizado (digitar item)
+    const name = customItemName.trim();
+    if (!name) return null;
+    const qty = Math.max(1, Number(customItemQty) || 1);
+    const parsedPrice = parseFloat(String(customItemPrice).replace(',', '.'));
+    const unitPrice = !Number.isNaN(parsedPrice) && parsedPrice >= 0 ? parsedPrice : 0;
+    const totalPrice = Math.round(unitPrice * qty * 100) / 100;
+    return {
+      id: nowId,
+      productId: 'prod-custom-manual',
+      productName: name,
+      quantity: qty,
+      unitPrice,
+      totalPrice,
+    };
+  };
+
+  const handleAddDraftItem = () => {
+    const item = buildCurrentDraftItem();
+    if (!item) return;
+
+    const nextItems = [...newOrderItems, item];
+    const nextTotal = Math.round(nextItems.reduce((acc, it) => acc + it.totalPrice, 0) * 100) / 100;
+    setNewOrderItems(nextItems);
+    setNewOrderForm((prev) => ({ ...prev, totalAmount: nextTotal }));
+    setSelectedMenuDetail('');
+    setSelectedMenuQty(1);
+    setCustomItemName('');
+    setCustomItemPrice('');
+    setCustomItemQty(1);
+  };
+
+  const handleRemoveDraftItem = (itemId: string) => {
+    const nextItems = newOrderItems.filter((it) => it.id !== itemId);
+    setNewOrderItems(nextItems);
+    if (nextItems.length > 0) {
+      const nextTotal = Math.round(nextItems.reduce((acc, it) => acc + it.totalPrice, 0) * 100) / 100;
+      setNewOrderForm((prev) => ({ ...prev, totalAmount: nextTotal }));
+    } else {
+      const selectedProd = products.find((p) => p.id === selectedMenuProductId) || customOrderMenuProducts[0];
+      setNewOrderForm((prev) => ({ ...prev, totalAmount: selectedProd ? selectedProd.price : 0 }));
+    }
+  };
 
   // Sincroniza mês, ano e data de hoje dinamicamente com o relógio local do dispositivo
   React.useEffect(() => {
@@ -435,12 +583,47 @@ export default function AdminEncomendasAgendaPage() {
     }
   };
 
-  // Criação rápida de encomenda (WhatsApp / Boca a Boca / Loja / Parceiro)
+  // Criação rápida de encomenda (Contato Direto / Indicação / Loja Online / Parceiro)
   const handleCreateOrder = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newOrderForm.customerName.trim()) return;
 
-    const total = Number(newOrderForm.totalAmount) || 150.0;
+    // Se o usuário adicionou itens na lista, usa-os; senão inclui automaticamente o item selecionado no cardápio
+    let finalItems: OrderItem[] = [...newOrderItems];
+    if (finalItems.length === 0) {
+      const draft = buildCurrentDraftItem();
+      if (draft) {
+        finalItems = [draft];
+      } else {
+        const fallbackTotal = Number(newOrderForm.totalAmount) || 0;
+        finalItems = [
+          {
+            id: `it-${Date.now()}`,
+            productId: 'prod-custom-manual',
+            productName: 'Encomenda Personalizada',
+            quantity: 1,
+            unitPrice: fallbackTotal,
+            totalPrice: fallbackTotal,
+          },
+        ];
+      }
+    }
+
+    const itemsSum = Math.round(finalItems.reduce((acc, it) => acc + it.totalPrice, 0) * 100) / 100;
+    const formTotal = Number(newOrderForm.totalAmount);
+    const total = !Number.isNaN(formTotal) && formTotal >= 0 ? formTotal : itemsSum;
+
+    // Se só há 1 item e o usuário ajustou o Valor Total manualmente, sincroniza o preço do item
+    if (finalItems.length === 1 && total !== finalItems[0].totalPrice) {
+      finalItems = [
+        {
+          ...finalItems[0],
+          unitPrice: Math.round((total / Math.max(1, finalItems[0].quantity)) * 100) / 100,
+          totalPrice: total,
+        },
+      ];
+    }
+
     const isPartner = newOrderForm.source === 'partner_excel';
     const half = Math.round((total / 2) * 100) / 100;
     const rem = Math.max(0, Math.round((total - half) * 100) / 100);
@@ -450,8 +633,8 @@ export default function AdminEncomendasAgendaPage() {
     const isHalfPaid = !isPartner && newOrderForm.paymentOption === 'half_paid';
 
     addOrder({
-      customerName: newOrderForm.customerName,
-      customerPhone: newOrderForm.customerPhone || 'Não informado',
+      customerName: newOrderForm.customerName.trim(),
+      customerPhone: newOrderForm.customerPhone.trim() || 'Não informado',
       isPreOrder: true,
       scheduledDate: newOrderForm.scheduledDate,
       scheduledTime: newOrderForm.scheduledTime,
@@ -469,24 +652,23 @@ export default function AdminEncomendasAgendaPage() {
       paidAt: isFullPaid || isHalfPaid ? todayLocal : undefined,
       orderStatus: 'received',
       source: newOrderForm.source,
-      notes: newOrderForm.notes,
-      items: [
-        {
-          id: `it-${Date.now()}`,
-          productId: 'prod-cento-tradicional',
-          productName: newOrderForm.productName,
-          quantity: 1,
-          unitPrice: total,
-          totalPrice: total,
-        },
-      ],
+      notes: newOrderForm.notes.trim() || undefined,
+      items: finalItems,
     });
 
+    const firstProd = customOrderMenuProducts[0];
+    setNewOrderItems([]);
+    setSelectedMenuDetail('');
+    setSelectedMenuQty(1);
+    setCustomItemName('');
+    setCustomItemPrice('');
+    setCustomItemQty(1);
     setNewOrderForm((prev) => ({
       ...prev,
       customerName: '',
       customerPhone: '',
       notes: '',
+      totalAmount: firstProd ? firstProd.price : 0,
     }));
     setIsAddModalOpen(false);
     setSyncToast('Nova encomenda adicionada na agenda e no financeiro!');
@@ -859,15 +1041,28 @@ export default function AdminEncomendasAgendaPage() {
                               <span className="text-[8px] px-1 py-0.2 rounded-sm bg-rose-200 font-bold text-rose-900 shrink-0">
                                 Cancelada
                               </span>
-                            ) : isPartner && (
+                            ) : isPartner ? (
                               <span className="text-[8px] px-1 py-0.2 rounded-sm bg-amber-200/90 font-bold text-amber-900 shrink-0">
                                 Planilha
+                              </span>
+                            ) : ord.source === 'referral' ? (
+                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-emerald-100 font-bold text-emerald-800 shrink-0">
+                                Indicação
+                              </span>
+                            ) : ord.source === 'direct_whatsapp' ? (
+                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-sky-100 font-bold text-sky-800 shrink-0">
+                                Direto
+                              </span>
+                            ) : (
+                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-stone-200/80 font-bold text-stone-700 shrink-0">
+                                Site
                               </span>
                             )}
                           </div>
 
                           <div className="text-[9px] text-[#7A5A43] truncate mt-0.5 font-sans">
                             {ord.items[0]?.productName || ord.notes || 'Doces de Festa'}
+                            {ord.items.length > 1 ? ` (+${ord.items.length - 1})` : ''}
                           </div>
 
                           {/* Se for 50% de sinal */}
@@ -1012,15 +1207,19 @@ export default function AdminEncomendasAgendaPage() {
                                 <span className="font-mono text-[10px] font-bold text-[#7A5A43]">
                                   {order.orderNumber}
                                 </span>
-                                {isPartner ? (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-amber-200 text-amber-900 text-[9px] font-bold">
-                                    Planilha Excel
-                                  </span>
-                                ) : (
-                                  <span className="px-1.5 py-0.5 rounded-md bg-stone-100 text-[#5A3821] text-[9px] font-bold">
-                                    Loja Oficial
-                                  </span>
-                                )}
+                                <span
+                                  className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold ${
+                                    isPartner
+                                      ? 'bg-amber-200 text-amber-900'
+                                      : order.source === 'referral'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : order.source === 'direct_whatsapp'
+                                      ? 'bg-sky-100 text-sky-800'
+                                      : 'bg-stone-100 text-[#5A3821]'
+                                  }`}
+                                >
+                                  {getOrderSourceLabel(order.source)}
+                                </span>
                               </div>
                               <h4 className="font-serif text-sm font-bold text-[#2E1609] mt-0.5">
                                 {order.customerName}
@@ -1256,9 +1455,7 @@ export default function AdminEncomendasAgendaPage() {
               <div>
                 <span className="text-[#8C6D53] text-[10px] block">Origem do Pedido:</span>
                 <span className="font-bold text-sm text-[#2E1609]">
-                  {selectedOrderDetails.source === 'partner_excel'
-                    ? 'Planilha Excel (Parceiro)'
-                    : 'Loja Online Oficial'}
+                  {getOrderSourceLabel(selectedOrderDetails.source)}
                 </span>
               </div>
             </div>
@@ -1674,6 +1871,20 @@ export default function AdminEncomendasAgendaPage() {
               </div>
 
               <div>
+                <label className="block font-semibold text-stone-700 mb-1">Origem do Pedido</label>
+                <select
+                  value={editForm.source}
+                  onChange={(e) => setEditForm({ ...editForm, source: e.target.value as OrderSource })}
+                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white focus:border-[#2E1609] outline-hidden"
+                >
+                  <option value="direct_whatsapp">Contato Direto (WhatsApp / Telefone)</option>
+                  <option value="referral">Indicação</option>
+                  <option value="storefront">Loja Online (Site)</option>
+                  <option value="partner_excel">Planilha Parceiro (Quinzenal)</option>
+                </select>
+              </div>
+
+              <div>
                 <label className="block font-semibold text-stone-700 mb-1">Descrição / Produto</label>
                 <input
                   type="text"
@@ -1715,31 +1926,44 @@ export default function AdminEncomendasAgendaPage() {
 
       {/* ======================= MODAL DE NOVA ENCOMENDA MANUAL ======================= */}
       {isAddModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#1F1108]/60 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-2xl p-6 sm:p-7 space-y-4 border border-[#D5BFA8] text-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-[#1F1108]/60 backdrop-blur-xs">
+          <div className="w-full max-w-lg max-h-[92vh] overflow-y-auto bg-white rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 border border-[#D5BFA8] text-xs">
             <div className="flex items-center justify-between border-b border-[#E8D5C4] pb-3">
               <h3 className="font-serif text-lg font-bold text-[#2E1609]">
-                Cadastrar Encomenda na Agenda
+                Nova Encomenda
               </h3>
               <button
+                type="button"
                 onClick={() => setIsAddModalOpen(false)}
-                className="w-7 h-7 rounded-full hover:bg-[#EFE4D8] flex items-center justify-center text-[#7A5A43]"
+                className="w-7 h-7 rounded-full hover:bg-[#EFE4D8] flex items-center justify-center text-[#7A5A43] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleCreateOrder} className="space-y-3.5">
-              <div>
-                <label className="block font-semibold text-[#2E1609] mb-1">Nome do Cliente / Evento</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Ex: Vanessa (Aniversário)"
-                  value={newOrderForm.customerName}
-                  onChange={(e) => setNewOrderForm({ ...newOrderForm, customerName: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden font-medium"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#2E1609] mb-1">Nome do Cliente / Evento</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Ex: Vanessa (Aniversário)"
+                    value={newOrderForm.customerName}
+                    onChange={(e) => setNewOrderForm({ ...newOrderForm, customerName: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden font-medium"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#2E1609] mb-1">WhatsApp / Telefone (opcional)</label>
+                  <input
+                    type="tel"
+                    placeholder="(44) 99999-9999"
+                    value={newOrderForm.customerPhone}
+                    onChange={(e) => setNewOrderForm({ ...newOrderForm, customerPhone: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden"
+                  />
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -1765,8 +1989,324 @@ export default function AdminEncomendasAgendaPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
+              {/* Origem do Pedido */}
+              <div>
+                <label className="block font-semibold text-[#2E1609] mb-1">Origem da Encomenda</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'direct_whatsapp', label: 'Contato Direto' },
+                      { id: 'referral', label: 'Indicação' },
+                      { id: 'storefront', label: 'Loja Online' },
+                      { id: 'partner_excel', label: 'Parceiro' },
+                    ] as const
+                  ).map((orig) => (
+                    <button
+                      key={orig.id}
+                      type="button"
+                      onClick={() => setNewOrderForm({ ...newOrderForm, source: orig.id })}
+                      className={`py-2 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                        newOrderForm.source === orig.id
+                          ? 'bg-[#2E1609] text-white border-[#2E1609]'
+                          : 'bg-white text-[#5A3821] border-[#D5BFA8] hover:bg-[#FAF7F3]'
+                      }`}
+                    >
+                      {orig.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Itens do Cardápio de Encomendas */}
+              <div className="p-3.5 rounded-2xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="font-semibold text-[#2E1609]">Itens do Cardápio de Encomendas</span>
+                  <div className="inline-flex rounded-lg bg-white border border-[#D5BFA8] p-0.5 text-[10px]">
+                    {(
+                      [
+                        { id: 'menu', label: 'Cardápio' },
+                        { id: 'flavor', label: 'Por Sabor' },
+                        { id: 'custom', label: 'Outro' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setItemPickerMode(tab.id)}
+                        className={`px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                          itemPickerMode === tab.id
+                            ? 'bg-[#2E1609] text-white'
+                            : 'text-[#7A5A43] hover:text-[#2E1609]'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {itemPickerMode === 'menu' && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <select
+                        value={selectedMenuProductId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedMenuProductId(nextId);
+                          if (newOrderItems.length === 0) {
+                            const prod = products.find((p) => p.id === nextId);
+                            if (prod) {
+                              setNewOrderForm((prev) => ({
+                                ...prev,
+                                totalAmount: Math.round(prod.price * Math.max(1, selectedMenuQty) * 100) / 100,
+                              }));
+                            }
+                          }
+                        }}
+                        className="sm:col-span-9 w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-[#2E1609]"
+                      >
+                        <optgroup label="Cardápio de Encomendas">
+                          {customOrderMenuProducts.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} — {formatCurrency(p.price)}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {otherMenuProducts.length > 0 && (
+                          <optgroup label="Outros Itens do Cardápio">
+                            {otherMenuProducts.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name} — {formatCurrency(p.price)}
+                              </option>
+                            ))}
+                          </optgroup>
+                        )}
+                      </select>
+
+                      <input
+                        type="number"
+                        min={1}
+                        value={selectedMenuQty}
+                        onChange={(e) => {
+                          const qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                          setSelectedMenuQty(qty);
+                          if (newOrderItems.length === 0) {
+                            const prod =
+                              products.find((p) => p.id === selectedMenuProductId) ||
+                              customOrderMenuProducts[0];
+                            if (prod) {
+                              setNewOrderForm((prev) => ({
+                                ...prev,
+                                totalAmount: Math.round(prod.price * qty * 100) / 100,
+                              }));
+                            }
+                          }
+                        }}
+                        title="Quantidade"
+                        className="sm:col-span-3 w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-center font-semibold"
+                      />
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Sabores / detalhes (opcional — ex: 50 Ninho c/ Nutella, 50 Ferrero)"
+                        value={selectedMenuDetail}
+                        onChange={(e) => setSelectedMenuDetail(e.target.value)}
+                        className="flex-1 px-3 py-1.5 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-[11px]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddDraftItem}
+                        className="px-3 py-1.5 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {itemPickerMode === 'flavor' && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <select
+                        value={selectedFlavorId}
+                        onChange={(e) => {
+                          const nextId = e.target.value;
+                          setSelectedFlavorId(nextId);
+                          if (newOrderItems.length === 0) {
+                            const opt = sweetFlavorOptions.find((f) => f.id === nextId);
+                            if (opt) {
+                              const unit = getFlavorUnitPrice(opt);
+                              setNewOrderForm((prev) => ({
+                                ...prev,
+                                totalAmount: Math.round(unit * Math.max(1, selectedFlavorQty) * 100) / 100,
+                              }));
+                            }
+                          }
+                        }}
+                        className="sm:col-span-8 w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-[#2E1609]"
+                      >
+                        <optgroup label="Doces Tradicionais (R$ 1,40/un)">
+                          {sweetFlavorOptions
+                            .filter((f) => f.type === 'sweet_traditional')
+                            .map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name} — R$ 1,40/un
+                              </option>
+                            ))}
+                        </optgroup>
+                        <optgroup label="Doces Gourmet (R$ 1,80/un)">
+                          {sweetFlavorOptions
+                            .filter((f) => f.type === 'sweet_gourmet')
+                            .map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name} — R$ 1,80/un
+                              </option>
+                            ))}
+                        </optgroup>
+                        <optgroup label="Doces Finos">
+                          {sweetFlavorOptions
+                            .filter((f) => f.type === 'sweet_fine')
+                            .map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.name} — {formatCurrency(getFlavorUnitPrice(f))}/un
+                              </option>
+                            ))}
+                        </optgroup>
+                      </select>
+
+                      <div className="sm:col-span-4 flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={1}
+                          value={selectedFlavorQty}
+                          onChange={(e) => {
+                            const qty = Math.max(1, parseInt(e.target.value, 10) || 1);
+                            setSelectedFlavorQty(qty);
+                            if (newOrderItems.length === 0) {
+                              const opt =
+                                sweetFlavorOptions.find((f) => f.id === selectedFlavorId) ||
+                                sweetFlavorOptions[0];
+                              if (opt) {
+                                setNewOrderForm((prev) => ({
+                                  ...prev,
+                                  totalAmount: Math.round(getFlavorUnitPrice(opt) * qty * 100) / 100,
+                                }));
+                              }
+                            }
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-center font-semibold"
+                        />
+                        <span className="text-[10px] text-[#7A5A43] shrink-0">un</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1">
+                        {[25, 50, 100].map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              setSelectedFlavorQty(preset);
+                              if (newOrderItems.length === 0) {
+                                const opt =
+                                  sweetFlavorOptions.find((f) => f.id === selectedFlavorId) ||
+                                  sweetFlavorOptions[0];
+                                if (opt) {
+                                  setNewOrderForm((prev) => ({
+                                    ...prev,
+                                    totalAmount: Math.round(getFlavorUnitPrice(opt) * preset * 100) / 100,
+                                  }));
+                                }
+                              }
+                            }}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-semibold cursor-pointer ${
+                              selectedFlavorQty === preset
+                                ? 'bg-[#EFE4D8] border-[#C69255] text-[#2E1609]'
+                                : 'bg-white border-[#D5BFA8] text-[#7A5A43]'
+                            }`}
+                          >
+                            {preset} un
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddDraftItem}
+                        className="px-3 py-1.5 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {itemPickerMode === 'custom' && (
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <input
+                        type="text"
+                        placeholder="Ex: Bolo 2kg tema Stitch + 50 doces"
+                        value={customItemName}
+                        onChange={(e) => setCustomItemName(e.target.value)}
+                        className="sm:col-span-7 px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        placeholder="Valor R$"
+                        value={customItemPrice}
+                        onChange={(e) => setCustomItemPrice(e.target.value)}
+                        className="sm:col-span-3 px-2.5 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddDraftItem}
+                        className="sm:col-span-2 px-2.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Lista de Itens Adicionados */}
+                {newOrderItems.length > 0 && (
+                  <div className="pt-2 border-t border-[#E8D5C4] space-y-1.5">
+                    {newOrderItems.map((it) => (
+                      <div
+                        key={it.id}
+                        className="flex items-center justify-between gap-2 bg-white px-3 py-1.5 rounded-xl border border-[#E8D5C4]"
+                      >
+                        <span className="text-[11px] font-medium text-[#2E1609] truncate">
+                          {it.quantity}x {it.productName}
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-bold text-[#5A3821]">
+                            {formatCurrency(it.totalPrice)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveDraftItem(it.id)}
+                            className="p-0.5 rounded hover:bg-rose-50 text-stone-400 hover:text-rose-600 cursor-pointer"
+                            title="Remover item"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Valor Total + Pagamento */}
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                <div className="sm:col-span-4">
                   <label className="block font-semibold text-[#2E1609] mb-1">Valor Total (R$)</label>
                   <input
                     type="number"
@@ -1774,72 +2314,50 @@ export default function AdminEncomendasAgendaPage() {
                     required
                     value={newOrderForm.totalAmount}
                     onChange={(e) => setNewOrderForm({ ...newOrderForm, totalAmount: Number(e.target.value) })}
-                    className="w-full px-3.5 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden font-medium"
+                    className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden font-bold text-[#2E1609]"
                   />
                 </div>
-                <div>
-                  <label className="block font-semibold text-[#2E1609] mb-1">Origem</label>
-                  <select
-                    value={newOrderForm.source}
-                    onChange={(e) => setNewOrderForm({ ...newOrderForm, source: e.target.value as any })}
-                    className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
-                  >
-                    <option value="direct_whatsapp">WhatsApp / Boca a Boca</option>
-                    <option value="storefront">Loja Oficial (Site)</option>
-                    <option value="partner_excel">Parceiro (Acerto Quinzenal)</option>
-                  </select>
-                </div>
-              </div>
 
-              {/* Status de Pagamento Inicial */}
-              {newOrderForm.source === 'partner_excel' ? (
-                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                  <strong>Pagamento Quinzenal:</strong> entra na previsão do mês e só contabiliza no caixa quando o parceiro acertar a quinzena.
+                <div className="sm:col-span-8">
+                  {newOrderForm.source === 'partner_excel' ? (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
+                      <strong>Acerto Quinzenal:</strong> entra na previsão e só vai pro caixa ao quitar a quinzena.
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block font-semibold text-[#2E1609] mb-1">Pagamento Recebido</label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'pending', label: 'A Receber' },
+                            { id: 'half_paid', label: 'Sinal 50%' },
+                            { id: 'full_paid', label: 'Total 100%' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setNewOrderForm({ ...newOrderForm, paymentOption: opt.id })}
+                            className={`py-2 px-1.5 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
+                              newOrderForm.paymentOption === opt.id
+                                ? 'bg-[#2E1609] text-white border-[#2E1609]'
+                                : 'bg-white text-[#5A3821] border-[#D5BFA8] hover:bg-[#FAF7F3]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
-              ) : (
-                <div>
-                  <label className="block font-semibold text-[#2E1609] mb-1">Pagamento Recebido</label>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(
-                      [
-                        { id: 'pending', label: 'A Receber (0%)' },
-                        { id: 'half_paid', label: 'Sinal 50%' },
-                        { id: 'full_paid', label: 'Total (100%)' },
-                      ] as const
-                    ).map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => setNewOrderForm({ ...newOrderForm, paymentOption: opt.id })}
-                        className={`py-2 px-2 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
-                          newOrderForm.paymentOption === opt.id
-                            ? 'bg-[#2E1609] text-white border-[#2E1609]'
-                            : 'bg-white text-[#5A3821] border-[#D5BFA8] hover:bg-[#FAF7F3]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="block font-semibold text-[#2E1609] mb-1">Descrição / Sabores</label>
-                <input
-                  type="text"
-                  placeholder="Ex: 120 UN doces de festa variados"
-                  value={newOrderForm.productName}
-                  onChange={(e) => setNewOrderForm({ ...newOrderForm, productName: e.target.value })}
-                  className="w-full px-3.5 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden"
-                />
               </div>
 
               <div>
                 <label className="block font-semibold text-[#2E1609] mb-1">Observações (opcional)</label>
                 <input
                   type="text"
-                  placeholder="Ex: trocar ferrero por nesquik"
+                  placeholder="Ex: tema da festa, entrega, trocar sabor..."
                   value={newOrderForm.notes}
                   onChange={(e) => setNewOrderForm({ ...newOrderForm, notes: e.target.value })}
                   className="w-full px-3.5 py-2 rounded-xl border border-[#D5BFA8] focus:border-[#2E1609] outline-hidden"
@@ -1850,7 +2368,7 @@ export default function AdminEncomendasAgendaPage() {
                 <button
                   type="button"
                   onClick={() => setIsAddModalOpen(false)}
-                  className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold"
+                  className="px-4 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -2051,7 +2569,7 @@ export default function AdminEncomendasAgendaPage() {
             <div className="text-center space-y-1">
               <div className="font-bold text-base">{settings.storeName.toUpperCase()}</div>
               <div>ENCOMENDA {selectedOrderForPrint.orderNumber}</div>
-              <div>ORIGEM: {selectedOrderForPrint.source === 'partner_excel' ? 'PLANILHA PARCEIRO (EXCEL)' : 'LOJA OFICIAL'}</div>
+              <div>ORIGEM: {getOrderSourceLabel(selectedOrderForPrint.source).toUpperCase()}</div>
             </div>
 
             <div className="border-t border-dashed border-stone-300 pt-2 space-y-1">
