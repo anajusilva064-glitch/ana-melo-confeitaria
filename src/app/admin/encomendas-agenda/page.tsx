@@ -428,41 +428,34 @@ export default function AdminEncomendasAgendaPage() {
   };
 
   return (
-    <div className="space-y-6">
-      {/* Toast Notification */}
+    <div className="space-y-5">
+      {/* Toast */}
       {syncToast && (
-        <div className="fixed top-6 right-6 z-50 px-4 py-3 rounded-2xl bg-[#2E1609] text-[#FAF7F3] shadow-2xl border border-[#C69255] text-xs font-semibold flex items-center gap-2.5 animate-bounce">
-          <CheckCircle2 className="w-4 h-4 text-[#C69255]" />
-          <span>{syncToast}</span>
+        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-stone-900 text-white shadow-lg text-xs font-medium">
+          {syncToast}
         </div>
       )}
 
-      {/* Top Header */}
+      {/* Cabeçalho limpo */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
-              Agenda & Calendário de Encomendas
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full bg-[#EFE4D8] text-[#5A3821] text-[10px] font-bold tracking-wider uppercase">
-              {preOrders.length} Encomendas
-            </span>
-          </div>
-          <p className="text-xs sm:text-sm text-[#7A5A43] mt-1">
-            Planejamento visual diário com sincronização direta da planilha Excel compartilhada pelo parceiro.
-          </p>
+        <div className="flex items-baseline gap-2.5">
+          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
+            Encomendas
+          </h1>
+          <span className="text-xs font-medium text-stone-400 tabular-nums">
+            {preOrders.length}
+          </span>
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* View Mode Toggle */}
-          <div className="flex items-center rounded-xl bg-white border border-[#D5BFA8] p-1 shadow-2xs">
+        {/* Somente botões clicáveis com nomes diretos */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-lg bg-stone-100 p-0.5">
             <button
               onClick={() => setViewMode('calendar')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'calendar'
-                  ? 'bg-[#2E1609] text-white shadow-xs'
-                  : 'text-[#6E4F38] hover:text-[#2E1609]'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-800'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -470,10 +463,10 @@ export default function AdminEncomendasAgendaPage() {
             </button>
             <button
               onClick={() => setViewMode('kanban')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'kanban'
-                  ? 'bg-[#2E1609] text-white shadow-xs'
-                  : 'text-[#6E4F38] hover:text-[#2E1609]'
+                  ? 'bg-white text-stone-900 shadow-2xs'
+                  : 'text-stone-500 hover:text-stone-800'
               }`}
             >
               <Columns3 className="w-3.5 h-3.5" />
@@ -481,158 +474,97 @@ export default function AdminEncomendasAgendaPage() {
             </button>
           </div>
 
-          {/* Status Auto-Sync OneDrive */}
-          <div
-            className={`px-3 py-1.5 rounded-xl border flex items-center gap-2 text-xs font-semibold transition-all ${
-              isSyncing || isSyncingPartnerSpreadsheet
-                ? 'bg-amber-50 border-amber-300 text-amber-900'
-                : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-            }`}
-            title="Sincronização automática ativa: atualiza sozinho a cada 45s e ao alternar entre abas"
-          >
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${
-                isSyncing || isSyncingPartnerSpreadsheet
-                  ? 'bg-amber-500 animate-ping'
-                  : 'bg-emerald-500 shadow-xs'
-              }`}
-            />
-            <span>
-              {isSyncing || isSyncingPartnerSpreadsheet
-                ? 'Sincronizando OneDrive...'
-                : `Auto-Sync Ativo (${partnerOrdersCount} da Planilha)`}
-            </span>
-          </div>
-
-          {/* Sync Partner Spreadsheet Button */}
           <button
             onClick={handleSyncPartner}
             disabled={isSyncing || isSyncingPartnerSpreadsheet}
-            className="px-3 py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-[#7A4B1A] border border-amber-300 font-semibold text-xs flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
-            title="Forçar atualização imediata a partir do link do OneDrive"
+            className="px-3 py-2 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 ${
+              className={`w-3.5 h-3.5 text-stone-500 ${
                 isSyncing || isSyncingPartnerSpreadsheet ? 'animate-spin' : ''
               }`}
             />
-            <span>Atualizar Agora</span>
+            <span>Sincronizar</span>
           </button>
 
-          {/* Open OneDrive Link */}
           {settings.partnerSpreadsheetUrl && (
             <a
               href={settings.partnerSpreadsheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 rounded-xl bg-white hover:bg-[#FAF7F3] border border-[#D5BFA8] text-[#5A3821] font-semibold text-xs flex items-center gap-1.5 transition-all"
-              title="Abrir a planilha original do parceiro no Excel Online"
+              className="px-3 py-2 rounded-lg bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 font-medium text-xs flex items-center gap-1.5 transition-colors"
             >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Abrir Excel</span>
-              <ExternalLink className="w-3 h-3 text-[#8C6D53]" />
+              <span>Planilha</span>
+              <ExternalLink className="w-3 h-3 text-stone-400" />
             </a>
           )}
 
-          {/* Fechar Agenda / Bloquear Período */}
           <button
             onClick={() => setIsBlockModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-900 border border-red-200 font-semibold text-xs flex items-center gap-2 transition-all cursor-pointer shadow-2xs"
-            title="Bloquear período de produção e fechar a agenda (do dia X ao dia Y)"
+            className="px-3 py-2 rounded-lg bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Ban className="w-3.5 h-3.5 text-red-600" />
-            <span>Fechar Agenda / Bloquear Datas</span>
+            <Ban className="w-3.5 h-3.5 text-rose-500" />
+            <span>Bloquear datas</span>
             {(settings.blockedDates?.length || 0) > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full bg-red-600 text-white text-[10px] font-bold">
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold">
                 {settings.blockedDates?.length}
               </span>
             )}
           </button>
 
-          {/* New Order */}
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1A0B03] text-white font-semibold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
+            className="px-3.5 py-2 rounded-lg bg-[#2E1609] hover:bg-[#4A2810] text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Plus className="w-4 h-4" />
-            <span>Nova Encomenda</span>
+            <Plus className="w-3.5 h-3.5" />
+            <span>Nova encomenda</span>
           </button>
         </div>
       </div>
 
-      {/* Banner de Datas com Agenda Fechada */}
-      {(settings.blockedDates?.length || 0) > 0 && (
-        <div className="p-3.5 px-4 rounded-2xl bg-red-50/90 border border-red-200 flex flex-wrap items-center justify-between gap-3 text-xs text-red-900 shadow-2xs">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-lg bg-red-100 border border-red-300 flex items-center justify-center text-red-700 shrink-0">
-              <Ban className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="font-bold text-red-950">
-                {settings.blockedDates?.length} data(s) com agenda fechada
-              </span>
-              <span className="ml-1.5 text-red-800 text-[11px]">
-                (Clientes na sacola não conseguem agendar encomendas para essas datas).
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={() => setIsBlockModalOpen(true)}
-            className="px-3 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-900 border border-red-300 text-[11px] font-bold transition-colors cursor-pointer"
-          >
-            Gerenciar / Liberar Datas →
-          </button>
-        </div>
-      )}
-
-      {/* Filter and Origin Badges */}
-      <div className="bg-white p-3.5 rounded-2xl border border-[#D5BFA8] shadow-2xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold text-[#2E1609] uppercase tracking-wider text-[11px] mr-1">
-            Origem:
-          </span>
+      {/* Filtros compactos */}
+      <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="inline-flex items-center gap-0.5 bg-stone-100 p-0.5 rounded-lg">
           <button
             onClick={() => setSourceFilter('all')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
               sourceFilter === 'all'
-                ? 'bg-[#2E1609] text-white'
-                : 'bg-[#FAF7F3] text-[#6E4F38] hover:bg-[#EFE4D8]'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            Todas as Encomendas ({orders.length})
+            Todas ({preOrders.length})
           </button>
           <button
             onClick={() => setSourceFilter('partner_excel')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
               sourceFilter === 'partner_excel'
-                ? 'bg-amber-700 text-white'
-                : 'bg-amber-50 text-amber-900 border border-amber-200 hover:bg-amber-100'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            <FileSpreadsheet className="w-3 h-3 text-emerald-600" />
-            <span>Planilha Parceiro ({partnerOrdersCount})</span>
+            Parceiro ({partnerOrdersCount})
           </button>
           <button
             onClick={() => setSourceFilter('storefront')}
-            className={`px-3 py-1.5 rounded-lg font-semibold transition-all cursor-pointer ${
+            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
               sourceFilter === 'storefront'
-                ? 'bg-[#3D1F0D] text-white'
-                : 'bg-[#FAF7F3] text-[#6E4F38] hover:bg-[#EFE4D8]'
+                ? 'bg-white text-stone-900 shadow-2xs'
+                : 'text-stone-500 hover:text-stone-800'
             }`}
           >
-            Loja Online Oficial ({storefrontOrdersCount})
+            Direto / Site ({storefrontOrdersCount})
           </button>
         </div>
 
-        {/* Legend */}
-        <div className="hidden sm:flex items-center gap-3 text-[11px] text-[#7A5A43]">
+        <div className="hidden sm:flex items-center gap-3 text-[11px] text-stone-400">
           <span className="flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-emerald-600" />
-            <span>Entregue / Pronto</span>
+            <span>Entregue</span>
           </span>
           <span className="flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-amber-600" />
-            <span>Em Produção</span>
+            <span>Produção</span>
           </span>
           <span className="flex items-center gap-1">
             <span className="w-2 h-2 rounded-full bg-[#8C6D53]" />

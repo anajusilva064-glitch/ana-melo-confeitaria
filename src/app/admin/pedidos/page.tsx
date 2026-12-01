@@ -21,10 +21,10 @@ import {
 import { sendAutomaticWhatsAppNotification } from '@/lib/whatsapp';
 
 const columns: { id: OrderStatus; title: string; color: string; badgeColor: string }[] = [
-  { id: 'received', title: 'Novos Pedidos', color: 'border-[#D5BFA8] bg-[#FAF7F3]', badgeColor: 'bg-[#C69255] text-white' },
-  { id: 'preparing', title: 'Em Preparo / Montagem', color: 'border-[#D5BFA8] bg-[#FAF7F3]', badgeColor: 'bg-[#7A5A43] text-white' },
-  { id: 'ready', title: 'Pronto para Retirada', color: 'border-[#D5BFA8] bg-[#FAF7F3]', badgeColor: 'bg-[#3D1F0D] text-white' },
-  { id: 'finished', title: 'Concluídos', color: 'border-[#D5BFA8] bg-[#FAF7F3]', badgeColor: 'bg-[#4A2810] text-white' },
+  { id: 'received', title: 'Novos', color: 'border-stone-200 bg-white', badgeColor: 'bg-[#C69255] text-white' },
+  { id: 'preparing', title: 'Em preparo', color: 'border-stone-200 bg-white', badgeColor: 'bg-[#7A5A43] text-white' },
+  { id: 'ready', title: 'Prontos', color: 'border-stone-200 bg-white', badgeColor: 'bg-[#3D1F0D] text-white' },
+  { id: 'finished', title: 'Concluídos', color: 'border-stone-200 bg-white', badgeColor: 'bg-emerald-700 text-white' },
 ];
 
 export default function AdminPedidosKanbanPage() {
@@ -70,23 +70,17 @@ export default function AdminPedidosKanbanPage() {
   return (
     <div className="space-y-6">
       {/* Top Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#3D1F0D]">
-            Kanban de Pedidos (Pronta Entrega)
-          </h1>
-          <p className="text-xs sm:text-sm text-[#7A5A43] mt-1">
-            Fila operacional para pedidos de consumo rápido e fatias prontas do ateliê.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
+          Pronta Entrega
+        </h1>
 
         <Link
           href="/admin/encomendas-agenda"
-          className="px-4 py-2.5 rounded-xl bg-[#3D1F0D] hover:bg-[#2C1407] text-[#FAF7F3] text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-xs transition-colors self-start sm:self-auto"
+          className="px-3.5 py-2 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors"
         >
-          <Calendar className="w-4 h-4 text-[#C69255]" />
-          <span>Ver Agenda de Encomendas Programadas</span>
-          <ArrowRight className="w-4 h-4" />
+          <span>Encomendas</span>
+          <ArrowRight className="w-3.5 h-3.5 text-stone-400" />
         </Link>
       </div>
 

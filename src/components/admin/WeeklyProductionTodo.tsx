@@ -16,10 +16,6 @@ import {
   ArrowRight,
   ClipboardPaste,
   X,
-  Sparkles,
-  CheckCircle2,
-  CalendarDays,
-  ListFilter,
 } from 'lucide-react';
 
 const PRESET_GROUPS = [
@@ -475,54 +471,74 @@ export default function WeeklyProductionTodo() {
   const isCurrentWeek = weekStartStr === currentWeekMondayStr;
 
   return (
-    <section className="rounded-2xl bg-white border border-[#E8D5C4] shadow-2xs overflow-hidden">
-      {/* Cabeçalho do To-Do Semanal */}
-      <div className="p-5 sm:p-6 bg-gradient-to-r from-[#FAF7F3] via-white to-[#FAF7F3] border-b border-[#E8D5C4] space-y-4">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="w-8 h-8 rounded-xl bg-[#3D1F0D] text-[#C69255] flex items-center justify-center shadow-2xs">
-                <SquareCheck className="w-4 h-4" />
-              </div>
-              <h2 className="font-serif text-lg sm:text-xl font-bold text-[#3D1F0D]">
-                To-Do Semanal de Produção
-              </h2>
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F3E8DC] text-[#7A5A43] border border-[#E2CEB8]">
-                Separado do Calendário
+    <section className="rounded-xl bg-white border border-stone-200/90 overflow-hidden">
+      {/* Cabeçalho limpo */}
+      <div className="p-4 sm:p-5 border-b border-stone-200/80 space-y-3.5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="text-base font-semibold text-stone-900">
+              Produção da semana
+            </h2>
+
+            {/* Navegador Semanal */}
+            <div className="inline-flex items-center rounded-lg border border-stone-200 bg-stone-50/70 p-0.5">
+              <button
+                type="button"
+                onClick={handlePrevWeek}
+                className="p-1 rounded-md text-stone-600 hover:bg-white transition-colors cursor-pointer"
+                title="Semana anterior"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="px-2.5 text-xs font-medium text-stone-700 tabular-nums">
+                {weekDays[0].shortDate} – {weekDays[6].shortDate}
               </span>
+              <button
+                type="button"
+                onClick={handleNextWeek}
+                className="p-1 rounded-md text-stone-600 hover:bg-white transition-colors cursor-pointer"
+                title="Próxima semana"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <p className="text-xs text-[#7A5A43]">
-              Organize massas, recheios e preparos dia a dia — do mesmo jeito que você anota no WhatsApp, com checklist em tempo real.
-            </p>
+
+            {!isCurrentWeek && (
+              <button
+                type="button"
+                onClick={handleGoCurrentWeek}
+                className="px-2.5 py-1 rounded-lg text-xs font-medium text-stone-600 hover:text-stone-900 border border-stone-200 hover:bg-stone-50 transition-colors cursor-pointer"
+              >
+                Hoje
+              </button>
+            )}
           </div>
 
-          {/* Ações Principais */}
+          {/* Ações */}
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setIsPasteModalOpen(true)}
-              className="px-3 py-2 rounded-xl bg-[#FAF7F3] hover:bg-[#F3E8DC] text-[#3D1F0D] border border-[#D5BFA8] text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Cole uma lista pronta do WhatsApp para criar as tarefas automaticamente"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <ClipboardPaste className="w-3.5 h-3.5 text-[#C69255]" />
-              <span>Colar do WhatsApp</span>
+              <ClipboardPaste className="w-3.5 h-3.5 text-stone-500" />
+              <span>Importar</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyForWhatsApp}
-              className="px-3 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Copia a semana formatada para enviar no WhatsApp"
+              className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               {copiedWhatsApp ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Copiado!</span>
+                  <span>Copiado</span>
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Copiar p/ WhatsApp</span>
+                  <Copy className="w-3.5 h-3.5 text-stone-500" />
+                  <span>Copiar</span>
                 </>
               )}
             </button>
@@ -531,75 +547,32 @@ export default function WeeklyProductionTodo() {
               <button
                 type="button"
                 onClick={() => clearCompletedProductionTasks(weekDateStrings)}
-                className="px-3 py-2 rounded-xl bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-700 border border-stone-200 hover:border-rose-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Remover tarefas já concluídas desta semana"
+                className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-700 border border-stone-200 hover:border-rose-200 text-xs font-medium transition-colors cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Limpar feitas ({completedWeekTasks})</span>
+                Limpar feitas ({completedWeekTasks})
               </button>
             )}
           </div>
         </div>
 
-        {/* Barra de Navegação da Semana + Progresso + Filtros */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-1">
-          {/* Navegador Semanal */}
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center rounded-xl border border-[#D5BFA8] bg-white p-0.5 shadow-2xs">
-              <button
-                type="button"
-                onClick={handlePrevWeek}
-                className="p-1.5 rounded-lg text-[#5A3821] hover:bg-[#FAF7F3] transition-colors cursor-pointer"
-                title="Semana anterior"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <div className="px-3 py-1 flex items-center gap-1.5 text-xs font-bold text-[#3D1F0D]">
-                <CalendarDays className="w-3.5 h-3.5 text-[#C69255]" />
-                <span>
-                  {weekDays[0].shortDate} a {weekDays[6].shortDate}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={handleNextWeek}
-                className="p-1.5 rounded-lg text-[#5A3821] hover:bg-[#FAF7F3] transition-colors cursor-pointer"
-                title="Próxima semana"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
-
-            {!isCurrentWeek && (
-              <button
-                type="button"
-                onClick={handleGoCurrentWeek}
-                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[#3D1F0D] text-[#F5E6D3] hover:bg-[#5A3821] transition-colors cursor-pointer"
-              >
-                Voltar p/ esta semana
-              </button>
-            )}
-          </div>
-
-          {/* Progresso da Semana */}
-          <div className="flex items-center gap-3 flex-1 md:max-w-xs">
-            <div className="flex-1 h-2 rounded-full bg-[#EFE5DA] overflow-hidden">
+        {/* Progresso + Filtros */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 flex-1 sm:max-w-xs">
+            <div className="flex-1 h-1.5 rounded-full bg-stone-100 overflow-hidden">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#C69255] to-emerald-500 transition-all duration-300"
+                className="h-full rounded-full bg-[#3D1F0D] transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
-            <span className="text-xs font-bold text-[#3D1F0D] whitespace-nowrap">
-              {completedWeekTasks}/{totalWeekTasks} feitas
+            <span className="text-xs font-medium text-stone-500 tabular-nums whitespace-nowrap">
+              {completedWeekTasks}/{totalWeekTasks}
             </span>
           </div>
 
-          {/* Filtros */}
-          <div className="inline-flex items-center gap-1 bg-[#F3ECE4] p-1 rounded-xl self-start md:self-auto">
-            <ListFilter className="w-3.5 h-3.5 text-[#7A5A43] ml-1.5 mr-0.5 hidden sm:block" />
+          <div className="inline-flex items-center gap-0.5 bg-stone-100 p-0.5 rounded-lg self-start sm:self-auto">
             {(
               [
-                { id: 'all', label: 'Seg–Dom' },
+                { id: 'all', label: 'Semana' },
                 { id: 'with_tasks', label: 'Com tarefas' },
                 { id: 'pending', label: 'Pendentes' },
               ] as const
@@ -608,10 +581,10 @@ export default function WeeklyProductionTodo() {
                 key={opt.id}
                 type="button"
                 onClick={() => setFilterMode(opt.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
                   filterMode === opt.id
-                    ? 'bg-white text-[#3D1F0D] shadow-2xs'
-                    : 'text-[#7A5A43] hover:text-[#3D1F0D]'
+                    ? 'bg-white text-stone-900 shadow-2xs'
+                    : 'text-stone-500 hover:text-stone-800'
                 }`}
               >
                 {opt.label}
@@ -622,25 +595,24 @@ export default function WeeklyProductionTodo() {
       </div>
 
       {/* Grade dos Dias da Semana */}
-      <div className="p-5 sm:p-6 bg-[#FCFAF8]">
+      <div className="p-4 sm:p-5 bg-[#FAF8F5]/60">
         {visibleDays.length === 0 ? (
-          <div className="py-10 text-center space-y-2">
-            <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
-            <p className="text-sm font-semibold text-[#3D1F0D]">
+          <div className="py-8 text-center space-y-1.5">
+            <p className="text-xs font-medium text-stone-600">
               {filterMode === 'pending'
-                ? 'Tudo concluído nesta semana! 🎉'
-                : 'Nenhuma tarefa cadastrada nesta semana ainda.'}
+                ? 'Nenhuma tarefa pendente nesta semana.'
+                : 'Nenhuma tarefa cadastrada nesta semana.'}
             </p>
             <button
               type="button"
               onClick={() => setFilterMode('all')}
-              className="text-xs font-semibold text-[#C69255] hover:underline cursor-pointer"
+              className="text-xs font-medium text-[#8A5A2B] hover:underline cursor-pointer"
             >
-              Ver todos os dias da semana para adicionar
+              Mostrar semana inteira
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5">
             {visibleDays.map((day) => {
               const allDayTasks = weekTasks.filter((t) => t.date === day.dateStr);
               const doneCount = allDayTasks.filter((t) => t.completed).length;
@@ -719,10 +691,10 @@ export default function WeeklyProductionTodo() {
                         <button
                           type="button"
                           onClick={() => openQuickAdd(day.dateStr)}
-                          className="w-full py-5 px-3 rounded-xl border border-dashed border-[#DFCBB6] hover:border-[#C69255] hover:bg-[#FAF7F3] text-xs text-[#9B7E65] hover:text-[#3D1F0D] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                          className="w-full py-4 px-3 rounded-lg border border-dashed border-stone-200 hover:border-[#C69255] hover:bg-stone-50 text-xs text-stone-400 hover:text-stone-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                         >
                           <Plus className="w-3.5 h-3.5" />
-                          <span>Adicionar produção para {day.weekdayName.split('-')[0]}</span>
+                          <span>Adicionar</span>
                         </button>
                       ) : (
                         grouped.map((section, idx) => (
@@ -926,14 +898,11 @@ export default function WeeklyProductionTodo() {
                             />
                             <button
                               type="submit"
-                              className="px-3 py-1.5 rounded-lg bg-[#3D1F0D] hover:bg-[#5A3821] text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg bg-[#3D1F0D] hover:bg-[#5A3821] text-white text-xs font-medium shrink-0 transition-colors cursor-pointer"
                             >
-                              Adicionar
+                              Salvar
                             </button>
                           </div>
-                          <p className="text-[10px] text-[#8A6B52]">
-                            Dica: pressione <kbd className="px-1 py-0.5 rounded bg-white border border-[#DFCBB6] text-[9px]">Enter</kbd> para ir adicionando vários itens seguidos.
-                          </p>
                         </form>
                       )}
                     </div>
@@ -945,28 +914,18 @@ export default function WeeklyProductionTodo() {
         )}
       </div>
 
-      {/* Modal: Colar Lista do WhatsApp / Adição em Lote */}
+      {/* Modal: Importar lista */}
       {isPasteModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-[#E8D5C4] shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 bg-[#FAF7F3] border-b border-[#E8D5C4] flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-[#3D1F0D] text-[#C69255] flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-serif text-base font-bold text-[#3D1F0D]">
-                    Colar Lista do WhatsApp
-                  </h3>
-                  <p className="text-[11px] text-[#7A5A43]">
-                    Cole a mensagem com os dias e itens — o sistema separa tudo automaticamente!
-                  </p>
-                </div>
-              </div>
+          <div className="bg-white rounded-xl border border-stone-200 shadow-xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-5 py-4 border-b border-stone-200 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-stone-900">
+                Importar lista
+              </h3>
               <button
                 type="button"
                 onClick={() => setIsPasteModalOpen(false)}
-                className="p-1.5 rounded-lg text-[#7A5A43] hover:bg-[#EFE5DA] cursor-pointer"
+                className="p-1 rounded-md text-stone-400 hover:bg-stone-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
