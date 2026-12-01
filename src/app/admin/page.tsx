@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { useStore } from '@/context/StoreContext';
-import { formatCurrency, formatDateTime, isImmediateOrder, isScheduledOrder } from '@/lib/utils';
+import { formatCurrency, formatDateTime, getLocalDateString, isImmediateOrder, isScheduledOrder } from '@/lib/utils';
 import {
   DollarSign,
   ShoppingBag,
@@ -22,17 +22,19 @@ export default function AdminDashboardPage() {
   const { orders, ingredients, transactions, productionTasks } = useStore();
 
   // Métricas do dia (usando data local do navegador)
-  const [today, setToday] = React.useState('2026-11-30');
+  const [today, setToday] = React.useState('2026-12-01');
   React.useEffect(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    setToday(`${y}-${m}-${d}`);
+    setToday(getLocalDateString());
   }, []);
   const todayTasks = productionTasks.filter((t) => t.date === today);
   const todayPendingTasks = todayTasks.filter((t) => !t.completed);
-  const todayOrders = orders.filter((o) => o.createdAt.startsWith(today));
+  const todayOrders = orders.filter((o) => {
+    if (!o.createdAt) return false;
+    const parsed = new Date(o.createdAt);
+    return !Number.isNaN(parsed.getTime())
+      ? getLocalDateString(parsed) === today
+      : o.createdAt.startsWith(today);
+  });
   const todayRevenue = todayOrders
     .filter((o) => o.paymentStatus === 'paid')
     .reduce((sum, o) => sum + o.totalAmount, 0);

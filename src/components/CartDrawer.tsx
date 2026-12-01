@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '@/context/StoreContext';
-import { formatCurrency, createWhatsAppLink } from '@/lib/utils';
+import { formatCurrency, createWhatsAppLink, getLocalDateString } from '@/lib/utils';
 import { generatePixPayload } from '@/lib/pix';
 import QRCode from 'qrcode';
 import {
@@ -80,8 +80,8 @@ export default function CartDrawer() {
   }, [hasCakesInCart, settings.minNoticeDaysCakes, settings.minNoticeDaysSweets]);
 
   // Data mínima calculada a partir de hoje + dias de antecedência (em useEffect para compatibilidade com static prerender)
-  const [minDateStr, setMinDateStr] = useState('2026-11-20');
-  const [scheduledDate, setScheduledDate] = useState('2026-11-20');
+  const [minDateStr, setMinDateStr] = useState('');
+  const [scheduledDate, setScheduledDate] = useState('');
   const [scheduledTime, setScheduledTime] = useState('15:00');
   const [notes, setNotes] = useState('');
 
@@ -89,12 +89,9 @@ export default function CartDrawer() {
   useEffect(() => {
     const d = new Date();
     d.setDate(d.getDate() + requiredNoticeDays);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    const computedMin = `${year}-${month}-${day}`;
+    const computedMin = getLocalDateString(d);
     setMinDateStr(computedMin);
-    setScheduledDate((prev) => (prev < computedMin ? computedMin : prev));
+    setScheduledDate((prev) => (!prev || prev < computedMin ? computedMin : prev));
   }, [requiredNoticeDays]);
 
   // Checagem de Data Bloqueada / Esgotada (apenas para encomendas)
@@ -227,7 +224,7 @@ export default function CartDrawer() {
         deliveryAddress: !isPreOrderCart && deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
         deliveryNeighborhood: !isPreOrderCart && deliveryType === 'delivery' ? deliveryNeighborhood.trim() : undefined,
         deliveryFee,
-        scheduledDate: isPreOrderCart ? scheduledDate : new Date().toISOString().split('T')[0],
+        scheduledDate: isPreOrderCart ? scheduledDate : getLocalDateString(),
         scheduledTime: isPreOrderCart ? scheduledTime : 'Imediato (30-50 min)',
         items: cart,
         totalAmount: grandTotal,

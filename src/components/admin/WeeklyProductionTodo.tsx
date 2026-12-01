@@ -238,7 +238,7 @@ export default function WeeklyProductionTodo() {
     clearCompletedProductionTasks,
   } = useStore();
 
-  const [todayStr, setTodayStr] = useState<string>('2026-11-30');
+  const [todayStr, setTodayStr] = useState<string>('2026-12-01');
   const [weekStartStr, setWeekStartStr] = useState<string>('2026-11-30');
 
   useEffect(() => {

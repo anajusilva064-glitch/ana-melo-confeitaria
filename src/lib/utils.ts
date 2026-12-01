@@ -13,6 +13,16 @@ export function formatCurrency(value: number): string {
   }).format(value);
 }
 
+/**
+ * Retorna a data no formato YYYY-MM-DD usando o fuso horário local (evita virada de dia às 21h no Brasil com UTC).
+ */
+export function getLocalDateString(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function formatDate(dateString: string): string {
   if (!dateString) return '';
   const [year, month, day] = dateString.split('-');

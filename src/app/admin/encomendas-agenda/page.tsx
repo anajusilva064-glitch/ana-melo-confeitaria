@@ -3,7 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Order, OrderStatus, BlockedDate } from '@/types';
-import { formatCurrency, formatDateTime, isScheduledOrder } from '@/lib/utils';
+import { formatCurrency, formatDateTime, getLocalDateString, isScheduledOrder } from '@/lib/utils';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -81,10 +81,13 @@ export default function AdminEncomendasAgendaPage() {
     syncPartnerSpreadsheet();
   }, []);
 
-  // Estados de Visualização
+  // Estados de Visualização e Data Atual (dinâmicos no client-side para evitar data travada em mês antigo)
   const [viewMode, setViewMode] = useState<'calendar' | 'kanban'>('calendar');
+  const [todayYear, setTodayYear] = useState<number>(2026);
+  const [todayMonth, setTodayMonth] = useState<number>(11); // 11 = Dezembro (atualizado via useEffect)
+  const [todayStr, setTodayStr] = useState<string>('2026-12-01');
   const [currentYear, setCurrentYear] = useState<number>(2026);
-  const [currentMonth, setCurrentMonth] = useState<number>(10); // 10 = Novembro (0-indexed)
+  const [currentMonth, setCurrentMonth] = useState<number>(11);
 
   // Filtros
   const [sourceFilter, setSourceFilter] = useState<'all' | 'partner_excel' | 'storefront'>('all');
@@ -111,8 +114,8 @@ export default function AdminEncomendasAgendaPage() {
       return;
     }
 
-    const start = new Date(blockStartDate + 'T00:00:00');
-    const end = blockEndDate ? new Date(blockEndDate + 'T00:00:00') : new Date(start);
+    const start = new Date(blockStartDate + 'T12:00:00');
+    const end = blockEndDate ? new Date(blockEndDate + 'T12:00:00') : new Date(start);
 
     if (start > end) {
       alert('A data inicial não pode ser posterior à data final.');
@@ -124,7 +127,7 @@ export default function AdminEncomendasAgendaPage() {
     const curr = new Date(start);
 
     while (curr <= end) {
-      const dStr = curr.toISOString().split('T')[0];
+      const dStr = getLocalDateString(curr);
       if (!existing.has(dStr)) {
         toAdd.push({
           id: `blk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
@@ -202,13 +205,30 @@ export default function AdminEncomendasAgendaPage() {
   const [newOrderForm, setNewOrderForm] = useState({
     customerName: '',
     customerPhone: '',
-    scheduledDate: '2026-11-20',
+    scheduledDate: '2026-12-01',
     scheduledTime: '15:00',
     productName: 'Cento de Doces Gourmet de Festa (100 unidades)',
     totalAmount: 190.0,
     notes: '',
     source: 'partner_excel' as 'partner_excel' | 'storefront',
   });
+
+  // Sincroniza mês, ano e data de hoje dinamicamente com o relógio local do dispositivo
+  React.useEffect(() => {
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = now.getMonth();
+    const localToday = getLocalDateString(now);
+    setTodayYear(y);
+    setTodayMonth(m);
+    setTodayStr(localToday);
+    setCurrentYear(y);
+    setCurrentMonth(m);
+    setNewOrderForm((prev) => ({
+      ...prev,
+      scheduledDate: localToday,
+    }));
+  }, []);
 
   // Filtra encomendas com estrita separação:
   // Apenas pedidos agendados antecipadamente, bolos decorados e encomendas do parceiro
@@ -260,8 +280,9 @@ export default function AdminEncomendasAgendaPage() {
   };
 
   const handleToday = () => {
-    setCurrentYear(2026);
-    setCurrentMonth(10); // Novembro
+    const now = new Date();
+    setCurrentYear(now.getFullYear());
+    setCurrentMonth(now.getMonth());
   };
 
   // Geração da Grade Mensal do Calendário
@@ -627,7 +648,7 @@ export default function AdminEncomendasAgendaPage() {
               onClick={handleToday}
               className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#EFE4D8] border border-[#D5BFA8] text-xs font-semibold text-[#5A3821] transition-colors cursor-pointer"
             >
-              Novembro Atual
+              {monthNames[todayMonth]} {todayYear !== currentYear ? todayYear : 'Atual'}
             </button>
           </div>
 
@@ -643,9 +664,7 @@ export default function AdminEncomendasAgendaPage() {
           {/* Calendar Grid Cells */}
           <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#E8D5C4] min-h-[550px]">
             {calendarGrid.map((cell, idx) => {
-              const isToday =
-                cell.dateStr === '2026-11-17' ||
-                cell.dateStr === new Date().toISOString().split('T')[0];
+              const isToday = cell.dateStr === todayStr;
 
               if (!cell.dayNumber) {
                 return (
@@ -713,7 +732,7 @@ export default function AdminEncomendasAgendaPage() {
                         onClick={() => {
                           setNewOrderForm((prev) => ({
                             ...prev,
-                            scheduledDate: cell.dateStr || '2026-11-20',
+                            scheduledDate: cell.dateStr || todayStr,
                           }));
                           setIsAddModalOpen(true);
                         }}
