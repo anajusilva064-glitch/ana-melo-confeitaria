@@ -62,6 +62,34 @@ export type RecipeItem = {
   quantityNeeded: number;
 };
 
+export type RecipeCategory =
+  | 'sweet_traditional'
+  | 'sweet_gourmet'
+  | 'sweet_fine'
+  | 'cake_base'
+  | 'ready_item'
+  | 'custom';
+
+export type RecipeIngredientItem = {
+  ingredientId: string;
+  quantity: number;
+};
+
+export type Recipe = {
+  id: string;
+  name: string;
+  category: RecipeCategory;
+  linkedOptionId?: string;
+  linkedProductId?: string;
+  yieldQuantity: number;
+  yieldUnit: 'un' | 'kg' | 'porção';
+  sellingPricePerUnit: number;
+  ingredients: RecipeIngredientItem[];
+  packaging: RecipeIngredientItem[];
+  notes?: string;
+  updatedAt: string;
+};
+
 export type OrderStatus = 'received' | 'preparing' | 'ready' | 'finished' | 'cancelled';
 export type PaymentStatus = 'pending' | 'paid';
 export type DeliveryType = 'pickup' | 'delivery';

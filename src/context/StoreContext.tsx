@@ -6,6 +6,7 @@ import {
   Product,
   CustomOrderOption,
   Ingredient,
+  Recipe,
   Order,
   OrderItem,
   OrderStatus,
@@ -58,6 +59,12 @@ type StoreContextType = {
   updateIngredient: (id: string, updates: Partial<Ingredient>) => void;
   deleteIngredient: (id: string) => void;
   adjustStock: (id: string, deltaQuantity: number, reason: string) => void;
+  consumeStockBatch: (items: Array<{ ingredientId: string; quantity: number }>) => void;
+
+  // Receitas & Fichas Técnicas por Sabor / Produto
+  recipes: Recipe[];
+  saveRecipe: (recipe: Recipe) => void;
+  deleteRecipe: (id: string) => void;
 
   // Pedidos & Kanban & Calendário
   orders: Order[];
@@ -120,6 +127,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [customOptions, setCustomOptions] = useState<CustomOrderOption[]>(initialCustomOptions);
   const [ingredients, setIngredients] = useState<Ingredient[]>(initialIngredients);
+  const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
@@ -209,6 +217,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setIngredients(JSON.parse(savedIngredients));
       } else {
         setIngredients(initialIngredients);
+      }
+
+      const savedRecipes = localStorage.getItem('ana_melo_recipes_v1');
+      if (savedRecipes) {
+        const parsedRecipes = JSON.parse(savedRecipes);
+        if (Array.isArray(parsedRecipes)) {
+          setRecipes(parsedRecipes);
+        }
       }
 
       const savedPartnerEvents = localStorage.getItem('ana_melo_partner_events_v1');
@@ -327,6 +343,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!isClient) return;
+    localStorage.setItem('ana_melo_recipes_v1', JSON.stringify(recipes));
+  }, [recipes, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
     localStorage.setItem('ana_melo_orders_v5', JSON.stringify(orders));
   }, [orders, isClient]);
 
@@ -442,6 +463,42 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         });
       }
     }
+  };
+
+  const consumeStockBatch = (items: Array<{ ingredientId: string; quantity: number }>) => {
+    const totals = new Map<string, number>();
+    for (const item of items) {
+      if (!item.ingredientId || item.quantity <= 0) continue;
+      totals.set(item.ingredientId, (totals.get(item.ingredientId) || 0) + item.quantity);
+    }
+    if (totals.size === 0) return;
+
+    setIngredients((prev) =>
+      prev.map((ing) => {
+        const toConsume = totals.get(ing.id);
+        if (!toConsume) return ing;
+        const nextStock = Math.max(0, Math.round((ing.currentStock - toConsume) * 100) / 100);
+        return { ...ing, currentStock: nextStock };
+      })
+    );
+  };
+
+  const saveRecipe = (recipe: Recipe) => {
+    const normalized: Recipe = {
+      ...recipe,
+      updatedAt: new Date().toISOString(),
+    };
+    setRecipes((prev) => {
+      const exists = prev.some((r) => r.id === normalized.id);
+      if (exists) {
+        return prev.map((r) => (r.id === normalized.id ? normalized : r));
+      }
+      return [...prev, normalized];
+    });
+  };
+
+  const deleteRecipe = (id: string) => {
+    setRecipes((prev) => prev.filter((r) => r.id !== id));
   };
 
   // Funções de Pedidos (Kanban)
@@ -973,6 +1030,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         updateIngredient,
         deleteIngredient,
         adjustStock,
+        consumeStockBatch,
+        recipes,
+        saveRecipe,
+        deleteRecipe,
         orders,
         partnerEvents,
         addOrder,
