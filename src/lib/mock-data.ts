@@ -24,9 +24,11 @@ export const initialSettings: StoreSettings = {
   pixReceiverName: 'Ana Melo',
   pixCity: 'UMUARAMA',
 
-  // Pagamento Cartão (Link Direto)
+  // Pagamento Cartão (Mercado Pago Transparente)
   enableCardPayment: true,
   cardPaymentLink: 'https://link.mercadopago.com.br/anameloconfeitaria',
+  passCardFeeToCustomer: true,
+  cardFeePercent: 4.99,
 
   // Regra de Encomendas (Sinal 50% + 50% na véspera)
   enableHalfDepositForPreOrders: true,

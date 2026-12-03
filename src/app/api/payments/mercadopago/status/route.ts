@@ -1,0 +1,88 @@
+import { NextResponse } from 'next/server';
+import {
+  getMercadoPagoConfig,
+  isMpOrderApproved,
+  isMpOrderPending,
+  mpRequest,
+  translateMpStatusDetail,
+} from '@/lib/mercadopago';
+
+export async function POST(req: Request) {
+  try {
+    const { configured } = getMercadoPagoConfig();
+    if (!configured) {
+      return NextResponse.json({ success: false, error: 'Mercado Pago não configurado.' }, { status: 503 });
+    }
+
+    const body = await req.json();
+    const rawId = String(body.paymentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!rawId) {
+      return NextResponse.json({ success: false, error: 'paymentId inválido.' }, { status: 400 });
+    }
+
+    // IDs da nova Orders API começam com ORD... (ex: ORDTST01... ou ORD01...)
+    const isOrderId = /^ORD/i.test(rawId);
+    const endpoint = isOrderId ? `/v1/orders/${rawId}` : `/v1/payments/${rawId}`;
+
+    const { ok, data } = await mpRequest<any>(endpoint, { method: 'GET' });
+
+    if (!ok) {
+      return NextResponse.json(
+        { success: false, error: 'Pagamento não encontrado no Mercado Pago.' },
+        { status: 404 }
+      );
+    }
+
+    if (isOrderId) {
+      const firstPay = data?.transactions?.payments?.[0] || {};
+      const approved = isMpOrderApproved(data);
+      const pending = isMpOrderPending(data);
+      const resolvedStatus = approved
+        ? 'approved'
+        : pending
+        ? 'pending'
+        : String(firstPay.status || data.status || 'rejected');
+      const statusDetail = String(firstPay.status_detail || data.status_detail || '');
+
+      return NextResponse.json(
+        {
+          success: true,
+          paymentId: String(data.id),
+          status: resolvedStatus,
+          statusDetail,
+          approved,
+          friendlyMessage: translateMpStatusDetail(resolvedStatus, statusDetail),
+          transactionAmount: parseFloat(data.total_amount) || 0,
+        },
+        {
+          headers: { 'Cache-Control': 'no-store' },
+        }
+      );
+    }
+
+    const paymentStatus = String(data.status || 'pending');
+    const statusDetail = String(data.status_detail || '');
+
+    return NextResponse.json(
+      {
+        success: true,
+        paymentId: String(data.id),
+        status: paymentStatus,
+        statusDetail,
+        approved: paymentStatus === 'approved',
+        friendlyMessage: translateMpStatusDetail(paymentStatus, statusDetail),
+        transactionAmount: data.transaction_amount,
+        dateApproved: data.date_approved || null,
+      },
+      {
+        headers: { 'Cache-Control': 'no-store' },
+      }
+    );
+  } catch (err: any) {
+    console.error('[MP Status] Falha:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Erro ao consultar pagamento.' },
+      { status: 500 }
+    );
+  }
+}

@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
+import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 
 export default function AdminConfiguracoesPage() {
   const { settings, updateSettings, addBlockedDate, removeBlockedDate } = useStore();
@@ -268,6 +269,24 @@ export default function AdminConfiguracoesPage() {
   const [copiedTestPix, setCopiedTestPix] = useState(false);
   const [copiedFormattedKey, setCopiedFormattedKey] = useState(false);
   const [showCardGuide, setShowCardGuide] = useState(false);
+  const [mpStatus, setMpStatus] = useState<{ configured: boolean; isSandbox: boolean; loading: boolean }>({
+    configured: false,
+    isSandbox: false,
+    loading: true,
+  });
+
+  useEffect(() => {
+    fetch('/api/payments/mercadopago/config', { cache: 'no-store' })
+      .then((res) => res.json())
+      .then((data) => {
+        setMpStatus({
+          configured: Boolean(data?.configured),
+          isSandbox: Boolean(data?.isSandbox),
+          loading: false,
+        });
+      })
+      .catch(() => setMpStatus({ configured: false, isSandbox: false, loading: false }));
+  }, []);
 
   const pixKeyValidation = validatePixKey(formData.pixKey, formData.pixKeyType);
 
@@ -618,101 +637,131 @@ export default function AdminConfiguracoesPage() {
             )}
           </div>
 
-          {/* Cartão de Crédito / Link Direto */}
-          <div className="pt-4 border-t border-[#F2E8DF] space-y-3">
-            <div className="flex items-center justify-between">
+          {/* Mercado Pago Checkout Transparente (Pix Automático + Cartão dentro do site) */}
+          <div className="pt-4 border-t border-[#F2E8DF] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <span className="text-xs font-bold text-[#2E1609] flex items-center gap-1.5">
+                <span className="text-xs font-bold text-[#2E1609] flex items-center gap-2 flex-wrap">
                   <CreditCard className="w-4 h-4 text-[#C69255]" />
-                  Pagamento no Cartão (Link de Pagamento Direto)
+                  <span>Mercado Pago Transparente (Pix Automático + Cartão no Site)</span>
+                  {!mpStatus.loading && (
+                    mpStatus.configured ? (
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                          mpStatus.isSandbox
+                            ? 'bg-amber-50 text-amber-800 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {mpStatus.isSandbox ? 'Modo Teste (Sandbox)' : 'Conectado (Produção)'}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-stone-100 text-stone-600 border border-stone-200">
+                        Aguardando Credenciais
+                      </span>
+                    )
+                  )}
                 </span>
                 <span className="text-[11px] text-[#7A5A43] block mt-0.5">
-                  Permite aos clientes pagarem e parcelarem compras no cartão via link oficial do seu provedor.
+                  O cliente paga por Pix ou Cartão dentro do próprio site e o pedido só entra na agenda após aprovação.
                 </span>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
+
+              <label className="flex items-center gap-2 cursor-pointer shrink-0">
                 <input
                   type="checkbox"
                   checked={formData.enableCardPayment}
                   onChange={(e) => setFormData({ ...formData, enableCardPayment: e.target.checked })}
-                  className="sr-only peer"
+                  className="rounded-sm border-[#D5BFA8] text-[#2E1609]"
                 />
-                <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
+                <span className="text-xs font-semibold text-[#2E1609]">Aceitar Cartão</span>
               </label>
             </div>
 
-            <div className="text-xs space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="block font-semibold text-[#7A5A43]">
-                  Link de Checkout de Cartão (Mercado Pago / InfinitePay / Stone Ton / PagBank)
+            {/* Repasse de taxa do cartão ao cliente */}
+            <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3 text-xs">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <span className="font-bold text-[#2E1609] block">
+                    Repassar taxa do cartão para o cliente
+                  </span>
+                  <span className="text-[11px] text-[#7A5A43]">
+                    Adiciona a taxa automaticamente no pagamento com cartão para você receber 100% líquido.
+                  </span>
+                </div>
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                  <input
+                    type="checkbox"
+                    checked={formData.passCardFeeToCustomer ?? true}
+                    onChange={(e) =>
+                      setFormData({ ...formData, passCardFeeToCustomer: e.target.checked })
+                    }
+                    className="sr-only peer"
+                  />
+                  <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
                 </label>
-                <button
-                  type="button"
-                  onClick={() => setShowCardGuide(!showCardGuide)}
-                  className="text-[11px] text-[#C69255] hover:underline font-semibold flex items-center gap-1"
-                >
-                  <span>{showCardGuide ? 'Ocultar Tutorial' : 'Como pegar meu link?'}</span>
-                  {showCardGuide ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                </button>
               </div>
 
-              <div className="flex gap-2">
-                <input
-                  type="url"
-                  placeholder="https://link.mercadopago.com.br/anameloconfeitaria"
-                  value={formData.cardPaymentLink || ''}
-                  onChange={(e) => setFormData({ ...formData, cardPaymentLink: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs font-mono focus:outline-hidden focus:border-[#2E1609]"
-                />
-                {formData.cardPaymentLink && (
-                  <a
-                    href={formData.cardPaymentLink}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-4 py-2.5 bg-[#FAF7F3] hover:bg-[#EFE4D8] border border-[#D5BFA8] text-[#2E1609] font-medium text-xs rounded-xl flex items-center gap-1.5 shrink-0 transition-colors"
-                  >
-                    <span>Testar Link</span>
-                    <ExternalLink className="w-3.5 h-3.5 text-[#C69255]" />
-                  </a>
-                )}
-              </div>
+              {(formData.passCardFeeToCustomer ?? true) && (
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#E8D5C4]">
+                  <div className="flex items-center gap-2">
+                    <label className="font-semibold text-[#5A3821]">Taxa do Cartão (%):</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0"
+                      max="30"
+                      value={formData.cardFeePercent ?? 4.99}
+                      onChange={(e) =>
+                        setFormData({
+                          ...formData,
+                          cardFeePercent: Math.max(0, parseFloat(e.target.value) || 0),
+                        })
+                      }
+                      className="w-24 px-3 py-1.5 rounded-lg border border-[#D5BFA8] bg-white font-bold text-[#2E1609] text-center"
+                    />
+                    <span className="text-[#7A5A43]">%</span>
+                  </div>
 
-              {/* GUIA PASSO A PASSO PARA GERAR O LINK */}
+                  {(() => {
+                    const sim = calculateCardChargeWithFee(100, formData.cardFeePercent ?? 4.99);
+                    return (
+                      <span className="text-[11px] text-[#5A3821]">
+                        Exemplo em R$ 100,00: cliente paga{' '}
+                        <strong>{formatCurrency(sim.grossAmount)}</strong> (taxa {formatCurrency(sim.feeAmount)})
+                      </span>
+                    );
+                  })()}
+                </div>
+              )}
+            </div>
+
+            {/* Guia rápido de credenciais do Mercado Pago */}
+            <div className="text-xs space-y-2">
+              <button
+                type="button"
+                onClick={() => setShowCardGuide(!showCardGuide)}
+                className="text-[11px] text-[#7A5A43] hover:text-[#2E1609] font-semibold flex items-center gap-1 cursor-pointer"
+              >
+                <span>{showCardGuide ? 'Ocultar guia de credenciais do Mercado Pago' : 'Como configurar as chaves do Mercado Pago?'}</span>
+                {showCardGuide ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+
               {showCardGuide && (
-                <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3 text-[11px] text-[#5A3821] animate-in fade-in duration-150">
-                  <div className="font-bold text-xs text-[#2E1609] flex items-center gap-1.5">
-                    <CreditCard className="w-3.5 h-3.5 text-[#C69255]" />
-                    <span>Passo a Passo: Como pegar o link de pagamento na sua maquininha/banco:</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div className="p-2.5 rounded-lg bg-white border border-[#E8D5C4] space-y-1">
-                      <strong className="text-[#2E1609] block">1. Mercado Pago</strong>
-                      <p className="text-[10px] leading-relaxed">
-                        Abra o app Mercado Pago &gt; Toque em <strong>Cobrar</strong> &gt; Selecione <strong>Link de pagamento</strong> &gt; Crie seu link fixo do ateliê e copie o endereço.
-                      </p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-[#E8D5C4] space-y-1">
-                      <strong className="text-[#2E1609] block">2. InfinitePay</strong>
-                      <p className="text-[10px] leading-relaxed">
-                        Abra o app InfinitePay &gt; Toque em <strong>Vender</strong> &gt; Selecione <strong>InfiniteLink</strong> &gt; Copie o link e cole acima.
-                      </p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-[#E8D5C4] space-y-1">
-                      <strong className="text-[#2E1609] block">3. Stone / Ton</strong>
-                      <p className="text-[10px] leading-relaxed">
-                        Abra o app Ton &gt; Vá em <strong>Vender</strong> &gt; Toque em <strong>Link de Pagamento</strong> &gt; Copie o link gerado.
-                      </p>
-                    </div>
-                    <div className="p-2.5 rounded-lg bg-white border border-[#E8D5C4] space-y-1">
-                      <strong className="text-[#2E1609] block">4. PagBank / PagSeguro</strong>
-                      <p className="text-[10px] leading-relaxed">
-                        Abra o app PagBank &gt; Toque em <strong>Vendas</strong> &gt; <strong>Link de Pagamento</strong> &gt; Copie o link para colar aqui.
-                      </p>
-                    </div>
-                  </div>
-                  <p className="text-[10px] text-[#7A5A43] pt-1">
-                    * Ao ativar o Cartão e colar o link, o cliente poderá escolher entre Pix ou Cartão na sacola. Clicando no cartão, o checkout seguro abre diretamente.
+                <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-2.5 text-[11px] text-[#5A3821]">
+                  <p>
+                    1. Acesse <strong>mercadopago.com.br/developers</strong> &gt; <strong>Suas integrações</strong> &gt; <strong>Criar aplicação</strong> (escolha <em>Pagamentos online / Checkout Transparente</em>).
                   </p>
+                  <p>
+                    2. Copie a <strong>Public Key</strong> e o <strong>Access Token</strong> (pode começar com as chaves de <strong>Teste</strong> para testar sem cobrar de verdade).
+                  </p>
+                  <p>
+                    3. Adicione estas 2 variáveis no arquivo <code>.env.local</code> (local) e em <strong>Settings &gt; Environment Variables</strong> no Vercel:
+                  </p>
+                  <pre className="p-2.5 rounded-lg bg-white border border-[#E8D5C4] font-mono text-[10px] text-[#2E1609] overflow-x-auto">
+{`NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY=APP_USR-ou-TEST-...
+MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
+                  </pre>
                 </div>
               )}
             </div>

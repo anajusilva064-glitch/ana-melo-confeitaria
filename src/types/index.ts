@@ -160,9 +160,11 @@ export type Order = {
   paidAt?: string; // data YYYY-MM-DD em que o pagamento entrou no caixa
   editedManually?: boolean; // preserva alterações feitas manualmente no calendário mesmo em encomendas do parceiro
 
-  // Links e Códigos de Pagamento Direto
+  // Links e Códigos de Pagamento Direto / Gateway (Mercado Pago)
   pixPayload?: string;
   cardPaymentUrl?: string;
+  paymentGatewayId?: string;
+  cardFeeAmount?: number;
 
   partnerInfo?: {
     eventName?: string;
@@ -209,9 +211,11 @@ export type StoreSettings = {
   pixReceiverName: string;
   pixCity?: string;
 
-  // Pagamento Cartão (Link de Pagamento Direto - Mercado Pago / InfinitePay / Stone)
+  // Pagamento Cartão & Gateway (Mercado Pago Checkout Transparente)
   enableCardPayment: boolean;
   cardPaymentLink: string;
+  passCardFeeToCustomer?: boolean;
+  cardFeePercent?: number;
 
   // Regra de Encomendas (Sinal 50% + 50% na véspera)
   enableHalfDepositForPreOrders: boolean;
