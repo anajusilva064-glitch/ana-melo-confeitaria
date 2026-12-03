@@ -9,7 +9,7 @@ import makeWASocket, {
   BufferJSON,
   proto,
 } from '@whiskeysockets/baileys';
-import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { getSupabaseAdmin } from '@/lib/supabase-server';
 
 // Tipos para estado interno do WhatsApp
 export type WaStatus = 'DESCONECTADO' | 'CONECTANDO' | 'QR_PRONTO' | 'CONECTADO' | 'ERRO';
@@ -92,10 +92,11 @@ export async function getWhatsappAuthAsync(): Promise<{ json: string | null; upd
     return local;
   }
 
-  // Na Vercel (serverless), /tmp pode ser limpo entre requisições: busca a sessão permanente no Supabase
-  if (supabase && isSupabaseConfigured) {
+  // Na Vercel (serverless), /tmp pode ser limpo entre requisições: busca a sessão permanente no Supabase (via service_role)
+  const db = getSupabaseAdmin();
+  if (db) {
     try {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('whatsapp_sessions')
         .select('session_json, updated_at')
         .eq('id', 'default')
@@ -139,9 +140,10 @@ export async function salvarWhatsappAuth(authObj: { json: string; updatedAt: num
     console.warn('[WhatsApp Auth] Aviso ao salvar credenciais em disco:', err?.message);
   }
 
-  if (supabase && isSupabaseConfigured && authObj.json) {
+  const db = getSupabaseAdmin();
+  if (db && authObj.json) {
     try {
-      await supabase.from('whatsapp_sessions').upsert(
+      await db.from('whatsapp_sessions').upsert(
         {
           id: 'default',
           session_json: authObj.json,
@@ -172,9 +174,10 @@ export async function limparWhatsappAuth() {
     console.warn('[WhatsApp Auth] Aviso ao limpar credenciais em disco:', err?.message);
   }
 
-  if (supabase && isSupabaseConfigured) {
+  const db = getSupabaseAdmin();
+  if (db) {
     try {
-      await supabase.from('whatsapp_sessions').delete().eq('id', 'default');
+      await db.from('whatsapp_sessions').delete().eq('id', 'default');
     } catch (err: any) {
       console.warn('[WhatsApp Auth] Aviso ao limpar sessão no Supabase:', err?.message);
     }

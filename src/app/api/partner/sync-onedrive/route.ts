@@ -4,6 +4,33 @@ import https from 'https';
 import * as XLSX from 'xlsx';
 import { Order, PartnerCalendarEvent } from '@/types';
 import { isNonOrderCalendarEvent } from '@/lib/utils';
+import { verifyAdminRequest } from '@/lib/supabase-server';
+
+const ALLOWED_ONEDRIVE_HOST_SUFFIXES = [
+  '1drv.ms',
+  '1drv.com',
+  'onedrive.live.com',
+  'onedrive.com',
+  'sharepoint.com',
+  'livefilestore.com',
+  'storage.live.com',
+  'microsoft.com',
+];
+
+function assertSafeOneDriveUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Somente links HTTPS do OneDrive são permitidos.');
+  }
+  const host = parsed.hostname.toLowerCase();
+  const isAllowed = ALLOWED_ONEDRIVE_HOST_SUFFIXES.some(
+    (suffix) => host === suffix || host.endsWith(`.${suffix}`)
+  );
+  if (!isAllowed) {
+    throw new Error('Domínio de planilha não permitido. Utilize apenas links oficiais do OneDrive.');
+  }
+  return parsed;
+}
 
 function excelSerialToDate(serial: number): string {
   // Offset base do Excel (25569 dias entre 1900-01-01 e 1970-01-01)
@@ -36,7 +63,12 @@ function downloadOneDriveBuffer(initialUrl: string): Promise<Buffer> {
         return reject(new Error('Número excessivo de redirecionamentos no OneDrive.'));
       }
 
-      const parsed = new URL(targetUrl);
+      let parsed: URL;
+      try {
+        parsed = assertSafeOneDriveUrl(targetUrl);
+      } catch (err) {
+        return reject(err);
+      }
       const options: https.RequestOptions = {
         hostname: parsed.hostname,
         path: parsed.pathname + parsed.search,
@@ -296,18 +328,26 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
 
 export async function POST(req: Request) {
   try {
-    // Força execução dinâmica a cada requisição
+    // Força execução dinâmica a cada requisição e exige administrador aprovado
     await headers();
+    const auth = await verifyAdminRequest(req);
+    if (!auth.authorized) {
+      return NextResponse.json(
+        { success: false, error: auth.error },
+        { status: auth.status }
+      );
+    }
 
     let targetUrl = 'https://1drv.ms/x/c/1dcf1d98d91734e3/IQD6LZZ9z3GgRo6JIjmZgIO-Aa5LkiAyDBoEIi_pjRhzpfY?e=nMnlHm';
 
     try {
       const body = await req.json();
       if (body && body.spreadsheetUrl) {
-        targetUrl = body.spreadsheetUrl;
+        targetUrl = String(body.spreadsheetUrl).trim();
       }
     } catch {}
 
+    assertSafeOneDriveUrl(targetUrl);
     const buffer = await downloadOneDriveBuffer(targetUrl);
     const { orders, calendarEvents } = parseWorkbookOrders(buffer);
 
@@ -343,6 +383,6 @@ export async function POST(req: Request) {
   }
 }
 
-export async function GET() {
-  return POST(new Request('http://localhost:3000/api/partner/sync-onedrive', { method: 'POST' }));
+export async function GET(req: Request) {
+  return POST(req);
 }

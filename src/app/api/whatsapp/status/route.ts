@@ -1,13 +1,18 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { headers } from 'next/headers';
 import { obterStatusWhatsApp } from '@/lib/whatsapp-baileys';
+import { verifyAdminRequest } from '@/lib/supabase-server';
 
 export const maxDuration = 30;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  await headers();
+  const auth = await verifyAdminRequest(req);
+  if (!auth.authorized) {
+    return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
+  }
+
   try {
-    // Força execução dinâmica a cada requisição
-    await headers();
     const status = await obterStatusWhatsApp();
     return NextResponse.json(status, {
       headers: {

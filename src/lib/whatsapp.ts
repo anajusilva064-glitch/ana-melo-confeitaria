@@ -1,5 +1,6 @@
 import { Order, OrderStatus } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import { getAdminAuthHeaders } from '@/lib/auth-headers';
 
 export function getWhatsAppNotificationMessage(order: Order, newStatus: OrderStatus, storeName: string, storeAddress: string, storeInstagram: string): string {
   let msg = `Olá, *${order.customerName}*! Tudo bem?\n\n`;
@@ -47,9 +48,10 @@ export async function sendAutomaticWhatsAppNotification(
   try {
     const message = getWhatsAppNotificationMessage(order, newStatus, storeName, storeAddress, storeInstagram);
 
+    const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
     const res = await fetch('/api/whatsapp/send-notification', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: authHeaders,
       body: JSON.stringify({
         phone: order.customerPhone,
         message,

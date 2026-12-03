@@ -7,6 +7,7 @@ import {
   mpRequest,
   translateMpStatusDetail,
 } from '@/lib/mercadopago';
+import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
 
 export async function POST(req: Request) {
   try {
@@ -46,7 +47,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Informe um e-mail válido.' }, { status: 400 });
     }
 
-    const amountStr = amount.toFixed(2);
+    // Validação anti-manipulação de preço e quantidade no servidor
+    const priceCheck = validateOrderItemsAndAmount({
+      items: body.items,
+      deliveryFee: body.deliveryFee,
+      isHalfDeposit: Boolean(body.isHalfDeposit),
+      submittedAmount: amount,
+      isCard: true,
+      passCardFee: Boolean(body.passCardFee),
+      cardFeePercent: Number(body.cardFeePercent) || 0,
+    });
+    if (!priceCheck.valid) {
+      return NextResponse.json({ success: false, error: priceCheck.error }, { status: 400 });
+    }
+
+    const amountStr = priceCheck.expectedCardGross.toFixed(2);
     const resolvedType =
       paymentTypeId === 'debit_card' || paymentMethodId.startsWith('deb')
         ? 'debit_card'

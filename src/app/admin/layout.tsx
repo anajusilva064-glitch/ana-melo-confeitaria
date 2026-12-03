@@ -87,22 +87,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             .maybeSingle();
 
           if (!profile) {
-            // Se o perfil ainda não foi gerado pela trigger, verifica se é o primeiro usuário
-            const { count } = await supabase
-              .from('admin_users')
-              .select('*', { count: 'exact', head: true });
-
-            const isFirst = (count ?? 0) === 0;
-
+            // Perfis novos só podem ser criados pelo cliente como pendentes;
+            // a promoção para admin ocorre exclusivamente pela trigger do banco ou por um admin já aprovado.
             const { data: newProfile } = await supabase
               .from('admin_users')
               .insert({
                 id: session.user.id,
                 email: session.user.email || '',
-                full_name: session.user.user_metadata?.full_name || 'Administrador Master',
-                role: isFirst ? 'admin' : 'pending',
-                is_approved: isFirst,
-                approved_at: isFirst ? new Date().toISOString() : null,
+                full_name: session.user.user_metadata?.full_name || '',
+                role: 'pending',
+                is_approved: false,
+                approved_at: null,
               })
               .select()
               .maybeSingle();

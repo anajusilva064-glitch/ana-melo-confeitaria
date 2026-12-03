@@ -68,24 +68,17 @@ export async function loginAdmin(email: string, password: string): Promise<AuthR
       .eq('id', userId)
       .maybeSingle();
 
-    // Caso a trigger do banco não tenha criado ainda (ex: primeira execução antes do SQL ou migração manual)
+    // Caso a trigger do banco ainda não tenha criado, registra estritamente como pendente (RLS bloqueia auto-admin)
     if (!profile && !profileError) {
-      // Verifica se é o primeiro usuário do sistema
-      const { count } = await supabase
-        .from('admin_users')
-        .select('*', { count: 'exact', head: true });
-
-      const isFirstUser = (count ?? 0) === 0;
-
       const { data: newProfile, error: insertError } = await supabase
         .from('admin_users')
         .insert({
           id: userId,
           email: cleanEmail,
           full_name: authData.user.user_metadata?.full_name || '',
-          role: isFirstUser ? 'admin' : 'pending',
-          is_approved: isFirstUser,
-          approved_at: isFirstUser ? new Date().toISOString() : null,
+          role: 'pending',
+          is_approved: false,
+          approved_at: null,
         })
         .select()
         .single();
@@ -199,23 +192,17 @@ export async function registerAdminRequest(email: string, password: string, full
       .eq('id', userId)
       .maybeSingle();
 
-    // Se a trigger ainda não rodou ou se a tabela não tinha registro
+    // Se a trigger ainda não rodou, registra estritamente como pendente (RLS bloqueia auto-admin)
     if (!profile) {
-      const { count } = await supabase
-        .from('admin_users')
-        .select('*', { count: 'exact', head: true });
-
-      const isFirst = (count ?? 0) === 0;
-
       const { data: insertedProfile } = await supabase
         .from('admin_users')
         .insert({
           id: userId,
           email: cleanEmail,
           full_name: fullName.trim(),
-          role: isFirst ? 'admin' : 'pending',
-          is_approved: isFirst,
-          approved_at: isFirst ? new Date().toISOString() : null,
+          role: 'pending',
+          is_approved: false,
+          approved_at: null,
         })
         .select()
         .single();

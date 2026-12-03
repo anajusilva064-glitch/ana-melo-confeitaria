@@ -43,6 +43,7 @@ import {
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
+import { getAdminAuthHeaders } from '@/lib/auth-headers';
 
 export default function AdminConfiguracoesPage() {
   const { settings, updateSettings, addBlockedDate, removeBlockedDate } = useStore();
@@ -97,7 +98,8 @@ export default function AdminConfiguracoesPage() {
 
   const checkWhatsAppStatus = useCallback(async () => {
     try {
-      const res = await fetch('/api/whatsapp/status', { cache: 'no-store' });
+      const headers = await getAdminAuthHeaders();
+      const res = await fetch('/api/whatsapp/status', { cache: 'no-store', headers });
       const data = await res.json();
       if (data.connected || data.conectado) {
         isConnectingRef.current = false;
@@ -130,9 +132,10 @@ export default function AdminConfiguracoesPage() {
     isConnectingRef.current = true;
     setConnectionStatus('connecting');
     try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/whatsapp/qr', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ forcarNovoQr: forcarNovo }),
       });
       const data = await res.json();
@@ -162,7 +165,8 @@ export default function AdminConfiguracoesPage() {
     if (!confirm('Deseja realmente desconectar o WhatsApp do ateliê?')) return;
     try {
       isConnectingRef.current = false;
-      await fetch('/api/whatsapp/disconnect', { method: 'POST' });
+      const headers = await getAdminAuthHeaders();
+      await fetch('/api/whatsapp/disconnect', { method: 'POST', headers });
       setConnectionStatus('disconnected');
       setQrCodeImage(null);
       setConnectedPhone(null);
@@ -180,9 +184,10 @@ export default function AdminConfiguracoesPage() {
     setIsSendingTest(true);
     setTestSendStatus(null);
     try {
+      const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
       const res = await fetch('/api/whatsapp/send-notification', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           phone: testPhoneNumber,
           message: '🎂 *Ana Melo Confeitaria*: Teste de conexão direta do WhatsApp realizado com sucesso! O sistema está pronto para disparar notificações automáticas.',

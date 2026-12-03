@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getMercadoPagoConfig, mpRequest } from '@/lib/mercadopago';
+import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
 
 export async function POST(req: Request) {
   try {
@@ -32,7 +33,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Informe um e-mail válido para gerar o Pix.' }, { status: 400 });
     }
 
-    const amountStr = amount.toFixed(2);
+    // Validação anti-manipulação de preço e quantidade no servidor
+    const priceCheck = validateOrderItemsAndAmount({
+      items: body.items,
+      deliveryFee: body.deliveryFee,
+      isHalfDeposit: Boolean(body.isHalfDeposit),
+      submittedAmount: amount,
+      isCard: false,
+    });
+    if (!priceCheck.valid) {
+      return NextResponse.json({ success: false, error: priceCheck.error }, { status: 400 });
+    }
+
+    const amountStr = priceCheck.expectedPayNow.toFixed(2);
     const nameParts = payerName.split(/\s+/);
     const firstName = nameParts[0] || 'Cliente';
     const lastName = nameParts.slice(1).join(' ') || 'Confeitaria';

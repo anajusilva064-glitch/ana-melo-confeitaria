@@ -18,6 +18,7 @@ import {
   ProductionTask,
 } from '@/types';
 import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
+import { getAdminAuthHeaders } from '@/lib/auth-headers';
 import {
   fetchOrdersFromSupabase,
   upsertOrderInSupabase,
@@ -70,6 +71,7 @@ type StoreContextType = {
   orders: Order[];
   partnerEvents: PartnerCalendarEvent[];
   addOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>) => Order;
+  registerVerifiedOrder: (order: Order) => void;
   updateOrder: (id: string, updates: Partial<Omit<Order, 'id'>>) => void;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
   deleteOrder: (id: string) => void;
@@ -753,9 +755,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setIsSyncingPartnerSpreadsheet(true);
 
     try {
+      const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      if (!authHeaders['Authorization']) {
+        return { success: false, count: 0, message: 'Aguardando autenticação administrativa.' };
+      }
+
       const res = await fetch('/api/partner/sync-onedrive', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders,
         body: JSON.stringify({ spreadsheetUrl: settings.partnerSpreadsheetUrl }),
       });
       const data = await res.json();
@@ -855,30 +862,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     });
   };
 
-  // Auto-sync automático em segundo plano (Planilha Parceiro + Pedidos do Site no Supabase)
+  // Auto-sync automático em segundo plano (APENAS nas rotas /admin autenticadas — nunca expõe dados na loja pública)
   useEffect(() => {
     if (!isClient) return;
 
-    const initialTimer = setTimeout(() => {
-      syncPartnerSpreadsheet();
-      syncSupabaseOrders();
-    }, 400);
+    const isAdminArea = () =>
+      typeof window !== 'undefined' &&
+      window.location.pathname.startsWith('/admin') &&
+      window.location.pathname !== '/admin/login';
 
-    const interval = setInterval(() => {
-      syncPartnerSpreadsheet();
-      syncSupabaseOrders();
-    }, 30000);
-
-    const handleFocus = () => {
+    const runAdminSync = () => {
+      if (!isAdminArea()) return;
       syncPartnerSpreadsheet();
       syncSupabaseOrders();
     };
 
+    const initialTimer = setTimeout(runAdminSync, 500);
+    const interval = setInterval(runAdminSync, 30000);
+
+    const handleFocus = () => runAdminSync();
     const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        syncPartnerSpreadsheet();
-        syncSupabaseOrders();
-      }
+      if (document.visibilityState === 'visible') runAdminSync();
     };
 
     window.addEventListener('focus', handleFocus);
@@ -972,9 +976,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     );
   };
 
-  // Funções do Carrinho
+  // Registra em memória um pedido já validado e persistido no servidor (/api/orders/confirm)
+  const registerVerifiedOrder = (order: Order) => {
+    setOrders((prev) => {
+      if (prev.some((o) => o.id === order.id)) return prev;
+      return [order, ...prev];
+    });
+  };
+
+  // Funções do Carrinho (bloqueia quantidade <= 0 ou negativa e preços negativos)
   const addToCart = (item: Omit<OrderItem, 'id'>) => {
-    const newItem: OrderItem = { ...item, id: `cart-${Date.now()}-${Math.random().toString(36).substr(2, 4)}` };
+    const safeQty = Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1)));
+    const safeUnit = Math.max(0.01, Math.round((Number(item.unitPrice) || 0) * 100) / 100);
+    const safeTotal = Math.round(safeUnit * safeQty * 100) / 100;
+    const newItem: OrderItem = {
+      ...item,
+      quantity: safeQty,
+      unitPrice: safeUnit,
+      totalPrice: safeTotal,
+      id: `cart-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
+    };
     setCart((prev) => [...prev, newItem]);
     setIsCartOpen(true);
   };
@@ -984,14 +1005,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const updateCartQuantity = (itemId: string, qty: number) => {
-    if (qty <= 0) {
+    const safeQty = Math.floor(Number(qty) || 0);
+    if (safeQty <= 0) {
       removeFromCart(itemId);
       return;
     }
+    const clampedQty = Math.min(100, safeQty);
     setCart((prev) =>
       prev.map((i) => {
         if (i.id !== itemId) return i;
-        return { ...i, quantity: qty, totalPrice: i.unitPrice * qty };
+        return {
+          ...i,
+          quantity: clampedQty,
+          totalPrice: Math.round(i.unitPrice * clampedQty * 100) / 100,
+        };
       })
     );
   };
@@ -1037,6 +1064,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         orders,
         partnerEvents,
         addOrder,
+        registerVerifiedOrder,
         updateOrder,
         updateOrderStatus,
         deleteOrder,

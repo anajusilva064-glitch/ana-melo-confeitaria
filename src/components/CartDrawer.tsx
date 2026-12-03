@@ -57,7 +57,7 @@ export default function CartDrawer() {
     clearCart,
     cartTotal,
     settings,
-    addOrder,
+    registerVerifiedOrder,
   } = useStore();
 
   const [step, setStep] = useState<CheckoutStep>('cart');
@@ -209,9 +209,10 @@ export default function CartDrawer() {
     paymentGatewayId: string;
   } | null>(null);
 
-  // Registra pedido na Agenda + Supabase + dispara WhatsApp SOMENTE após pagamento aprovado no Mercado Pago
+  // Confirma e grava o pedido NO SERVIDOR (/api/orders/confirm) que revalida o pagamento no Mercado Pago,
+  // salva no Supabase (service_role) e dispara o WhatsApp automaticamente — impossível forjar no navegador!
   const finalizeApprovedOrder = useCallback(
-    (params: {
+    async (params: {
       paymentId: string;
       method: 'pix' | 'card';
       chargedAmount: number;
@@ -221,136 +222,69 @@ export default function CartDrawer() {
       if (finalizedPaymentIdRef.current === params.paymentId) return;
       finalizedPaymentIdRef.current = params.paymentId;
 
-      const todayLocal = getLocalDateString();
-      const createdOrder = addOrder({
-        customerName: customerName.trim(),
-        customerPhone: customerPhone.trim(),
-        isPreOrder: isPreOrderCart,
-        source: 'storefront',
-        deliveryType: isPreOrderCart ? 'pickup' : deliveryType,
-        deliveryAddress: !isPreOrderCart && deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
-        deliveryNeighborhood: !isPreOrderCart && deliveryType === 'delivery' ? deliveryNeighborhood.trim() : undefined,
-        deliveryFee,
-        scheduledDate: isPreOrderCart ? scheduledDate : todayLocal,
-        scheduledTime: isPreOrderCart ? scheduledTime : 'Imediato (30-50 min)',
-        items: cart,
-        totalAmount: grandTotal,
-        paymentMethod: params.method === 'card' ? 'card' : 'pix',
-        paymentStatus: isHalfDeposit ? 'pending' : 'paid',
-        paymentConfirmedByUser: true,
-        paidAt: todayLocal,
-        orderStatus: 'received',
-        notes: notes.trim() || undefined,
-        paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
-        depositAmount: isHalfDeposit ? amountToPayNow : undefined,
-        depositPaid: isHalfDeposit ? true : undefined,
-        remainingAmount: isHalfDeposit ? remainingAmount : undefined,
-        remainingPaid: !isHalfDeposit,
-        pixPayload: params.pixCode || undefined,
-        paymentGatewayId: params.paymentId,
-        cardFeeAmount: params.cardFeeAmount > 0 ? params.cardFeeAmount : undefined,
-      });
+      try {
+        const res = await fetch('/api/orders/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            paymentId: params.paymentId,
+            paymentMethod: params.method,
+            isHalfDeposit,
+            passCardFee: settings.passCardFeeToCustomer ?? true,
+            cardFeePercent: settings.cardFeePercent ?? 4.99,
+            deliveryFee,
+            items: cart,
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            customerEmail: customerEmail.trim(),
+            isPreOrder: isPreOrderCart,
+            deliveryType: isPreOrderCart ? 'pickup' : deliveryType,
+            deliveryAddress: !isPreOrderCart && deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
+            deliveryNeighborhood: !isPreOrderCart && deliveryType === 'delivery' ? deliveryNeighborhood.trim() : undefined,
+            scheduledDate: isPreOrderCart ? scheduledDate : getLocalDateString(),
+            scheduledTime: isPreOrderCart ? scheduledTime : 'Imediato (30-50 min)',
+            notes: notes.trim() || undefined,
+            pixCode: params.pixCode,
+            storeName: settings.storeName,
+            storeWhatsapp: settings.whatsapp,
+          }),
+        });
 
-      // Monta mensagem profissional do WhatsApp com pagamento já confirmado
-      let msg = isPreOrderCart
-        ? `*NOVA ENCOMENDA PAGA ${createdOrder.orderNumber} - ${settings.storeName.toUpperCase()}*\n\n`
-        : `*NOVO PEDIDO PAGO (PRONTA ENTREGA) ${createdOrder.orderNumber} - ${settings.storeName.toUpperCase()}*\n\n`;
-
-      msg += `*Cliente:* ${customerName.trim()}\n`;
-      msg += `*Telefone:* ${customerPhone.trim()}\n`;
-      if (customerEmail.trim()) msg += `*E-mail:* ${customerEmail.trim()}\n`;
-
-      if (isPreOrderCart) {
-        msg += `*Data de Retirada:* ${scheduledDate.split('-').reverse().join('/')} às ${scheduledTime}\n\n`;
-      } else if (deliveryType === 'delivery') {
-        msg += `*Delivery:* ${deliveryAddress.trim()}, ${deliveryNeighborhood.trim()} - Umuarama\n\n`;
-      } else {
-        msg += `*Retirada:* Balcão no ateliê (~30 min)\n\n`;
-      }
-
-      msg += `*ITENS DO PEDIDO:*\n`;
-      cart.forEach((item, idx) => {
-        msg += `${idx + 1}. ${item.quantity}x ${item.productName} - ${formatCurrency(item.totalPrice)}\n`;
-        if (item.customDetails?.selectedFlavors?.length) {
-          msg += `   - Sabores: ${item.customDetails.selectedFlavors.join(', ')}\n`;
+        const data = await res.json();
+        if (!res.ok || !data?.success || !data?.order) {
+          finalizedPaymentIdRef.current = null;
+          setPaymentError(data?.error || 'Não foi possível validar a confirmação do pagamento.');
+          return;
         }
-        if (item.customDetails?.dough) msg += `   - Massa: ${item.customDetails.dough}\n`;
-        if (item.customDetails?.fillings?.length) {
-          msg += `   - Recheios: ${item.customDetails.fillings.join(' + ')}\n`;
-        }
-      });
 
-      msg += `\n*VALOR DO PEDIDO:* ${formatCurrency(grandTotal)}\n`;
-      msg += `*PAGAMENTO APROVADO (Mercado Pago #${params.paymentId}):* ${formatCurrency(params.chargedAmount)}`;
-      msg += params.method === 'card' ? ' (Cartão)\n' : ' (Pix)\n';
+        const confirmedOrder = data.order;
+        registerVerifiedOrder(confirmedOrder);
 
-      if (isHalfDeposit) {
-        msg += `*RESTANTE NA VÉSPERA (50%):* ${formatCurrency(remainingAmount)}\n`;
+        setCompletedOrder({
+          orderNumber: confirmedOrder.orderNumber,
+          isPreOrder: isPreOrderCart,
+          scheduledDate: isPreOrderCart ? scheduledDate : undefined,
+          scheduledTime: isPreOrderCart ? scheduledTime : undefined,
+          totalAmount: confirmedOrder.totalAmount ?? grandTotal,
+          amountPaidNow: data.paidAmount ?? params.chargedAmount,
+          cardFeeAmount: confirmedOrder.cardFeeAmount ?? params.cardFeeAmount,
+          remainingAmount: confirmedOrder.remainingAmount ?? remainingAmount,
+          paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
+          paymentMethod: params.method,
+          paymentGatewayId: params.paymentId,
+        });
+
+        setPixSession(null);
+        setPendingCardPaymentId(null);
+        setStep('success');
+        clearCart();
+        setScheduleReadyItem(false);
+      } catch {
+        finalizedPaymentIdRef.current = null;
+        setPaymentError('Falha de rede ao confirmar seu pedido. Clique em "Já paguei" para tentar novamente.');
       }
-      if (notes.trim()) {
-        msg += `\n*Observações:* ${notes.trim()}\n`;
-      }
-
-      const customerMessage =
-        `Olá, *${customerName.trim()}*! Pagamento confirmado para o pedido *${createdOrder.orderNumber}* na *${settings.storeName}*.\n\n` +
-        `*Pago agora:* ${formatCurrency(params.chargedAmount)} (${params.method === 'card' ? 'Cartão' : 'Pix'})\n` +
-        (isHalfDeposit ? `*Restante (50%) na véspera:* ${formatCurrency(remainingAmount)}\n` : '') +
-        (isPreOrderCart
-          ? `*Retirada agendada:* ${scheduledDate.split('-').reverse().join('/')} às ${scheduledTime}\n`
-          : '') +
-        `\nSua encomenda já está garantida na nossa agenda!`;
-
-      // Disparo automático em background
-      const waPayload = JSON.stringify({
-        phone: settings.whatsapp,
-        message: msg,
-        orderNumber: createdOrder.orderNumber,
-        customerName: customerName.trim(),
-        status: 'received',
-        customerPhone: customerPhone.trim(),
-        customerMessage,
-      });
-
-      (async () => {
-        for (let attempt = 0; attempt < 2; attempt++) {
-          try {
-            const resp = await fetch('/api/whatsapp/send-notification', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: waPayload,
-            });
-            if (resp.ok) {
-              const json = await resp.json();
-              if (json?.success) return;
-            }
-          } catch {}
-          if (attempt === 0) await new Promise((r) => setTimeout(r, 1500));
-        }
-      })();
-
-      setCompletedOrder({
-        orderNumber: createdOrder.orderNumber,
-        isPreOrder: isPreOrderCart,
-        scheduledDate: isPreOrderCart ? scheduledDate : undefined,
-        scheduledTime: isPreOrderCart ? scheduledTime : undefined,
-        totalAmount: grandTotal,
-        amountPaidNow: params.chargedAmount,
-        cardFeeAmount: params.cardFeeAmount,
-        remainingAmount,
-        paymentScheme: isHalfDeposit ? 'half_deposit' : 'full',
-        paymentMethod: params.method,
-        paymentGatewayId: params.paymentId,
-      });
-
-      setPixSession(null);
-      setPendingCardPaymentId(null);
-      setStep('success');
-      clearCart();
-      setScheduleReadyItem(false);
     },
     [
-      addOrder,
-      amountToPayNow,
       cart,
       clearCart,
       customerEmail,
@@ -364,15 +298,18 @@ export default function CartDrawer() {
       isHalfDeposit,
       isPreOrderCart,
       notes,
+      registerVerifiedOrder,
       remainingAmount,
       scheduledDate,
       scheduledTime,
+      settings.cardFeePercent,
+      settings.passCardFeeToCustomer,
       settings.storeName,
       settings.whatsapp,
     ]
   );
 
-  // Gera cobrança Pix na API do Mercado Pago
+  // Gera cobrança Pix na API do Mercado Pago (com validação de itens e preço no servidor)
   const generateMercadoPagoPix = useCallback(async () => {
     if (!mpConfig.configured) return;
     setIsGeneratingPix(true);
@@ -385,6 +322,9 @@ export default function CartDrawer() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: amountToPayNow,
+          items: cart,
+          deliveryFee,
+          isHalfDeposit,
           description: `${settings.storeName} — ${isHalfDeposit ? 'Sinal 50%' : 'Pedido'} (${customerName.trim()})`,
           externalReference: ref,
           payer: {
@@ -423,9 +363,11 @@ export default function CartDrawer() {
     }
   }, [
     amountToPayNow,
+    cart,
     customerEmail,
     customerName,
     customerPhone,
+    deliveryFee,
     isHalfDeposit,
     isPreOrderCart,
     mpConfig.configured,
@@ -507,6 +449,11 @@ export default function CartDrawer() {
         issuer_id: cardData.issuer_id,
         installments: cardData.installments,
         transaction_amount: cardCharge.grossAmount,
+        items: cart,
+        deliveryFee,
+        isHalfDeposit,
+        passCardFee: settings.passCardFeeToCustomer ?? true,
+        cardFeePercent: settings.cardFeePercent ?? 4.99,
         description: `${settings.storeName} — ${isHalfDeposit ? 'Sinal 50%' : 'Pedido'} (${customerName.trim()})`,
         externalReference: ref,
         payer: {
