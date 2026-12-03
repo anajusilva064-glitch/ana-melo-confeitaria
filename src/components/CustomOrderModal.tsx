@@ -78,6 +78,7 @@ export default function CustomOrderModal() {
   const [activeSweetTab, setActiveSweetTab] = useState<'all' | 'traditional' | 'gourmet' | 'fine'>('all');
   const [expandedFlavorId, setExpandedFlavorId] = useState<string | null>(null);
   const [sweetStep, setSweetStep] = useState<'flavors' | 'review'>('flavors');
+  const [cakeStep, setCakeStep] = useState<'build' | 'review'>('build');
   // Rascunho do input: permite campo vazio na digitação (por baixo continua 0)
   const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [openMenu, setOpenMenu] = useState<'qty' | 'category' | 'wrapper' | null>(null);
@@ -116,6 +117,9 @@ export default function CustomOrderModal() {
         setSweetNotes('');
         setExpandedFlavorId(null);
         setSweetStep('flavors');
+        setCakeStep('build');
+        setCakeMessage('');
+        setSelectedExtraIds([]);
         setQtyDrafts({});
         setOpenMenu(null);
 
@@ -244,8 +248,23 @@ export default function CustomOrderModal() {
     setSweetStep('review');
   };
 
+  const goToCakeReview = () => {
+    if (!selectedSizeId || !selectedDoughId || selectedFillingIds.length === 0 || !selectedToppingId) {
+      alert('Escolha tamanho, massa, recheio e decoração para continuar.');
+      return;
+    }
+    setCakeStep('review');
+  };
+
   const categoryLabel =
     SWEET_CATEGORY_OPTIONS.find((c) => c.id === activeSweetTab)?.label ?? 'Todos';
+
+  const cakeOptionClass = (selected: boolean) =>
+    `p-3 rounded-xl border text-left cursor-pointer transition-colors ${
+      selected
+        ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+        : 'border-stone-200 hover:border-[#C69255]'
+    }`;
 
   // Ações de Bolo
   const toggleFilling = (id: string) => {
@@ -261,6 +280,15 @@ export default function CustomOrderModal() {
     if (selectedExtraIds.includes(id)) setSelectedExtraIds(selectedExtraIds.filter((i) => i !== id));
     else setSelectedExtraIds([...selectedExtraIds, id]);
   };
+
+  const selectedFillingsNames = selectedFillingIds
+    .map((id) => fillings.find((f) => f.id === id)?.name)
+    .filter(Boolean) as string[];
+  const selectedExtrasNames = selectedExtraIds
+    .map((id) => cakeExtras.find((e) => e.id === id)?.name)
+    .filter(Boolean) as string[];
+  const isCakeReview = !isSweetOrder && cakeStep === 'review';
+  const isReviewStep = (isSweetOrder && sweetStep === 'review') || isCakeReview;
 
   const handleConfirm = () => {
     if (isSweetOrder) {
@@ -300,29 +328,25 @@ export default function CustomOrderModal() {
       );
       setSweetStep('flavors');
     } else {
-      const selectedFillingsNames = selectedFillingIds
-        .map((id) => fillings.find((f) => f.id === id)?.name)
-        .filter(Boolean) as string[];
-
-      const selectedExtrasNames = selectedExtraIds
-        .map((id) => cakeExtras.find((e) => e.id === id)?.name)
-        .filter(Boolean) as string[];
-
-      addToCart({
-        productId: customizingProduct.id,
-        productName: customizingProduct.name,
-        quantity: 1,
-        unitPrice: cakeTotalPrice,
-        totalPrice: cakeTotalPrice,
-        customDetails: {
-          size: sizeOption?.name,
-          dough: doughOption?.name,
-          fillings: selectedFillingsNames,
-          topping: toppingOption?.name,
-          extras: selectedExtrasNames,
-          cakeMessage: cakeMessage.trim() || undefined,
+      addToCart(
+        {
+          productId: customizingProduct.id,
+          productName: customizingProduct.name,
+          quantity: 1,
+          unitPrice: cakeTotalPrice,
+          totalPrice: cakeTotalPrice,
+          customDetails: {
+            size: sizeOption?.name,
+            dough: doughOption?.name,
+            fillings: selectedFillingsNames,
+            topping: toppingOption?.name,
+            extras: selectedExtrasNames,
+            cakeMessage: cakeMessage.trim() || undefined,
+          },
         },
-      });
+        { startAt: 'cart' }
+      );
+      setCakeStep('build');
     }
 
     setIsCustomModalOpen(false);
@@ -507,6 +531,7 @@ export default function CustomOrderModal() {
       transition={fadeTransition}
       onClick={() => {
         setSweetStep('flavors');
+        setCakeStep('build');
         setIsCustomModalOpen(false);
       }}
     >
@@ -526,24 +551,27 @@ export default function CustomOrderModal() {
           <div className="px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <h2 className="font-serif text-lg sm:text-xl font-bold truncate">
-                {isSweetOrder
-                  ? sweetStep === 'review'
-                    ? 'Revisar montagem'
-                    : 'Montar doces'
-                  : customizingProduct.name}
+                {isReviewStep
+                  ? 'Revisar montagem'
+                  : isSweetOrder
+                    ? 'Montar doces'
+                    : 'Montar bolo'}
               </h2>
               <p className="text-[11px] text-[#D8C4B2]">
                 {isSweetOrder
                   ? sweetStep === 'review'
                     ? `${currentTotalSweetUnits} un · confira antes de ir à sacola`
                     : 'Tradicional R$ 1,40 · Gourmet R$ 1,80 · Finos a partir de R$ 3,50'
-                  : 'Escolha tamanho, massa, recheios e cobertura'}
+                  : cakeStep === 'review'
+                    ? `${customizingProduct.name} · confira antes de ir à sacola`
+                    : 'Tamanho, massa, recheios e decoração'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
                 setSweetStep('flavors');
+                setCakeStep('build');
                 setIsCustomModalOpen(false);
               }}
               className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
@@ -1005,213 +1033,305 @@ export default function CustomOrderModal() {
             </AnimatePresence>
           ) : (
             /* MONTADOR DE BOLO */
-            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-stone-800">1. Tamanho</span>
-                  <span className="text-[11px] text-stone-400">Obrigatório</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {cakeSizes.map((size) => {
-                    const isSelected = selectedSizeId === size.id;
-                    return (
+            <div className="relative flex-1 min-h-0">
+            <AnimatePresence mode="wait" initial={false}>
+              {cakeStep === 'review' ? (
+                <motion.div
+                  key="cake-review"
+                  initial={{ opacity: 0, x: 14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -10 }}
+                  transition={panelTransition}
+                  className="absolute inset-0 overflow-y-auto p-4 sm:p-6 space-y-4"
+                >
+                  <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-[#2E1609]">
+                          {customizingProduct.name}
+                        </h3>
+                        <p className="text-sm font-semibold text-[#8A5A2B] tabular-nums">
+                          {formatCurrency(cakeTotalPrice)}
+                        </p>
+                      </div>
                       <button
-                        key={size.id}
                         type="button"
-                        onClick={() => setSelectedSizeId(size.id)}
-                        className={`p-3 rounded-xl border text-left cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]/80'
-                            : 'border-stone-200 hover:border-[#C69255]'
-                        }`}
+                        onClick={() => setCakeStep('build')}
+                        className="text-stone-400 hover:text-[#2E1609] cursor-pointer"
+                        aria-label="Editar montagem"
                       >
-                        <div className="font-semibold text-xs text-[#2E1609]">{size.name}</div>
-                        {size.description && (
-                          <div className="text-[11px] text-stone-500 mt-0.5">{size.description}</div>
-                        )}
-                        {size.extraPrice > 0 && (
-                          <div className="text-xs font-bold text-[#8A5A2B] mt-1">
-                            + {formatCurrency(size.extraPrice)}
-                          </div>
-                        )}
+                        <X className="w-4 h-4" />
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
+                    </div>
 
-              <div className="space-y-2.5">
-                <span className="text-xs font-bold text-stone-800 block">2. Massa</span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {doughs.map((dough) => {
-                    const isSelected = selectedDoughId === dough.id;
-                    return (
-                      <button
-                        key={dough.id}
-                        type="button"
-                        onClick={() => setSelectedDoughId(dough.id)}
-                        className={`p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'border-[#2E1609] bg-[#FAF7F3]'
-                            : 'border-stone-200 hover:border-[#C69255]'
-                        }`}
-                      >
-                        <span className="text-xs font-medium text-[#2E1609]">{dough.name}</span>
-                        <span
-                          className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
-                            isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
-                          }`}
-                        >
-                          {isSelected && <Check className="w-3 h-3" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-stone-800">3. Recheios (até 2)</span>
-                  <span className="text-[11px] font-semibold text-stone-500">
-                    {selectedFillingIds.length}/2
-                  </span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {fillings.map((fill) => {
-                    const isSelected = selectedFillingIds.includes(fill.id);
-                    return (
-                      <button
-                        key={fill.id}
-                        type="button"
-                        onClick={() => toggleFilling(fill.id)}
-                        className={`p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'border-[#2E1609] bg-[#FAF7F3]'
-                            : 'border-stone-200 hover:border-[#C69255]'
-                        }`}
-                      >
-                        <div className="min-w-0 pr-2">
-                          <div className="text-xs font-medium text-[#2E1609]">{fill.name}</div>
-                          {fill.extraPrice > 0 && (
-                            <span className="text-[10px] text-[#8A5A2B] font-semibold">
-                              + {formatCurrency(fill.extraPrice)}
-                            </span>
-                          )}
+                    <div className="rounded-lg bg-[#FAF7F3] px-3 py-2.5 text-xs text-stone-700 space-y-1 leading-relaxed">
+                      {sizeOption && (
+                        <div>
+                          <strong className="text-[#2E1609]">Tamanho:</strong> {sizeOption.name}
                         </div>
-                        <span
-                          className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                            isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
-                          }`}
-                        >
-                          {isSelected && <Check className="w-3.5 h-3.5" />}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                <span className="text-xs font-bold text-stone-800 block">4. Decoração</span>
-                <div className="space-y-1.5">
-                  {toppings.map((top) => {
-                    const isSelected = selectedToppingId === top.id;
-                    return (
-                      <button
-                        key={top.id}
-                        type="button"
-                        onClick={() => setSelectedToppingId(top.id)}
-                        className={`w-full p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer transition-colors ${
-                          isSelected
-                            ? 'border-[#2E1609] bg-[#FAF7F3]'
-                            : 'border-stone-200 hover:border-[#C69255]'
-                        }`}
-                      >
-                        <div className="min-w-0 pr-2">
-                          <div className="text-xs font-medium text-[#2E1609]">{top.name}</div>
-                          {top.description && (
-                            <div className="text-[11px] text-stone-500">{top.description}</div>
-                          )}
+                      )}
+                      {doughOption && (
+                        <div>
+                          <strong className="text-[#2E1609]">Massa:</strong> {doughOption.name}
                         </div>
-                        <div className="flex items-center gap-2 shrink-0">
-                          {top.extraPrice > 0 && (
-                            <span className="text-xs font-semibold text-[#8A5A2B]">
-                              + {formatCurrency(top.extraPrice)}
-                            </span>
-                          )}
-                          <span
-                            className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-                              isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
-                            }`}
+                      )}
+                      {selectedFillingsNames.length > 0 && (
+                        <div>
+                          <strong className="text-[#2E1609]">Recheios:</strong>{' '}
+                          {selectedFillingsNames.join(' + ')}
+                        </div>
+                      )}
+                      {toppingOption && (
+                        <div>
+                          <strong className="text-[#2E1609]">Decoração:</strong> {toppingOption.name}
+                        </div>
+                      )}
+                      {selectedExtrasNames.length > 0 && (
+                        <div>
+                          <strong className="text-[#2E1609]">Adicionais:</strong>{' '}
+                          {selectedExtrasNames.join(', ')}
+                        </div>
+                      )}
+                      {cakeMessage.trim() && (
+                        <div>
+                          <strong className="text-[#2E1609]">Frase:</strong> &ldquo;{cakeMessage.trim()}&rdquo;
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Frase / nome no bolo (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Parabéns Helena"
+                      value={cakeMessage}
+                      onChange={(e) => setCakeMessage(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#2E1609]"
+                    />
+                  </div>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="cake-build"
+                  initial={{ opacity: 0, x: -14 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 10 }}
+                  transition={panelTransition}
+                  className="absolute inset-0 overflow-y-auto p-4 sm:p-6 space-y-5"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide">
+                        Tamanho
+                      </span>
+                      <span className="text-[11px] text-stone-400">Obrigatório</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {cakeSizes.map((size) => {
+                        const isSelected = selectedSizeId === size.id;
+                        return (
+                          <button
+                            key={size.id}
+                            type="button"
+                            onClick={() => setSelectedSizeId(size.id)}
+                            className={cakeOptionClass(isSelected)}
                           >
-                            {isSelected && <Check className="w-3 h-3" />}
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-2.5">
-                {cakeExtras.length > 0 && (
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-bold text-stone-800 block">Adicionais</span>
-                    {cakeExtras.map((extra) => {
-                      const isSelected = selectedExtraIds.includes(extra.id);
-                      return (
-                        <button
-                          key={extra.id}
-                          type="button"
-                          onClick={() => toggleCakeExtra(extra.id)}
-                          className={`w-full p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer transition-colors ${
-                            isSelected
-                              ? 'border-[#2E1609] bg-[#FAF7F3]'
-                              : 'border-stone-200 hover:border-[#C69255]'
-                          }`}
-                        >
-                          <span className="text-xs font-medium text-[#2E1609]">{extra.name}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {extra.extraPrice > 0 && (
-                              <span className="text-xs font-semibold text-[#8A5A2B]">
-                                + {formatCurrency(extra.extraPrice)}
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs text-[#2E1609]">{size.name}</div>
+                                {size.description && (
+                                  <div className="text-[11px] text-stone-500 mt-0.5">{size.description}</div>
+                                )}
+                              </div>
+                              <span
+                                className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                                  isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3" />}
                               </span>
+                            </div>
+                            {size.extraPrice > 0 && (
+                              <div className="text-xs font-bold text-[#8A5A2B] mt-1.5 tabular-nums">
+                                + {formatCurrency(size.extraPrice)}
+                              </div>
                             )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide block">
+                      Massa
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {doughs.map((dough) => {
+                        const isSelected = selectedDoughId === dough.id;
+                        return (
+                          <button
+                            key={dough.id}
+                            type="button"
+                            onClick={() => setSelectedDoughId(dough.id)}
+                            className={`${cakeOptionClass(isSelected)} flex items-center justify-between`}
+                          >
+                            <span className="text-xs font-medium text-[#2E1609]">{dough.name}</span>
                             <span
-                              className={`w-5 h-5 rounded-md border flex items-center justify-center ${
+                              className={`w-5 h-5 rounded-full border flex items-center justify-center shrink-0 ${
+                                isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3 h-3" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide">
+                        Recheios
+                      </span>
+                      <span className="text-[11px] font-semibold text-stone-500 tabular-nums">
+                        {selectedFillingIds.length}/2
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {fillings.map((fill) => {
+                        const isSelected = selectedFillingIds.includes(fill.id);
+                        return (
+                          <button
+                            key={fill.id}
+                            type="button"
+                            onClick={() => toggleFilling(fill.id)}
+                            className={`${cakeOptionClass(isSelected)} flex items-center justify-between`}
+                          >
+                            <div className="min-w-0 pr-2">
+                              <div className="text-xs font-medium text-[#2E1609]">{fill.name}</div>
+                              {fill.extraPrice > 0 && (
+                                <span className="text-[10px] text-[#8A5A2B] font-semibold tabular-nums">
+                                  + {formatCurrency(fill.extraPrice)}
+                                </span>
+                              )}
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
                                 isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
                               }`}
                             >
                               {isSelected && <Check className="w-3.5 h-3.5" />}
                             </span>
-                          </div>
-                        </button>
-                      );
-                    })}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                )}
 
-                <div>
-                  <label className="block text-xs font-semibold text-stone-700 mb-1">
-                    Frase / nome no bolo (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: Parabéns Helena"
-                    value={cakeMessage}
-                    onChange={(e) => setCakeMessage(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#2E1609]"
-                  />
-                </div>
-              </div>
+                  <div className="space-y-2">
+                    <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide block">
+                      Decoração
+                    </span>
+                    <div className="space-y-2">
+                      {toppings.map((top) => {
+                        const isSelected = selectedToppingId === top.id;
+                        return (
+                          <button
+                            key={top.id}
+                            type="button"
+                            onClick={() => setSelectedToppingId(top.id)}
+                            className={`${cakeOptionClass(isSelected)} w-full flex items-center justify-between`}
+                          >
+                            <div className="min-w-0 pr-2">
+                              <div className="text-xs font-medium text-[#2E1609]">{top.name}</div>
+                              {top.description && (
+                                <div className="text-[11px] text-stone-500">{top.description}</div>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {top.extraPrice > 0 && (
+                                <span className="text-xs font-semibold text-[#8A5A2B] tabular-nums">
+                                  + {formatCurrency(top.extraPrice)}
+                                </span>
+                              )}
+                              <span
+                                className={`w-5 h-5 rounded-full border flex items-center justify-center ${
+                                  isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
+                                }`}
+                              >
+                                {isSelected && <Check className="w-3 h-3" />}
+                              </span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {cakeExtras.length > 0 && (
+                    <div className="space-y-2">
+                      <span className="text-[11px] font-semibold text-stone-500 uppercase tracking-wide block">
+                        Adicionais
+                      </span>
+                      <div className="space-y-2">
+                        {cakeExtras.map((extra) => {
+                          const isSelected = selectedExtraIds.includes(extra.id);
+                          return (
+                            <button
+                              key={extra.id}
+                              type="button"
+                              onClick={() => toggleCakeExtra(extra.id)}
+                              className={`${cakeOptionClass(isSelected)} w-full flex items-center justify-between`}
+                            >
+                              <span className="text-xs font-medium text-[#2E1609]">{extra.name}</span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {extra.extraPrice > 0 && (
+                                  <span className="text-xs font-semibold text-[#8A5A2B] tabular-nums">
+                                    + {formatCurrency(extra.extraPrice)}
+                                  </span>
+                                )}
+                                <span
+                                  className={`w-5 h-5 rounded-md border flex items-center justify-center ${
+                                    isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
+                                  }`}
+                                >
+                                  {isSelected && <Check className="w-3.5 h-3.5" />}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-700 mb-1">
+                      Frase / nome no bolo (opcional)
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ex: Parabéns Helena"
+                      value={cakeMessage}
+                      onChange={(e) => setCakeMessage(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-[#2E1609]"
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             </div>
           )}
         </div>
 
-        {/* Rodapé fixo otimizado para o polegar no celular */}
+        {/* Rodapé fixo */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-stone-200 shrink-0">
-          {isSweetOrder && sweetStep === 'review' ? (
+          {isReviewStep ? (
             <div className="space-y-3">
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-stone-500">Subtotal</span>
@@ -1224,7 +1344,8 @@ export default function CustomOrderModal() {
                   type="button"
                   onClick={() => {
                     setOpenMenu(null);
-                    setSweetStep('flavors');
+                    if (isSweetOrder) setSweetStep('flavors');
+                    else setCakeStep('build');
                   }}
                   className="px-4 py-3 rounded-xl border border-stone-200 text-[#2E1609] font-semibold text-xs sm:text-sm hover:bg-[#FAF7F3] cursor-pointer"
                 >
@@ -1233,7 +1354,7 @@ export default function CustomOrderModal() {
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  disabled={currentTotalSweetUnits === 0}
+                  disabled={isSweetOrder && currentTotalSweetUnits === 0}
                   className="flex-1 px-5 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
                 >
                   <ShoppingBag className="w-4 h-4" />
@@ -1249,7 +1370,7 @@ export default function CustomOrderModal() {
                     ? currentTotalSweetUnits > 0
                       ? `${currentTotalSweetUnits} doces selecionados`
                       : 'Escolha os sabores'
-                    : 'Total'}
+                    : sizeOption?.name || 'Monte seu bolo'}
                 </span>
                 <span className="text-lg sm:text-xl font-bold text-[#2E1609] tabular-nums">
                   {formatCurrency(finalPrice)}
@@ -1258,18 +1379,11 @@ export default function CustomOrderModal() {
 
               <button
                 type="button"
-                onClick={isSweetOrder ? goToSweetReview : handleConfirm}
+                onClick={isSweetOrder ? goToSweetReview : goToCakeReview}
                 disabled={isSweetOrder && currentTotalSweetUnits === 0}
                 className="px-5 sm:px-6 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 active:scale-98 transition-all cursor-pointer"
               >
-                {isSweetOrder ? (
-                  <span>Ir pra sacola</span>
-                ) : (
-                  <>
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>Adicionar</span>
-                  </>
-                )}
+                <span>Ir pra sacola</span>
               </button>
             </div>
           )}
