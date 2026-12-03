@@ -103,13 +103,15 @@ type StoreContextType = {
 
   // Carrinho do Cliente
   cart: OrderItem[];
-  addToCart: (item: Omit<OrderItem, 'id'>) => void;
+  addToCart: (item: Omit<OrderItem, 'id'>, options?: { startAt?: 'cart' | 'details' | 'payment' }) => void;
   removeFromCart: (itemId: string) => void;
   updateCartQuantity: (itemId: string, qty: number) => void;
   clearCart: () => void;
   cartTotal: number;
   isCartOpen: boolean;
   setIsCartOpen: (open: boolean) => void;
+  cartCheckoutStep: 'cart' | 'details' | 'payment';
+  setCartCheckoutStep: (step: 'cart' | 'details' | 'payment') => void;
 
   // Modal de Montador de Encomenda
   isCustomModalOpen: boolean;
@@ -138,6 +140,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // Carrinho e Modais
   const [cart, setCart] = useState<OrderItem[]>([]);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [cartCheckoutStep, setCartCheckoutStep] = useState<'cart' | 'details' | 'payment'>('cart');
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
 
@@ -985,7 +988,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   // Funções do Carrinho (bloqueia quantidade <= 0 ou negativa e preços negativos)
-  const addToCart = (item: Omit<OrderItem, 'id'>) => {
+  const addToCart = (
+    item: Omit<OrderItem, 'id'>,
+    options?: { startAt?: 'cart' | 'details' | 'payment' }
+  ) => {
     const safeQty = Math.max(1, Math.min(100, Math.floor(Number(item.quantity) || 1)));
     const safeUnit = Math.max(0.01, Math.round((Number(item.unitPrice) || 0) * 100) / 100);
     const safeTotal = Math.round(safeUnit * safeQty * 100) / 100;
@@ -997,6 +1003,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       id: `cart-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
     };
     setCart((prev) => [...prev, newItem]);
+    setCartCheckoutStep(options?.startAt ?? 'cart');
     setIsCartOpen(true);
   };
 
@@ -1095,6 +1102,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         cartTotal,
         isCartOpen,
         setIsCartOpen,
+        cartCheckoutStep,
+        setCartCheckoutStep,
         isCustomModalOpen,
         setIsCustomModalOpen,
         customizingProduct,

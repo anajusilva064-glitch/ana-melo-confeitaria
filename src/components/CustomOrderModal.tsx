@@ -1,10 +1,25 @@
 'use client';
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
-import { X, Check, ShoppingBag, Plus, Minus } from 'lucide-react';
+import { X, Check, ShoppingBag, Plus, Minus, ChevronDown } from 'lucide-react';
 import { CustomOrderOption } from '@/types';
+
+const easeOut = [0.22, 1, 0.36, 1] as const;
+const softSpring = { type: 'spring' as const, bounce: 0.05, visualDuration: 0.25 };
+const panelTransition = { type: 'spring' as const, bounce: 0, visualDuration: 0.3 };
+const fadeTransition = { duration: 0.2, ease: easeOut };
+const expandTransition = { duration: 0.22, ease: easeOut };
+
+const SWEET_QTY_OPTIONS = [25, 50, 100, 150, 200, 300] as const;
+const SWEET_CATEGORY_OPTIONS = [
+  { id: 'all' as const, label: 'Todos', hint: 'Todas as linhas' },
+  { id: 'traditional' as const, label: 'Tradicional', hint: 'R$ 1,40 / un' },
+  { id: 'gourmet' as const, label: 'Gourmet', hint: 'R$ 1,80 / un' },
+  { id: 'fine' as const, label: 'Finos', hint: 'A partir de R$ 3,50 / un' },
+];
 
 type SelectedSweetItem = {
   id: string;
@@ -61,6 +76,11 @@ export default function CustomOrderModal() {
   const [selectedWrapperId, setSelectedWrapperId] = useState<string>('');
   const [sweetNotes, setSweetNotes] = useState<string>('');
   const [activeSweetTab, setActiveSweetTab] = useState<'all' | 'traditional' | 'gourmet' | 'fine'>('all');
+  const [expandedFlavorId, setExpandedFlavorId] = useState<string | null>(null);
+  const [sweetStep, setSweetStep] = useState<'flavors' | 'review'>('flavors');
+  // Rascunho do input: permite campo vazio na digitação (por baixo continua 0)
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
+  const [openMenu, setOpenMenu] = useState<'qty' | 'category' | 'wrapper' | null>(null);
 
   // Opções de Bolo
   const cakeSizes = useMemo(() => customOptions.filter((o) => o.type === 'size' && o.isAvailable), [customOptions]);
@@ -94,6 +114,10 @@ export default function CustomOrderModal() {
         }
         setSelectedSweetFlavors([]);
         setSweetNotes('');
+        setExpandedFlavorId(null);
+        setSweetStep('flavors');
+        setQtyDrafts({});
+        setOpenMenu(null);
 
         const lowerName = customizingProduct.name.toLowerCase();
         if (lowerName.includes('fino')) {
@@ -109,7 +133,20 @@ export default function CustomOrderModal() {
     }
   }, [isCustomModalOpen, cakeSizes, doughs, toppings, fillings, wrappers, customizingProduct]);
 
-  if (!isCustomModalOpen || !customizingProduct) return null;
+  useEffect(() => {
+    if (!expandedFlavorId) return;
+    const id = window.setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>(
+        `input[data-flavor-qty="${expandedFlavorId}"]`
+      );
+      if (!input) return;
+      input.focus();
+      input.select();
+    }, 40);
+    return () => window.clearTimeout(id);
+  }, [expandedFlavorId]);
+
+  if (!customizingProduct) return null;
 
   // Cálculo REAL dos doces: cada sabor é somado pelo seu preço unitário real (Tradicional 1,40 / Gourmet 1,80 / Fino 3,50+)
   const currentTotalSweetUnits = selectedSweetFlavors.reduce((sum, item) => sum + item.qty, 0);
@@ -150,36 +187,65 @@ export default function CustomOrderModal() {
 
   const finalPrice = isSweetOrder ? sweetTotalPrice : cakeTotalPrice;
 
-  // Atualizar quantidade de cada sabor (de 5 em 5 ou +25)
-  const handleUpdateSweetQty = (flavor: CustomOrderOption, delta: number) => {
+  const clearQtyDraft = (flavorId: string) => {
+    setQtyDrafts((prev) => {
+      if (prev[flavorId] === undefined) return prev;
+      const next = { ...prev };
+      delete next[flavorId];
+      return next;
+    });
+  };
+
+  const maxSweetQty = Math.max(1, targetSweetUnits);
+
+  const setSweetQty = (flavor: CustomOrderOption, qty: number) => {
     const unitPrice = getSweetUnitPrice(flavor);
-    const existing = selectedSweetFlavors.find((f) => f.id === flavor.id);
+    const nextQty = Math.max(
+      0,
+      Math.min(maxSweetQty, Math.floor(Number.isFinite(qty) ? qty : 0))
+    );
 
-    if (!existing && delta > 0) {
-      setSelectedSweetFlavors([
-        ...selectedSweetFlavors,
-        { id: flavor.id, name: flavor.name, type: flavor.type, qty: delta, unitPrice },
-      ]);
-      return;
-    }
-
-    if (existing) {
-      const newQty = existing.qty + delta;
-      if (newQty <= 0) {
-        setSelectedSweetFlavors(selectedSweetFlavors.filter((f) => f.id !== flavor.id));
-      } else {
-        setSelectedSweetFlavors(
-          selectedSweetFlavors.map((f) =>
-            f.id === flavor.id ? { ...f, qty: newQty, unitPrice } : f
-          )
-        );
+    setSelectedSweetFlavors((prev) => {
+      const existing = prev.find((f) => f.id === flavor.id);
+      if (nextQty <= 0) {
+        return prev.filter((f) => f.id !== flavor.id);
       }
-    }
+      if (!existing) {
+        return [...prev, { id: flavor.id, name: flavor.name, type: flavor.type, qty: nextQty, unitPrice }];
+      }
+      return prev.map((f) => (f.id === flavor.id ? { ...f, qty: nextQty, unitPrice } : f));
+    });
+  };
+
+  const handleUpdateSweetQty = (flavor: CustomOrderOption, delta: number) => {
+    const existing = selectedSweetFlavors.find((f) => f.id === flavor.id);
+    clearQtyDraft(flavor.id);
+    setSweetQty(flavor, (existing?.qty || 0) + delta);
   };
 
   const handleRemoveSweetFlavor = (flavorId: string) => {
+    clearQtyDraft(flavorId);
     setSelectedSweetFlavors(selectedSweetFlavors.filter((f) => f.id !== flavorId));
+    if (expandedFlavorId === flavorId) setExpandedFlavorId(null);
   };
+
+  const goToSweetReview = () => {
+    if (currentTotalSweetUnits === 0) {
+      alert('Escolha pelo menos um sabor de doce para continuar.');
+      return;
+    }
+    if (currentTotalSweetUnits < 25) {
+      const proceed = confirm(
+        `Você selecionou ${currentTotalSweetUnits} doces (o mínimo sugerido é 25 unidades). Deseja continuar mesmo assim?`
+      );
+      if (!proceed) return;
+    }
+    setOpenMenu(null);
+    setSweetStep('review');
+  };
+
+  const categoryLabel =
+    SWEET_CATEGORY_OPTIONS.find((c) => c.id === activeSweetTab)?.label ?? 'Todos';
 
   // Ações de Bolo
   const toggleFilling = (id: string) => {
@@ -203,13 +269,6 @@ export default function CustomOrderModal() {
         return;
       }
 
-      if (currentTotalSweetUnits < 25) {
-        const proceed = confirm(
-          `Você selecionou ${currentTotalSweetUnits} doces (o mínimo sugerido é 25 unidades). Deseja adicionar mesmo assim por ${formatCurrency(sweetTotalPrice)}?`
-        );
-        if (!proceed) return;
-      }
-
       // Nome resumido baseado nas linhas escolhidas
       const typesUsed = new Set(selectedSweetFlavors.map((f) => f.type));
       let packageTitle = 'Encomenda de Doces';
@@ -221,21 +280,25 @@ export default function CustomOrderModal() {
         packageTitle = 'Doces Sortidos';
       }
 
-      addToCart({
-        productId: customizingProduct.id,
-        productName: `${packageTitle} (${currentTotalSweetUnits} un)`,
-        quantity: 1,
-        unitPrice: sweetTotalPrice,
-        totalPrice: sweetTotalPrice,
-        customDetails: {
-          sweetPackageSize: `${currentTotalSweetUnits} unidades`,
-          selectedFlavors: selectedSweetFlavors.map(
-            (f) => `${f.qty}x ${f.name} (${formatCurrency(f.unitPrice)}/un)`
-          ),
-          wrapperType: wrapperOption?.name,
-          extras: sweetNotes.trim() ? [sweetNotes.trim()] : undefined,
+      addToCart(
+        {
+          productId: customizingProduct.id,
+          productName: `${packageTitle} (${currentTotalSweetUnits} un)`,
+          quantity: 1,
+          unitPrice: sweetTotalPrice,
+          totalPrice: sweetTotalPrice,
+          customDetails: {
+            sweetPackageSize: `${currentTotalSweetUnits} unidades`,
+            selectedFlavors: selectedSweetFlavors.map(
+              (f) => `${f.qty}x ${f.name} (${formatCurrency(f.unitPrice)}/un)`
+            ),
+            wrapperType: wrapperOption?.name,
+            extras: sweetNotes.trim() ? [sweetNotes.trim()] : undefined,
+          },
         },
-      });
+        { startAt: 'cart' }
+      );
+      setSweetStep('flavors');
     } else {
       const selectedFillingsNames = selectedFillingIds
         .map((id) => fillings.find((f) => f.id === id)?.name)
@@ -265,322 +328,684 @@ export default function CustomOrderModal() {
     setIsCustomModalOpen(false);
   };
 
-  // Card de Sabor otimizado para toque no celular
+  // Card de sabor: colapsado = só o nome; detalhes e seletor só ao expandir
   const renderSweetFlavorCard = (flavor: CustomOrderOption) => {
     const selectedItem = selectedSweetFlavors.find((f) => f.id === flavor.id);
     const qty = selectedItem?.qty || 0;
     const isSelected = qty > 0;
+    const isExpanded = expandedFlavorId === flavor.id;
     const unitPrice = getSweetUnitPrice(flavor);
 
     return (
-      <div
+      <motion.div
         key={flavor.id}
-        className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
-          isSelected
-            ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]/80'
-            : 'border-stone-200 bg-white hover:border-[#D5BFA8]'
+        layout
+        transition={{ layout: softSpring }}
+        className={`self-start w-full rounded-xl border overflow-hidden ${
+          isExpanded
+            ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+            : isSelected
+              ? 'border-[#C69255] bg-[#FFF9F2]'
+              : 'border-stone-200 bg-white'
         }`}
+        whileHover={!isExpanded ? { borderColor: '#D5BFA8' } : undefined}
       >
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0 space-y-0.5">
-            <div className="text-xs sm:text-sm font-semibold text-[#2E1609] leading-snug">
+        <motion.button
+          type="button"
+          layout="position"
+          onClick={() => setExpandedFlavorId(isExpanded ? null : flavor.id)}
+          className={`w-full text-left cursor-pointer px-3.5 ${isExpanded ? 'pt-3 pb-1.5' : 'py-3'}`}
+          aria-expanded={isExpanded}
+          whileTap={{ scale: 0.99 }}
+          transition={fadeTransition}
+        >
+          <div className="flex items-center justify-between gap-3 min-h-8">
+            <span className="min-w-0 text-sm font-semibold text-[#2E1609] leading-snug truncate">
               {flavor.name}
-            </div>
-            {flavor.description && (
-              <p className="text-[11px] text-stone-500 line-clamp-2 leading-snug">
-                {flavor.description}
-              </p>
+            </span>
+
+            {!isExpanded && (
+              <span className="shrink-0 text-right">
+                {isSelected ? (
+                  <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums">
+                    {qty} un
+                  </span>
+                ) : (
+                  <span className="text-[11px] font-medium text-stone-400">escolher</span>
+                )}
+              </span>
             )}
           </div>
+        </motion.button>
 
-          <div className="text-right shrink-0">
-            <span className="text-xs font-bold text-[#8A5A2B] tabular-nums block">
-              {formatCurrency(unitPrice)}
-            </span>
-            <span className="text-[10px] text-stone-400 block">/un</span>
-          </div>
-        </div>
+        <AnimatePresence initial={false}>
+          {isExpanded && (
+            <motion.div
+              key={`qty-${flavor.id}`}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={expandTransition}
+              style={{ overflow: 'hidden' }}
+            >
+              <div className="px-3.5 pb-3 space-y-2.5">
+                <p className="text-[11px] text-stone-500 leading-snug">
+                  {flavor.description ? `${flavor.description} · ` : ''}
+                  <span className="font-medium text-[#8A5A2B] tabular-nums">
+                    {formatCurrency(unitPrice)}/un
+                  </span>
+                </p>
 
-        {/* Controles grandes e fáceis de clicar no celular */}
-        <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-2">
-          {isSelected ? (
-            <>
-              <div className="flex items-center gap-1 bg-white p-0.5 rounded-lg border border-stone-200">
-                <button
-                  type="button"
-                  onClick={() => handleUpdateSweetQty(flavor, -5)}
-                  className="w-8 h-8 rounded-md bg-stone-50 hover:bg-stone-100 active:scale-95 text-stone-800 flex items-center justify-center cursor-pointer"
-                  aria-label="Diminuir 5"
-                >
-                  <Minus className="w-3.5 h-3.5" />
-                </button>
-                <span className="w-12 text-center font-bold text-xs text-[#2E1609] tabular-nums select-none">
-                  {qty} un
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleUpdateSweetQty(flavor, +5)}
-                  className="w-8 h-8 rounded-md bg-[#2E1609] hover:bg-[#4A2810] active:scale-95 text-white flex items-center justify-center cursor-pointer"
-                  aria-label="Adicionar 5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                </button>
+                <div className="grid grid-cols-3 gap-2 items-center">
+                  <div
+                    className="col-span-2 grid h-11 grid-cols-3 items-center rounded-full border border-stone-200 bg-white shadow-[0_4px_14px_rgba(46,22,9,0.08)]"
+                    role="group"
+                    aria-label={`Quantidade de ${flavor.name}`}
+                  >
+                    <motion.button
+                      type="button"
+                      onClick={() => handleUpdateSweetQty(flavor, -1)}
+                      disabled={qty <= 0}
+                      whileTap={{ scale: 0.96 }}
+                      transition={fadeTransition}
+                      className="flex h-full w-full items-center justify-center text-[#2E1609] disabled:opacity-40 cursor-pointer"
+                      aria-label="Diminuir"
+                    >
+                      <Minus className="w-4 h-4" strokeWidth={2} />
+                    </motion.button>
+
+                    <label className="relative block h-full w-full cursor-text">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        data-flavor-qty={flavor.id}
+                        value={qtyDrafts[flavor.id] !== undefined ? qtyDrafts[flavor.id] : String(qty)}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, '');
+                          if (digits === '') {
+                            setQtyDrafts((prev) => ({ ...prev, [flavor.id]: '' }));
+                            setSweetQty(flavor, 0);
+                            return;
+                          }
+                          const next = Math.min(maxSweetQty, parseInt(digits, 10) || 0);
+                          setQtyDrafts((prev) => ({ ...prev, [flavor.id]: String(next) }));
+                          setSweetQty(flavor, next);
+                        }}
+                        onFocus={(e) => e.target.select()}
+                        onBlur={() => clearQtyDraft(flavor.id)}
+                        className="absolute inset-0 z-10 h-full w-full cursor-text border-0 bg-transparent px-1 pb-3 text-center text-[15px] font-bold leading-none text-[#2E1609] tabular-nums focus:outline-hidden focus:bg-[#FAF7F3]/80"
+                        aria-label={`Quantidade de ${flavor.name} (máx. ${maxSweetQty})`}
+                      />
+                      <span className="pointer-events-none absolute bottom-1 left-0 right-0 z-0 text-center text-[10px] font-medium leading-none text-stone-400">
+                        un
+                      </span>
+                    </label>
+
+                    <motion.button
+                      type="button"
+                      onClick={() => handleUpdateSweetQty(flavor, +1)}
+                      disabled={qty >= maxSweetQty}
+                      whileTap={{ scale: 0.96 }}
+                      transition={fadeTransition}
+                      className="flex h-full w-full items-center justify-center text-[#2E1609] disabled:opacity-40 cursor-pointer"
+                      aria-label="Aumentar"
+                    >
+                      <Plus className="w-4 h-4" strokeWidth={2} />
+                    </motion.button>
+                  </div>
+
+                  <div className="col-span-1 flex min-w-0 flex-col items-end justify-center gap-0.5 text-right leading-tight">
+                    {qty > 0 ? (
+                      <>
+                        <span className="text-sm font-bold text-[#2E1609] tabular-nums">
+                          {formatCurrency(qty * unitPrice)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            handleRemoveSweetFlavor(flavor.id);
+                            setExpandedFlavorId(null);
+                          }}
+                          className="text-[11px] font-semibold text-rose-700 hover:text-rose-800 cursor-pointer"
+                        >
+                          Remover
+                        </button>
+                      </>
+                    ) : (
+                      <span className="text-[11px] font-medium text-stone-400 leading-snug">
+                        Defina a qtd
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
-
-              <div className="flex items-center gap-1.5">
-                <span className="text-xs font-bold text-[#2E1609] tabular-nums">
-                  {formatCurrency(qty * unitPrice)}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleUpdateSweetQty(flavor, +25)}
-                  className="px-2 py-1.5 rounded-md bg-white hover:bg-stone-100 border border-stone-200 text-[11px] font-semibold text-stone-700 cursor-pointer"
-                >
-                  +25
-                </button>
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center gap-1.5 w-full">
-              <button
-                type="button"
-                onClick={() => handleUpdateSweetQty(flavor, +5)}
-                className="flex-1 h-9 rounded-lg bg-[#FAF7F3] hover:bg-[#2E1609] hover:text-white border border-[#D5BFA8] text-xs font-semibold text-[#2E1609] transition-colors flex items-center justify-center gap-1 cursor-pointer active:scale-98"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>5 un</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleUpdateSweetQty(flavor, +25)}
-                className="h-9 px-3 rounded-lg bg-white hover:bg-stone-100 border border-stone-200 text-xs font-semibold text-stone-700 transition-colors cursor-pointer active:scale-98"
-              >
-                +25 un
-              </button>
-            </div>
+            </motion.div>
           )}
-        </div>
-      </div>
+        </AnimatePresence>
+      </motion.div>
     );
   };
 
+  const progressPercent =
+    targetSweetUnits > 0
+      ? Math.min(100, (currentTotalSweetUnits / targetSweetUnits) * 100)
+      : currentTotalSweetUnits > 0
+        ? 100
+        : 0;
+  const progressComplete = targetSweetUnits > 0 && currentTotalSweetUnits >= targetSweetUnits;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/60 backdrop-blur-[2px]">
-      <div className="relative w-full sm:max-w-3xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[94dvh] sm:max-h-[90vh] flex flex-col">
+    <AnimatePresence>
+      {isCustomModalOpen && (
+    <motion.div
+      key="custom-overlay"
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch justify-end bg-black/60 backdrop-blur-[2px]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={fadeTransition}
+      onClick={() => {
+        setSweetStep('flavors');
+        setIsCustomModalOpen(false);
+      }}
+    >
+      <motion.div
+        key="custom-panel"
+        role="dialog"
+        aria-modal="true"
+        className="relative w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-none sm:rounded-l-2xl shadow-2xl overflow-hidden h-[94dvh] sm:h-full max-h-[94dvh] sm:max-h-none flex flex-col"
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={panelTransition}
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header fixo */}
-        <div className="px-4 sm:px-6 py-4 bg-[#2E1609] text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="min-w-0">
-            <h2 className="font-serif text-lg sm:text-xl font-bold truncate">
-              {isSweetOrder ? 'Montar doces' : customizingProduct.name}
-            </h2>
-            <p className="text-[11px] text-[#D8C4B2]">
-              {isSweetOrder
-                ? 'Tradicional R$ 1,40 · Gourmet R$ 1,80 · Finos a partir de R$ 3,50'
-                : 'Escolha tamanho, massa, recheios e cobertura'}
-            </p>
+        <div className="bg-[#2E1609] text-white shrink-0">
+          <div className="px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="font-serif text-lg sm:text-xl font-bold truncate">
+                {isSweetOrder
+                  ? sweetStep === 'review'
+                    ? 'Revisar montagem'
+                    : 'Montar doces'
+                  : customizingProduct.name}
+              </h2>
+              <p className="text-[11px] text-[#D8C4B2]">
+                {isSweetOrder
+                  ? sweetStep === 'review'
+                    ? `${currentTotalSweetUnits} un · confira antes de ir à sacola`
+                    : 'Tradicional R$ 1,40 · Gourmet R$ 1,80 · Finos a partir de R$ 3,50'
+                  : 'Escolha tamanho, massa, recheios e cobertura'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSweetStep('flavors');
+                setIsCustomModalOpen(false);
+              }}
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
+              aria-label="Fechar"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setIsCustomModalOpen(false)}
-            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
-            aria-label="Fechar"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          {/* Meta + chips ainda no header, logo acima da costura */}
+          <AnimatePresence initial={false}>
+            {isSweetOrder && sweetStep === 'flavors' && (
+              <motion.div
+                key="sweet-progress-meta"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={expandTransition}
+                style={{ overflow: 'hidden' }}
+                className="px-4 sm:px-6"
+              >
+                <div className="flex items-baseline justify-between gap-2 pb-2">
+                  <span className="text-xs font-semibold tabular-nums">
+                    {currentTotalSweetUnits} / {targetSweetUnits} un
+                  </span>
+                  <span className="text-[11px] text-white/65">
+                    {progressComplete
+                      ? 'meta atingida'
+                      : targetSweetUnits > currentTotalSweetUnits
+                        ? `faltam ${targetSweetUnits - currentTotalSweetUnits} un`
+                        : 'meta opcional'}
+                  </span>
+                </div>
+                <LayoutGroup>
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-3">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {selectedSweetFlavors.map((item) => (
+                        <motion.span
+                          key={item.id}
+                          layout
+                          initial={{ opacity: 0, scale: 0.96 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          exit={{ opacity: 0, scale: 0.96 }}
+                          transition={fadeTransition}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/12 border border-white/18 text-[11px] font-medium text-white whitespace-nowrap shrink-0"
+                        >
+                          <strong>{item.qty}x</strong> {item.name}
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveSweetFlavor(item.id)}
+                            className="text-white/70 hover:text-white cursor-pointer"
+                            aria-label={`Remover ${item.name}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </motion.span>
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                </LayoutGroup>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
-        {/* Barra de resumo dos sabores escolhidos (sempre visível para doces quando há seleção) */}
-        {isSweetOrder && selectedSweetFlavors.length > 0 && (
-          <div className="px-4 sm:px-6 py-2.5 bg-[#FAF7F3] border-b border-stone-200 shrink-0">
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-              {selectedSweetFlavors.map((item) => (
-                <span
-                  key={item.id}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white border border-stone-200 text-[11px] font-medium text-stone-800 whitespace-nowrap shrink-0"
-                >
-                  <strong>{item.qty}x</strong> {item.name}
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveSweetFlavor(item.id)}
-                    className="text-stone-400 hover:text-rose-600 cursor-pointer"
-                    aria-label={`Remover ${item.name}`}
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
+        {/* Barrinha na costura: une header e conteúdo */}
+        {isSweetOrder && sweetStep === 'flavors' && (
+          <div
+            className="relative h-[5px] w-full shrink-0 bg-[#EFE4D8]"
+            role="progressbar"
+            aria-valuenow={Math.round(progressPercent)}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Progresso da quantidade de doces"
+          >
+            <motion.div
+              className={`absolute inset-y-0 left-0 ${
+                progressComplete ? 'bg-emerald-500' : 'bg-emerald-600'
+              }`}
+              initial={false}
+              animate={{ width: `${progressPercent}%` }}
+              transition={softSpring}
+              style={{
+                boxShadow:
+                  progressPercent > 0
+                    ? '0 0 12px rgba(5, 150, 105, 0.45)'
+                    : 'none',
+              }}
+            />
           </div>
         )}
 
-        {/* Corpo com rolagem */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6 flex-1">
+        {/* Corpo: doces = chrome fixo + só lista rola; bolo = scroll normal */}
+        <div className="flex-1 min-h-0 relative flex flex-col">
           {isSweetOrder ? (
-            <>
-              {/* Meta sugerida + progresso */}
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-xs font-semibold text-stone-700">
-                    Quantidade desejada (opcional)
-                  </span>
-                  <span className="text-xs font-semibold text-[#2E1609] tabular-nums">
-                    {currentTotalSweetUnits} / {targetSweetUnits} un
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                  {[25, 50, 100, 150, 200, 300].map((qty) => (
+            <AnimatePresence mode="wait" initial={false}>
+            {sweetStep === 'review' ? (
+              <motion.div
+                key="review"
+                initial={{ opacity: 0, x: 14 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -10 }}
+                transition={panelTransition}
+                className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-4"
+              >
+                <div className="rounded-xl border border-stone-200 bg-white p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-[#2E1609]">
+                        Doces montados ({currentTotalSweetUnits} un)
+                      </h3>
+                      <p className="text-sm font-semibold text-[#8A5A2B] tabular-nums">
+                        {formatCurrency(sweetTotalPrice)}
+                      </p>
+                    </div>
                     <button
-                      key={qty}
                       type="button"
-                      onClick={() => setTargetSweetUnits(qty)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
-                        targetSweetUnits === qty
-                          ? 'bg-[#2E1609] text-white border-[#2E1609]'
-                          : 'bg-white text-stone-700 border-stone-200 hover:border-[#C69255]'
-                      }`}
+                      onClick={() => {
+                        setSelectedSweetFlavors([]);
+                        setExpandedFlavorId(null);
+                        setOpenMenu(null);
+                        setSweetStep('flavors');
+                      }}
+                      className="text-stone-400 hover:text-rose-600 cursor-pointer"
+                      aria-label="Limpar seleção"
                     >
-                      {qty} un
+                      <X className="w-4 h-4" />
                     </button>
-                  ))}
+                  </div>
+
+                  <div className="rounded-lg bg-[#FAF7F3] px-3 py-2.5 text-xs text-stone-700 space-y-1 leading-relaxed">
+                    <div>
+                      <strong className="text-[#2E1609]">Pacote:</strong> {currentTotalSweetUnits} unidades
+                    </div>
+                    <div>
+                      <strong className="text-[#2E1609]">Sabores:</strong>
+                      <ul className="mt-1 space-y-0.5">
+                        {selectedSweetFlavors.map((f) => (
+                          <li key={f.id}>
+                            {f.qty}x {f.name} ({formatCurrency(f.unitPrice)}/un)
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    {wrapperOption && (
+                      <div>
+                        <strong className="text-[#2E1609]">Forminhas:</strong>{' '}
+                        {wrapperOption.name}
+                        {wrapperOption.extraPrice > 0
+                          ? ` (+${formatCurrency(wrapperOption.extraPrice)}/cento)`
+                          : ' (Inclusa)'}
+                      </div>
+                    )}
+                    {sweetNotes.trim() && (
+                      <div>
+                        <strong className="text-[#2E1609]">Obs:</strong> {sweetNotes.trim()}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="w-full h-1.5 bg-stone-100 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-300 ${
-                      currentTotalSweetUnits >= targetSweetUnits ? 'bg-emerald-600' : 'bg-[#C69255]'
-                    }`}
-                    style={{
-                      width: `${Math.min(100, (currentTotalSweetUnits / targetSweetUnits) * 100)}%`,
-                    }}
+                <div>
+                  <label className="block text-xs font-semibold text-stone-700 mb-1">
+                    Observações (opcional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    placeholder="Cor das forminhas, tema da festa..."
+                    value={sweetNotes}
+                    onChange={(e) => setSweetNotes(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-[#2E1609]"
                   />
                 </div>
-              </div>
+              </motion.div>
+            ) : (
+              <motion.div
+                key="flavors"
+                initial={{ opacity: 0, x: -14 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 10 }}
+                transition={panelTransition}
+                className="flex flex-1 min-h-0 flex-col"
+              >
+                {/* Dropdowns ancorados no campo pai */}
+                <div className={`shrink-0 px-4 sm:px-6 pt-2.5 pb-2 space-y-2 ${openMenu ? 'relative z-50' : 'relative z-10'}`}>
+                  {openMenu && (
+                    <button
+                      type="button"
+                      aria-label="Fechar menu"
+                      className="fixed inset-0 z-40 cursor-default"
+                      onClick={() => setOpenMenu(null)}
+                    />
+                  )}
 
-              {/* Abas de linha de doces com preço claro */}
-              <div className="space-y-4">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                  {[
-                    { id: 'all', label: 'Todos' },
-                    { id: 'traditional', label: 'Tradicional · R$ 1,40' },
-                    { id: 'gourmet', label: 'Gourmet · R$ 1,80' },
-                    { id: 'fine', label: 'Finos · R$ 3,50+' },
-                  ].map((tab) => {
-                    const isActive = activeSweetTab === tab.id;
-                    return (
+                  <div className="grid grid-cols-2 gap-2 items-start">
+                    <div className={`relative ${openMenu === 'qty' ? 'z-50' : 'z-0'}`}>
+                      <span className="block text-[11px] font-semibold text-stone-500 mb-1">
+                        Quantidade
+                      </span>
                       <button
-                        key={tab.id}
                         type="button"
-                        onClick={() => setActiveSweetTab(tab.id as any)}
-                        className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                          isActive
-                            ? 'bg-[#2E1609] text-white'
-                            : 'bg-stone-100 hover:bg-stone-200/70 text-stone-700'
+                        onClick={() => setOpenMenu(openMenu === 'qty' ? null : 'qty')}
+                        aria-haspopup="listbox"
+                        aria-expanded={openMenu === 'qty'}
+                        className={`w-full min-h-10 px-3 rounded-xl border bg-white flex items-center justify-between gap-2 text-left cursor-pointer ${
+                          openMenu === 'qty'
+                            ? 'border-[#2E1609] ring-1 ring-[#2E1609]/70'
+                            : 'border-stone-200 hover:border-[#C69255]'
                         }`}
                       >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Tradicionais */}
-                {(activeSweetTab === 'all' || activeSweetTab === 'traditional') && traditionalSweets.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-800">Tradicionais</span>
-                      <span className="text-xs font-semibold text-[#8A5A2B]">R$ 1,40 / un</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {traditionalSweets.map((flavor) => renderSweetFlavorCard(flavor))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Gourmet */}
-                {(activeSweetTab === 'all' || activeSweetTab === 'gourmet') && gourmetSweets.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-800">Gourmet</span>
-                      <span className="text-xs font-semibold text-[#8A5A2B]">R$ 1,80 / un</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {gourmetSweets.map((flavor) => renderSweetFlavorCard(flavor))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Doces Finos */}
-                {(activeSweetTab === 'all' || activeSweetTab === 'fine') && fineSweets.length > 0 && (
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-stone-800">Doces Finos</span>
-                      <span className="text-xs font-semibold text-[#8A5A2B]">A partir de R$ 3,50 / un</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {fineSweets.map((flavor) => renderSweetFlavorCard(flavor))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Forminhas */}
-              {wrappers.length > 0 && (
-                <div className="space-y-2">
-                  <span className="text-xs font-bold text-stone-800 block">Forminhas</span>
-                  <div className="space-y-1.5">
-                    {wrappers.map((wrap) => {
-                      const isSelected = selectedWrapperId === wrap.id;
-                      return (
-                        <button
-                          key={wrap.id}
-                          type="button"
-                          onClick={() => setSelectedWrapperId(wrap.id)}
-                          className={`w-full p-3 rounded-xl border flex items-center justify-between text-left cursor-pointer transition-colors ${
-                            isSelected
-                              ? 'border-[#2E1609] bg-[#FAF7F3] font-semibold'
-                              : 'border-stone-200 hover:border-[#C69255]'
+                        <span className="text-sm font-semibold text-[#2E1609] tabular-nums">
+                          {targetSweetUnits} un
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-stone-500 shrink-0 transition-transform ${
+                            openMenu === 'qty' ? 'rotate-180' : ''
                           }`}
-                        >
-                          <span className="text-xs text-[#2E1609]">{wrap.name}</span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {wrap.extraPrice > 0 && (
-                              <span className="text-xs font-semibold text-[#8A5A2B]">
-                                +{formatCurrency(wrap.extraPrice)}/cento
-                              </span>
-                            )}
-                            <span
-                              className={`w-5 h-5 rounded-full border flex items-center justify-center ${
-                                isSelected ? 'border-[#2E1609] bg-[#2E1609] text-white' : 'border-stone-300'
-                              }`}
-                            >
-                              {isSelected && <Check className="w-3 h-3" />}
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
+                        />
+                      </button>
+                      <AnimatePresence>
+                        {openMenu === 'qty' && (
+                          <motion.div
+                            key="menu-qty"
+                            role="listbox"
+                            initial={{ opacity: 0, y: -2 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -2 }}
+                            transition={fadeTransition}
+                            className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-xl border border-stone-200 bg-white shadow-lg max-h-44 overflow-y-auto"
+                          >
+                            {SWEET_QTY_OPTIONS.map((qty) => {
+                              const active = targetSweetUnits === qty;
+                              return (
+                                <button
+                                  key={qty}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={active}
+                                  onClick={() => {
+                                    setTargetSweetUnits(qty);
+                                    setOpenMenu(null);
+                                  }}
+                                  className={`w-full min-h-10 px-3 flex items-center justify-between text-left cursor-pointer ${
+                                    active
+                                      ? 'bg-[#FAF7F3] text-[#2E1609] font-semibold'
+                                      : 'text-stone-700 hover:bg-stone-50'
+                                  }`}
+                                >
+                                  <span className="text-sm tabular-nums">{qty} un</span>
+                                  {active && <Check className="w-4 h-4" />}
+                                </button>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
 
-              {/* Observações */}
-              <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Observações (opcional)
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Cor das forminhas, tema da festa..."
-                  value={sweetNotes}
-                  onChange={(e) => setSweetNotes(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-[#2E1609]"
-                />
-              </div>
-            </>
+                    <div className={`relative ${openMenu === 'category' ? 'z-50' : 'z-0'}`}>
+                      <span className="block text-[11px] font-semibold text-stone-500 mb-1">
+                        Categoria
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenu(openMenu === 'category' ? null : 'category')}
+                        aria-haspopup="listbox"
+                        aria-expanded={openMenu === 'category'}
+                        className={`w-full min-h-10 px-3 rounded-xl border bg-white flex items-center justify-between gap-2 text-left cursor-pointer ${
+                          openMenu === 'category'
+                            ? 'border-[#2E1609] ring-1 ring-[#2E1609]/70'
+                            : 'border-stone-200 hover:border-[#C69255]'
+                        }`}
+                      >
+                        <span className="text-sm font-semibold text-[#2E1609] truncate">
+                          {categoryLabel}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-stone-500 shrink-0 transition-transform ${
+                            openMenu === 'category' ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      <AnimatePresence>
+                        {openMenu === 'category' && (
+                          <motion.div
+                            key="menu-category"
+                            role="listbox"
+                            initial={{ opacity: 0, y: -2 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -2 }}
+                            transition={fadeTransition}
+                            className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-xl border border-stone-200 bg-white shadow-lg max-h-44 overflow-y-auto"
+                          >
+                            {SWEET_CATEGORY_OPTIONS.map((opt) => {
+                              const active = activeSweetTab === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={active}
+                                  onClick={() => {
+                                    setActiveSweetTab(opt.id);
+                                    setExpandedFlavorId(null);
+                                    setOpenMenu(null);
+                                  }}
+                                  className={`w-full min-h-10 px-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                    active
+                                      ? 'bg-[#FAF7F3] text-[#2E1609]'
+                                      : 'text-stone-700 hover:bg-stone-50'
+                                  }`}
+                                >
+                                  <span className="min-w-0">
+                                    <span className={`block text-sm truncate ${active ? 'font-semibold' : 'font-medium'}`}>
+                                      {opt.label}
+                                    </span>
+                                    <span className="block text-[11px] text-stone-500 truncate">{opt.hint}</span>
+                                  </span>
+                                  {active && <Check className="w-4 h-4 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+
+                  {wrappers.length > 0 && (
+                    <div className={`relative ${openMenu === 'wrapper' ? 'z-50' : 'z-0'}`}>
+                      <span className="block text-[11px] font-semibold text-stone-500 mb-1">
+                        Forminha
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setOpenMenu(openMenu === 'wrapper' ? null : 'wrapper')}
+                        aria-haspopup="listbox"
+                        aria-expanded={openMenu === 'wrapper'}
+                        className={`w-full min-h-10 px-3 rounded-xl border bg-white flex items-center justify-between gap-2 text-left cursor-pointer ${
+                          openMenu === 'wrapper'
+                            ? 'border-[#2E1609] ring-1 ring-[#2E1609]/70'
+                            : 'border-stone-200 hover:border-[#C69255]'
+                        }`}
+                      >
+                        <span className="text-sm font-semibold text-[#2E1609] truncate">
+                          {wrapperOption?.name ?? 'Escolher forminha'}
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 text-stone-500 shrink-0 transition-transform ${
+                            openMenu === 'wrapper' ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+                      <AnimatePresence>
+                        {openMenu === 'wrapper' && (
+                          <motion.div
+                            key="menu-wrapper"
+                            role="listbox"
+                            initial={{ opacity: 0, y: -2 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -2 }}
+                            transition={fadeTransition}
+                            className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 rounded-xl border border-stone-200 bg-white shadow-lg max-h-44 overflow-y-auto"
+                          >
+                            {wrappers.map((wrap) => {
+                              const active = selectedWrapperId === wrap.id;
+                              return (
+                                <button
+                                  key={wrap.id}
+                                  type="button"
+                                  role="option"
+                                  aria-selected={active}
+                                  onClick={() => {
+                                    setSelectedWrapperId(wrap.id);
+                                    setOpenMenu(null);
+                                  }}
+                                  className={`w-full min-h-10 px-3 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                    active
+                                      ? 'bg-[#FAF7F3] text-[#2E1609]'
+                                      : 'text-stone-700 hover:bg-stone-50'
+                                  }`}
+                                >
+                                  <span className="min-w-0">
+                                    <span className={`block text-sm truncate ${active ? 'font-semibold' : 'font-medium'}`}>
+                                      {wrap.name}
+                                    </span>
+                                    {wrap.extraPrice > 0 && (
+                                      <span className="block text-[11px] text-[#8A5A2B]">
+                                        +{formatCurrency(wrap.extraPrice)}/cento
+                                      </span>
+                                    )}
+                                  </span>
+                                  {active && <Check className="w-4 h-4 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  )}
+                </div>
+
+                <div className="shrink-0 px-4 sm:px-6 pb-1.5 flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wide text-stone-600">Sabores</span>
+                  <span className="text-[11px] text-stone-400">toque pra abrir</span>
+                </div>
+
+                {/* Só a lista de sabores rola */}
+                <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 pt-1.5 pb-3">
+                  <LayoutGroup>
+                    <div className="space-y-2.5">
+                      {(activeSweetTab === 'all' || activeSweetTab === 'traditional') && traditionalSweets.length > 0 && (
+                        <div className="space-y-2">
+                          {activeSweetTab === 'all' && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-stone-800">Tradicionais</span>
+                              <span className="text-xs font-semibold text-[#8A5A2B]">R$ 1,40 / un</span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                            {traditionalSweets.map((flavor) => renderSweetFlavorCard(flavor))}
+                          </div>
+                        </div>
+                      )}
+
+                      {(activeSweetTab === 'all' || activeSweetTab === 'gourmet') && gourmetSweets.length > 0 && (
+                        <div className="space-y-2">
+                          {activeSweetTab === 'all' && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-stone-800">Gourmet</span>
+                              <span className="text-xs font-semibold text-[#8A5A2B]">R$ 1,80 / un</span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                            {gourmetSweets.map((flavor) => renderSweetFlavorCard(flavor))}
+                          </div>
+                        </div>
+                      )}
+
+                      {(activeSweetTab === 'all' || activeSweetTab === 'fine') && fineSweets.length > 0 && (
+                        <div className="space-y-2">
+                          {activeSweetTab === 'all' && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-bold text-stone-800">Doces Finos</span>
+                              <span className="text-xs font-semibold text-[#8A5A2B]">A partir de R$ 3,50 / un</span>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-start">
+                            {fineSweets.map((flavor) => renderSweetFlavorCard(flavor))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </LayoutGroup>
+                </div>
+              </motion.div>
+            )}
+            </AnimatePresence>
           ) : (
             /* MONTADOR DE BOLO */
-            <>
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 space-y-6">
               <div className="space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-stone-800">1. Tamanho</span>
@@ -780,36 +1205,78 @@ export default function CustomOrderModal() {
                   />
                 </div>
               </div>
-            </>
+            </div>
           )}
         </div>
 
         {/* Rodapé fixo otimizado para o polegar no celular */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-stone-200 flex items-center justify-between gap-3 shrink-0">
-          <div>
-            <span className="text-[11px] text-stone-500 block">
-              {isSweetOrder
-                ? currentTotalSweetUnits > 0
-                  ? `${currentTotalSweetUnits} doces selecionados`
-                  : 'Escolha os sabores'
-                : 'Total'}
-            </span>
-            <span className="text-lg sm:text-xl font-bold text-[#2E1609] tabular-nums">
-              {formatCurrency(finalPrice)}
-            </span>
-          </div>
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-stone-200 shrink-0">
+          {isSweetOrder && sweetStep === 'review' ? (
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between gap-3">
+                <span className="text-sm text-stone-500">Subtotal</span>
+                <span className="text-xl font-bold text-[#2E1609] tabular-nums">
+                  {formatCurrency(finalPrice)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenu(null);
+                    setSweetStep('flavors');
+                  }}
+                  className="px-4 py-3 rounded-xl border border-stone-200 text-[#2E1609] font-semibold text-xs sm:text-sm hover:bg-[#FAF7F3] cursor-pointer"
+                >
+                  Voltar
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirm}
+                  disabled={currentTotalSweetUnits === 0}
+                  className="flex-1 px-5 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>Ir para a Sacola</span>
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <span className="text-[11px] text-stone-500 block">
+                  {isSweetOrder
+                    ? currentTotalSweetUnits > 0
+                      ? `${currentTotalSweetUnits} doces selecionados`
+                      : 'Escolha os sabores'
+                    : 'Total'}
+                </span>
+                <span className="text-lg sm:text-xl font-bold text-[#2E1609] tabular-nums">
+                  {formatCurrency(finalPrice)}
+                </span>
+              </div>
 
-          <button
-            type="button"
-            onClick={handleConfirm}
-            disabled={isSweetOrder && currentTotalSweetUnits === 0}
-            className="px-5 sm:px-6 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 active:scale-98 transition-all cursor-pointer"
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>Adicionar</span>
-          </button>
+              <button
+                type="button"
+                onClick={isSweetOrder ? goToSweetReview : handleConfirm}
+                disabled={isSweetOrder && currentTotalSweetUnits === 0}
+                className="px-5 sm:px-6 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center gap-2 active:scale-98 transition-all cursor-pointer"
+              >
+                {isSweetOrder ? (
+                  <span>Ir pra sacola</span>
+                ) : (
+                  <>
+                    <ShoppingBag className="w-4 h-4" />
+                    <span>Adicionar</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
-      </div>
-    </div>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

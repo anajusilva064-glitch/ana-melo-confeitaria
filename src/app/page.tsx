@@ -12,7 +12,7 @@ import { Cake, ShoppingBag, ChevronRight } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
 export default function Home() {
-  const { categories, products, settings, openCustomizer, cart, cartTotal, setIsCartOpen } = useStore();
+  const { categories, products, settings, openCustomizer, cart, cartTotal, setIsCartOpen, setCartCheckoutStep } = useStore();
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
 
   const availableProducts = products.filter((p) => p.isAvailable);
@@ -223,7 +223,10 @@ export default function Home() {
         <div className="fixed bottom-3 left-3 right-3 z-40 sm:hidden">
           <button
             type="button"
-            onClick={() => setIsCartOpen(true)}
+            onClick={() => {
+              setCartCheckoutStep('cart');
+              setIsCartOpen(true);
+            }}
             className="w-full px-4 py-3.5 rounded-2xl bg-[#2E1609] text-white shadow-xl flex items-center justify-between active:scale-[0.99] cursor-pointer"
           >
             <div className="flex items-center gap-2.5">

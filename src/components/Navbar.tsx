@@ -8,7 +8,7 @@ import { ShoppingBag, ArrowUpRight } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
 export default function Navbar() {
-  const { settings, cart, cartTotal, setIsCartOpen } = useStore();
+  const { settings, cart, cartTotal, setIsCartOpen, setCartCheckoutStep } = useStore();
   const totalItems = cart.reduce((acc, item) => acc + item.quantity, 0);
 
   return (
@@ -56,7 +56,10 @@ export default function Navbar() {
         {/* Botão Sacola */}
         <button
           type="button"
-          onClick={() => setIsCartOpen(true)}
+          onClick={() => {
+            setCartCheckoutStep('cart');
+            setIsCartOpen(true);
+          }}
           className="relative flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-medium text-xs transition-colors active:scale-98 cursor-pointer shrink-0"
         >
           <ShoppingBag className="w-4 h-4 text-[#C69255]" />

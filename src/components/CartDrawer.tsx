@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
@@ -31,6 +32,23 @@ import {
 
 type CheckoutStep = 'cart' | 'details' | 'payment' | 'success';
 
+const easeOut = [0.22, 1, 0.36, 1] as const;
+const panelTransition = { type: 'spring' as const, bounce: 0, visualDuration: 0.3 };
+const fadeTransition = { duration: 0.18, ease: easeOut };
+
+const STEP_ORDER: Record<CheckoutStep, number> = {
+  cart: 0,
+  details: 1,
+  payment: 2,
+  success: 3,
+};
+
+const stepVariants = {
+  enter: (dir: number) => ({ opacity: 0, x: dir * 14 }),
+  center: { opacity: 1, x: 0 },
+  exit: (dir: number) => ({ opacity: 0, x: dir * -10 }),
+};
+
 type MpConfigState = {
   loading: boolean;
   configured: boolean;
@@ -58,9 +76,25 @@ export default function CartDrawer() {
     cartTotal,
     settings,
     registerVerifiedOrder,
+    cartCheckoutStep,
+    setCartCheckoutStep,
   } = useStore();
 
   const [step, setStep] = useState<CheckoutStep>('cart');
+  const stepDirRef = useRef(1);
+
+  const goToStep = useCallback((next: CheckoutStep) => {
+    stepDirRef.current = STEP_ORDER[next] >= STEP_ORDER[step] ? 1 : -1;
+    setStep(next);
+  }, [step]);
+
+  useEffect(() => {
+    if (!isCartOpen) return;
+    if (cartCheckoutStep === 'cart' || cartCheckoutStep === 'details' || cartCheckoutStep === 'payment') {
+      stepDirRef.current = 1;
+      setStep(cartCheckoutStep);
+    }
+  }, [isCartOpen, cartCheckoutStep]);
 
   // Dados do cliente
   const [customerName, setCustomerName] = useState('');
@@ -276,7 +310,7 @@ export default function CartDrawer() {
 
         setPixSession(null);
         setPendingCardPaymentId(null);
-        setStep('success');
+        goToStep('success');
         clearCart();
         setScheduleReadyItem(false);
       } catch {
@@ -294,6 +328,7 @@ export default function CartDrawer() {
       deliveryFee,
       deliveryNeighborhood,
       deliveryType,
+      goToStep,
       grandTotal,
       isHalfDeposit,
       isPreOrderCart,
@@ -534,11 +569,12 @@ export default function CartDrawer() {
     setPixSession(null);
     setPendingCardPaymentId(null);
     finalizedPaymentIdRef.current = null;
-    setStep('payment');
+    goToStep('payment');
   };
 
   const handleCloseDrawer = () => {
     setIsCartOpen(false);
+    setCartCheckoutStep('cart');
     if (step === 'success') {
       setCompletedOrder(null);
       setStep('cart');
@@ -551,88 +587,127 @@ export default function CartDrawer() {
     setTimeout(() => setCopiedPix(false), 2500);
   };
 
-  if (!isCartOpen) return null;
-
   const stepIndex = step === 'cart' ? 1 : step === 'details' ? 2 : 3;
+  const stepDir = stepDirRef.current;
+  const panelMotionProps = {
+    custom: stepDir,
+    variants: stepVariants,
+    initial: 'enter' as const,
+    animate: 'center' as const,
+    exit: 'exit' as const,
+    transition: panelTransition,
+  };
+
+  const stepSubtitle =
+    step === 'success'
+      ? 'Pagamento aprovado · pedido na agenda'
+      : step === 'payment'
+        ? 'Pix ou cartão · reserva só após aprovação'
+        : step === 'details'
+          ? 'Nome, contato e data da encomenda'
+          : cart.length > 0
+            ? `${cart.length} ${cart.length === 1 ? 'item' : 'itens'} · revise antes de continuar`
+            : 'Adicione doces ou bolos para começar';
+
+  const checkoutStepsBar = (
+    <div className="grid grid-cols-3 gap-1.5">
+      {[
+        { idx: 1, label: '1. Sacola' },
+        { idx: 2, label: '2. Dados e Data' },
+        { idx: 3, label: '3. Pagamento' },
+      ].map((s) => (
+        <div
+          key={s.idx}
+          className={`text-center px-2 py-2 rounded-full text-[11px] font-semibold ${
+            stepIndex === s.idx
+              ? 'bg-[#2E1609] text-white'
+              : stepIndex > s.idx
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                : 'border border-stone-200 text-stone-500 bg-white'
+          }`}
+        >
+          {s.label}
+        </div>
+      ))}
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-[#1F1108]/65 backdrop-blur-xs">
-      <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col justify-between overflow-hidden border-l border-[#E8D5C4]">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-[#E8D5C4] bg-[#FAF7F3] shrink-0 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              {step === 'details' || step === 'payment' ? (
+    <AnimatePresence>
+      {isCartOpen && (
+    <motion.div
+      key="cart-overlay"
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch justify-end bg-black/60 backdrop-blur-[2px]"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={fadeTransition}
+      onClick={handleCloseDrawer}
+    >
+      <motion.div
+        key="cart-panel"
+        role="dialog"
+        aria-modal="true"
+        className="relative w-full sm:max-w-xl bg-white rounded-t-2xl sm:rounded-none sm:rounded-l-2xl shadow-2xl overflow-hidden h-[94dvh] sm:h-full max-h-[94dvh] sm:max-h-none flex flex-col"
+        initial={{ x: '100%' }}
+        animate={{ x: 0 }}
+        exit={{ x: '100%' }}
+        transition={panelTransition}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header — mesmo visual do Montar doces */}
+        <div className="bg-[#2E1609] text-white shrink-0">
+          <div className="px-4 sm:px-6 pt-4 pb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {(step === 'details' || step === 'payment') && (
                 <button
                   type="button"
                   onClick={() => {
                     setPaymentError(null);
                     setValidationError(null);
-                    setStep(step === 'payment' ? 'details' : 'cart');
+                    goToStep(step === 'payment' ? 'details' : 'cart');
                   }}
-                  className="w-8 h-8 rounded-full bg-white border border-[#D5BFA8] flex items-center justify-center text-[#2E1609] hover:bg-[#EFE4D8] cursor-pointer"
+                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
                   title="Voltar"
+                  aria-label="Voltar"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-              ) : (
-                <ShoppingBag className="w-5 h-5 text-[#2E1609]" />
               )}
-              <div>
-                <h2 className="font-serif text-base font-bold text-[#2E1609]">
+              <div className="min-w-0">
+                <h2 className="font-serif text-lg sm:text-xl font-bold truncate">
                   {step === 'success'
                     ? 'Pedido Confirmado'
                     : step === 'payment'
-                    ? 'Pagamento Seguro'
-                    : step === 'details'
-                    ? 'Dados & Entrega'
-                    : 'Sua Sacola'}
+                      ? 'Pagamento'
+                      : step === 'details'
+                        ? 'Dados e Data'
+                        : 'Sua Sacola'}
                 </h2>
-                {step === 'cart' && (
-                  <span className="text-[11px] text-[#7A5A43]">
-                    {cart.length} {cart.length === 1 ? 'item' : 'itens'}
-                  </span>
-                )}
+                <p className="text-[11px] text-[#D8C4B2] truncate">{stepSubtitle}</p>
               </div>
             </div>
 
             <button
               type="button"
               onClick={handleCloseDrawer}
-              className="w-8 h-8 rounded-full hover:bg-[#EFE4D8] flex items-center justify-center text-[#7A5A43] cursor-pointer"
+              className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white shrink-0 cursor-pointer"
+              aria-label="Fechar"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5" />
             </button>
           </div>
-
-          {/* Barra de Etapas (1 · 2 · 3) */}
-          {step !== 'success' && cart.length > 0 && (
-            <div className="grid grid-cols-3 gap-1.5 text-[10px] font-semibold">
-              {[
-                { idx: 1, label: '1. Sacola' },
-                { idx: 2, label: '2. Dados e Data' },
-                { idx: 3, label: '3. Pagamento' },
-              ].map((s) => (
-                <div
-                  key={s.idx}
-                  className={`py-1 px-2 rounded-lg text-center border ${
-                    stepIndex === s.idx
-                      ? 'bg-[#2E1609] text-white border-[#2E1609]'
-                      : stepIndex > s.idx
-                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                      : 'bg-white text-[#8C6D53] border-[#E8D5C4]'
-                  }`}
-                >
-                  {s.label}
-                </div>
-              ))}
-            </div>
-          )}
         </div>
 
+        <div className="flex-1 min-h-0 relative flex flex-col overflow-hidden">
+        <AnimatePresence mode="wait" initial={false} custom={stepDir}>
         {/* ======================= ETAPA 4: SUCESSO (PAGAMENTO APROVADO) ======================= */}
         {step === 'success' && completedOrder ? (
-          <div className="p-6 overflow-y-auto flex-1 flex flex-col items-center justify-start space-y-5 text-center">
+          <motion.div
+            key="success"
+            {...panelMotionProps}
+            className="p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col items-center justify-start space-y-5 text-center"
+          >
             <div className="w-16 h-16 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-700 flex items-center justify-center">
               <CheckCircle2 className="w-8 h-8" />
             </div>
@@ -690,21 +765,31 @@ export default function CartDrawer() {
             >
               Concluir
             </button>
-          </div>
+          </motion.div>
         ) : cart.length === 0 ? (
           /* SACOLA VAZIA */
-          <div className="p-8 text-center flex-1 flex flex-col items-center justify-center space-y-3">
-            <div className="w-12 h-12 rounded-full bg-[#FAF7F3] border border-[#E8D5C4] text-[#7A5A43] flex items-center justify-center">
+          <motion.div
+            key="empty"
+            {...panelMotionProps}
+            className="p-8 text-center flex-1 flex flex-col items-center justify-center space-y-3"
+          >
+            <div className="w-12 h-12 rounded-full bg-[#FAF7F3] border border-stone-200 text-[#7A5A43] flex items-center justify-center">
               <ShoppingBag className="w-5 h-5" />
             </div>
             <h3 className="font-serif text-base font-bold text-[#2E1609]">Sua sacola está vazia</h3>
             <p className="text-xs text-[#7A5A43] max-w-xs">
               Escolha seus doces gourmet, tradicionais, finos ou bolos artesanais para começar.
             </p>
-          </div>
+          </motion.div>
         ) : step === 'cart' ? (
           /* ======================= ETAPA 1: SACOLA ======================= */
-          <div className="p-5 overflow-y-auto space-y-3 flex-1 text-xs">
+          <motion.div
+            key="cart"
+            {...panelMotionProps}
+            className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs"
+          >
+            {checkoutStepsBar}
+
             <div className="flex items-center justify-between text-[11px] font-semibold text-[#7A5A43] uppercase tracking-wider">
               <span>Itens ({cart.length})</span>
               <button
@@ -717,10 +802,15 @@ export default function CartDrawer() {
               </button>
             </div>
 
+            <AnimatePresence initial={false}>
             {cart.map((item) => (
-              <div
+              <motion.div
                 key={item.id}
-                className="p-3.5 rounded-xl border border-[#E8D5C4] bg-white space-y-2"
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+                transition={fadeTransition}
+                className="p-3.5 rounded-xl border border-stone-200 bg-white space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -741,7 +831,7 @@ export default function CartDrawer() {
                 </div>
 
                 {item.customDetails && (
-                  <div className="p-2.5 rounded-lg bg-[#FAF7F3] border border-[#E8D5C4] text-[11px] text-[#7A5A43] space-y-0.5">
+                  <div className="p-2.5 rounded-lg bg-[#FAF7F3] border border-stone-200 text-[11px] text-[#7A5A43] space-y-0.5">
                     {item.customDetails.size && <div>• <strong>Tamanho:</strong> {item.customDetails.size}</div>}
                     {item.customDetails.dough && <div>• <strong>Massa:</strong> {item.customDetails.dough}</div>}
                     {item.customDetails.fillings?.length && (
@@ -767,25 +857,34 @@ export default function CartDrawer() {
                   <button
                     type="button"
                     onClick={() => updateCartQuantity(item.id, item.quantity - 1)}
-                    className="w-7 h-7 rounded-lg bg-[#FAF7F3] border border-[#E8D5C4] flex items-center justify-center text-[#2E1609] cursor-pointer"
+                    className="w-7 h-7 rounded-lg bg-[#FAF7F3] border border-stone-200 flex items-center justify-center text-[#2E1609] cursor-pointer"
                   >
                     <Minus className="w-3 h-3" />
                   </button>
-                  <span className="text-xs font-bold text-[#2E1609] w-6 text-center">{item.quantity}</span>
+                  <span className="text-xs font-bold text-[#2E1609] w-6 text-center tabular-nums">
+                    {item.quantity}
+                  </span>
                   <button
                     type="button"
                     onClick={() => updateCartQuantity(item.id, item.quantity + 1)}
-                    className="w-7 h-7 rounded-lg bg-[#FAF7F3] border border-[#E8D5C4] flex items-center justify-center text-[#2E1609] cursor-pointer"
+                    className="w-7 h-7 rounded-lg bg-[#FAF7F3] border border-stone-200 flex items-center justify-center text-[#2E1609] cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                   </button>
                 </div>
-              </div>
+              </motion.div>
             ))}
-          </div>
+            </AnimatePresence>
+          </motion.div>
         ) : step === 'details' ? (
           /* ======================= ETAPA 2: DADOS, DATA E SINAL ======================= */
-          <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+          <motion.div
+            key="details"
+            {...panelMotionProps}
+            className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs"
+          >
+            {checkoutStepsBar}
+
             {validationError && (
               <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 flex items-center gap-2">
                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
@@ -803,21 +902,21 @@ export default function CartDrawer() {
                 placeholder="Nome completo *"
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
               />
               <input
                 type="tel"
                 placeholder="WhatsApp com DDD *"
                 value={customerPhone}
                 onChange={(e) => setCustomerPhone(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
               />
               <input
                 type="email"
                 placeholder="Seu e-mail (para recibo do pagamento) *"
                 value={customerEmail}
                 onChange={(e) => setCustomerEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
               />
             </div>
 
@@ -853,7 +952,7 @@ export default function CartDrawer() {
                     ? 'bg-red-50 border-red-300'
                     : !scheduledDate
                     ? 'bg-amber-50/70 border-amber-300'
-                    : 'bg-[#FAF7F3] border-[#D5BFA8]'
+                    : 'bg-[#FAF7F3] border-stone-200'
                 }`}
               >
                 <div className="flex items-center justify-between">
@@ -875,7 +974,7 @@ export default function CartDrawer() {
                       min={minDateStr}
                       value={scheduledDate}
                       onChange={(e) => setScheduledDate(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-[#D5BFA8] bg-white focus:outline-hidden"
+                      className="w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-white focus:outline-hidden"
                     />
                   </div>
                   <div>
@@ -885,7 +984,7 @@ export default function CartDrawer() {
                       required
                       value={scheduledTime}
                       onChange={(e) => setScheduledTime(e.target.value)}
-                      className="w-full px-3 py-2.5 rounded-xl border border-[#D5BFA8] bg-white focus:outline-hidden"
+                      className="w-full px-3 py-2.5 rounded-xl border border-stone-200 bg-white focus:outline-hidden"
                     />
                   </div>
                 </div>
@@ -911,7 +1010,7 @@ export default function CartDrawer() {
                     type="button"
                     onClick={() => setDeliveryType('pickup')}
                     className={`p-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${
-                      deliveryType === 'pickup' ? 'border-[#2E1609] bg-[#FAF7F3]' : 'border-[#E8D5C4]'
+                      deliveryType === 'pickup' ? 'border-[#2E1609] bg-[#FAF7F3]' : 'border-stone-200'
                     }`}
                   >
                     <Store className="w-4 h-4 text-[#C69255]" />
@@ -922,7 +1021,7 @@ export default function CartDrawer() {
                     type="button"
                     onClick={() => setDeliveryType('delivery')}
                     className={`p-3 rounded-xl border flex flex-col items-center gap-1 cursor-pointer ${
-                      deliveryType === 'delivery' ? 'border-[#2E1609] bg-[#FAF7F3]' : 'border-[#E8D5C4]'
+                      deliveryType === 'delivery' ? 'border-[#2E1609] bg-[#FAF7F3]' : 'border-stone-200'
                     }`}
                   >
                     <Bike className="w-4 h-4 text-[#C69255]" />
@@ -940,14 +1039,14 @@ export default function CartDrawer() {
                       placeholder="Endereço (Rua, Número, Apto) *"
                       value={deliveryAddress}
                       onChange={(e) => setDeliveryAddress(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
                     />
                     <input
                       type="text"
                       placeholder="Bairro *"
                       value={deliveryNeighborhood}
                       onChange={(e) => setDeliveryNeighborhood(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
                     />
                   </div>
                 )}
@@ -956,7 +1055,7 @@ export default function CartDrawer() {
 
             {/* Condição de Pagamento (Sinal 50% vs 100%) */}
             {isPreOrderCart && settings.enableHalfDepositForPreOrders && (
-              <div className="space-y-2 pt-2 border-t border-[#E8D5C4]">
+              <div className="space-y-2 pt-2 border-t border-stone-200">
                 <span className="text-[11px] font-semibold text-[#7A5A43] uppercase tracking-wider block">
                   Quanto deseja pagar agora?
                 </span>
@@ -966,8 +1065,8 @@ export default function CartDrawer() {
                     onClick={() => setPaymentScheme('half_deposit')}
                     className={`p-3 rounded-xl border text-left space-y-0.5 cursor-pointer ${
                       paymentScheme === 'half_deposit'
-                        ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]'
-                        : 'border-[#E8D5C4] bg-white'
+                        ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+                        : 'border-stone-200 bg-white'
                     }`}
                   >
                     <div className="font-bold text-[#2E1609]">Sinal de 50%</div>
@@ -979,8 +1078,8 @@ export default function CartDrawer() {
                     onClick={() => setPaymentScheme('full')}
                     className={`p-3 rounded-xl border text-left space-y-0.5 cursor-pointer ${
                       paymentScheme === 'full'
-                        ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]'
-                        : 'border-[#E8D5C4] bg-white'
+                        ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+                        : 'border-stone-200 bg-white'
                     }`}
                   >
                     <div className="font-bold text-[#2E1609]">Valor Total</div>
@@ -996,14 +1095,20 @@ export default function CartDrawer() {
               rows={2}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
-              className="w-full px-3.5 py-2 rounded-xl border border-[#D5BFA8] focus:outline-hidden focus:border-[#2E1609]"
+              className="w-full px-3.5 py-2 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
             />
-          </div>
+          </motion.div>
         ) : (
           /* ======================= ETAPA 3: PAGAMENTO DENTRO DO SITE (MERCADO PAGO) ======================= */
-          <div className="p-5 overflow-y-auto space-y-4 flex-1 text-xs">
+          <motion.div
+            key="payment"
+            {...panelMotionProps}
+            className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs"
+          >
+            {checkoutStepsBar}
+
             {/* Resumo compacto */}
-            <div className="p-3.5 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-1.5">
+            <div className="p-3.5 rounded-xl bg-[#FAF7F3] border border-stone-200 space-y-1.5">
               <div className="flex justify-between text-[#7A5A43]">
                 <span>{isHalfDeposit ? 'Sinal de 50% (agora)' : 'Valor do Pedido'}</span>
                 <span className="font-semibold text-[#2E1609]">{formatCurrency(amountToPayNow)}</span>
@@ -1044,8 +1149,8 @@ export default function CartDrawer() {
                 }}
                 className={`p-3 rounded-xl border text-left flex items-center gap-2.5 cursor-pointer ${
                   paymentMethod === 'pix'
-                    ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]'
-                    : 'border-[#E8D5C4] bg-white'
+                    ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+                    : 'border-stone-200 bg-white'
                 }`}
               >
                 <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
@@ -1066,8 +1171,8 @@ export default function CartDrawer() {
                   }}
                   className={`p-3 rounded-xl border text-left flex items-center gap-2.5 cursor-pointer ${
                     paymentMethod === 'card'
-                      ? 'border-[#2E1609] bg-[#FAF7F3] ring-1 ring-[#2E1609]'
-                      : 'border-[#E8D5C4] bg-white'
+                      ? 'border-[#2E1609] bg-[#FAF7F3] shadow-[0_0_0_1px_#2E1609]'
+                      : 'border-stone-200 bg-white'
                   }`}
                 >
                   <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center shrink-0">
@@ -1107,7 +1212,7 @@ export default function CartDrawer() {
               </div>
             ) : paymentMethod === 'pix' ? (
               /* ======= PIX MERCADO PAGO ======= */
-              <div className="p-4 rounded-2xl border border-[#D5BFA8] bg-white space-y-4">
+              <div className="p-4 rounded-2xl border border-stone-200 bg-white space-y-4">
                 {isGeneratingPix ? (
                   <div className="py-8 flex flex-col items-center gap-2 text-[#7A5A43]">
                     <RefreshCw className="w-5 h-5 animate-spin text-[#2E1609]" />
@@ -1196,7 +1301,7 @@ export default function CartDrawer() {
               </div>
             ) : mpConfig.publicKey ? (
               /* ======= CARTÃO TRANSPARENTE DENTRO DO SITE (PAYMENT BRICK) ======= */
-              <div className="p-3.5 rounded-2xl border border-[#D5BFA8] bg-white">
+              <div className="p-3.5 rounded-2xl border border-stone-200 bg-white">
                 <MercadoPagoCardBrick
                   publicKey={mpConfig.publicKey}
                   amount={cardCharge.grossAmount}
@@ -1210,44 +1315,80 @@ export default function CartDrawer() {
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
               <span>Sua data só é reservada na agenda após a aprovação do pagamento.</span>
             </div>
-          </div>
+          </motion.div>
         )}
+        </AnimatePresence>
+        </div>
 
-        {/* FOOTER FIXO (Etapas 1 e 2) */}
-        {cart.length > 0 && (step === 'cart' || step === 'details') && (
-          <div className="p-5 bg-[#FAF7F3] border-t border-[#E8D5C4] space-y-3 shrink-0">
-            <div className="flex justify-between items-center text-[#2E1609]">
-              <span className="text-xs text-[#7A5A43]">
-                {step === 'details' && isHalfDeposit ? 'Sinal 50% agora' : 'Subtotal'}
-              </span>
-              <span className="font-sans font-bold text-lg">
-                {formatCurrency(step === 'details' ? amountToPayNow : grandTotal)}
-              </span>
-            </div>
+        {/* FOOTER FIXO (Etapas 1 e 2) — mesmo rodapé do Montar doces */}
+        <AnimatePresence initial={false}>
+          {cart.length > 0 && (step === 'cart' || step === 'details') && (
+            <motion.div
+              key="checkout-footer"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={fadeTransition}
+              className="px-4 sm:px-6 py-3.5 sm:py-4 bg-white border-t border-stone-200 shrink-0"
+            >
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-sm text-stone-500">
+                    {step === 'details' && isHalfDeposit ? 'Sinal 50% agora' : 'Subtotal'}
+                  </span>
+                  <span className="text-xl font-bold text-[#2E1609] tabular-nums">
+                    {formatCurrency(step === 'details' ? amountToPayNow : grandTotal)}
+                  </span>
+                </div>
 
-            {step === 'cart' ? (
-              <button
-                type="button"
-                onClick={() => setStep('details')}
-                className="w-full py-3.5 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Continuar para Dados e Data</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!!blockedDateInfo}
-                onClick={handleContinueToPayment}
-                className="w-full py-3.5 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                <Lock className="w-4 h-4" />
-                <span>Ir para Pagamento ({formatCurrency(amountToPayNow)})</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-    </div>
+                {step === 'cart' ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCloseDrawer}
+                      className="px-4 py-3 rounded-xl border border-stone-200 text-[#2E1609] font-semibold text-xs sm:text-sm hover:bg-[#FAF7F3] cursor-pointer"
+                    >
+                      Fechar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => goToStep('details')}
+                      className="flex-1 px-5 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
+                    >
+                      <span>Continuar para Dados e Data</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setValidationError(null);
+                        goToStep('cart');
+                      }}
+                      className="px-4 py-3 rounded-xl border border-stone-200 text-[#2E1609] font-semibold text-xs sm:text-sm hover:bg-[#FAF7F3] cursor-pointer"
+                    >
+                      Voltar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!!blockedDateInfo}
+                      onClick={handleContinueToPayment}
+                      className="flex-1 px-5 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
+                    >
+                      <Lock className="w-4 h-4" />
+                      <span>Ir para Pagamento</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.div>
+    </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
