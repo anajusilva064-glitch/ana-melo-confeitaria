@@ -254,7 +254,7 @@ export default function AdminLoginPage() {
         <div className="text-center space-y-3.5">
           <div className="w-18 h-18 rounded-full overflow-hidden ring-2 ring-white/15 mx-auto shadow-[0_10px_28px_rgba(0,0,0,0.4)]">
             <img
-              src="/logo-dark.jpg"
+              src="/logo-dark.png"
               alt="Ana Melo Confeitaria"
               className="w-full h-full object-cover"
             />

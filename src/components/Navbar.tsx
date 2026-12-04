@@ -18,7 +18,7 @@ export default function Navbar() {
         <Link href="/" className="group flex items-center gap-3 min-w-0">
           <div className="w-9 h-9 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shrink-0 shadow-[0_1px_3px_rgba(46,22,9,0.08)] group-hover:ring-[#C69255]/50 transition-all">
             <img
-              src="/icon.jpg"
+              src="/icon.png"
               alt={settings.storeName}
               className="w-full h-full object-cover"
             />

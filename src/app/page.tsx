@@ -135,7 +135,7 @@ export default function Home() {
                   />
                   <div className="relative w-28 h-28 rounded-full overflow-hidden ring-4 ring-white shadow-[0_8px_24px_rgba(46,22,9,0.12)] bg-[#FAF7F2]">
                     <img
-                      src="/logo.jpg"
+                      src="/logo.png"
                       alt={settings.storeName}
                       className="w-full h-full object-cover"
                     />

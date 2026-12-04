@@ -24,9 +24,9 @@ export const metadata: Metadata = {
   title: 'Ana Melo Confeitaria Artesanal | Doces de Festa & Encomendas',
   description: 'Doces gourmet finos para festa, centos tradicionais e bolos comemorativos feitos sob encomenda em Umuarama - PR.',
   icons: {
-    icon: '/icon.jpg',
-    shortcut: '/icon.jpg',
-    apple: '/icon.jpg',
+    icon: [{ url: '/icon.png', type: 'image/png' }],
+    shortcut: '/icon.png',
+    apple: '/icon.png',
   },
 };
 

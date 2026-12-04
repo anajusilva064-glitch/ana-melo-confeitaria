@@ -288,7 +288,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="px-4 py-4 border-b border-white/[0.07] flex items-center gap-3">
             <div className="w-9 h-9 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#2A150A] shrink-0">
               <img
-                src="/logo-dark.jpg"
+                src="/logo-dark.png"
                 alt={settings.storeName}
                 className="w-full h-full object-cover"
               />
@@ -339,7 +339,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <div className="p-4 border-b border-white/[0.07] flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-white/15 shrink-0">
-                    <img src="/logo-dark.jpg" alt={settings.storeName} className="w-full h-full object-cover" />
+                    <img src="/logo-dark.png" alt={settings.storeName} className="w-full h-full object-cover" />
                   </div>
                   <span className="font-serif text-sm font-semibold text-white truncate">
                     {settings.storeName}
@@ -412,7 +412,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
 
             <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shadow-[0_1px_2px_rgba(46,22,9,0.06)]">
-              <img src="/icon.jpg" alt="Ana Melo" className="w-full h-full object-cover" />
+              <img src="/icon.png" alt="Ana Melo" className="w-full h-full object-cover" />
             </div>
           </div>
         </header>

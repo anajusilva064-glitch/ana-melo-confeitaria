@@ -18,7 +18,7 @@ export default function Footer() {
             <div className="flex items-center gap-3.5">
               <div className="w-11 h-11 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#2A150A] shrink-0">
                 <img
-                  src="/logo-dark.jpg"
+                  src="/logo-dark.png"
                   alt="Ana Melo Confeitaria"
                   className="w-full h-full object-cover"
                 />
