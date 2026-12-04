@@ -4,18 +4,7 @@ import React, { useState } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Ingredient } from '@/types';
 import { formatCurrency } from '@/lib/utils';
-import {
-  Boxes,
-  Plus,
-  Minus,
-  Pencil,
-  Trash2,
-  AlertTriangle,
-  X,
-  Search,
-  ArrowDownRight,
-  ArrowUpRight,
-} from 'lucide-react';
+import { Plus, Minus, Pencil, Trash2, AlertTriangle, X, Search } from 'lucide-react';
 
 export default function AdminEstoquePage() {
   const { ingredients, addIngredient, updateIngredient, deleteIngredient, adjustStock } = useStore();
@@ -24,7 +13,6 @@ export default function AdminEstoquePage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
 
-  // Form Insumo
   const [name, setName] = useState('');
   const [unit, setUnit] = useState<'g' | 'kg' | 'ml' | 'l' | 'un'>('g');
   const [packageQuantity, setPackageQuantity] = useState('1000');
@@ -32,7 +20,6 @@ export default function AdminEstoquePage() {
   const [currentStock, setCurrentStock] = useState('2000');
   const [minStockAlert, setMinStockAlert] = useState('1000');
 
-  // Modal Ajuste Rápido (+ ou -)
   const [adjustingItem, setAdjustingItem] = useState<{ item: Ingredient; isAdding: boolean } | null>(null);
   const [adjustQty, setAdjustQty] = useState('');
   const [adjustReason, setAdjustReason] = useState('');
@@ -116,119 +103,124 @@ export default function AdminEstoquePage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900">
-            Estoque de Insumos & Embalagens
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
+            Estoque & Insumos
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 mt-1">
-            Controle de matéria-prima, cálculo do custo por grama e alertas de compras.
+          <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
+            Controle de matéria-prima, custo unitário e alertas de reposição.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={openNewModal}
-          className="px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto"
+          className="px-4.5 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] self-start sm:self-auto cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
-          <span>Cadastrar Novo Insumo</span>
+          <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
+          <span>Novo Insumo</span>
         </button>
       </div>
 
       {/* Search */}
       <div className="relative w-full max-w-md">
-        <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+        <Search className="w-4 h-4 text-[#9A8472] absolute left-4 top-1/2 -translate-y-1/2" />
         <input
           type="text"
           placeholder="Buscar ingrediente ou embalagem..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+          className="w-full pl-10 pr-4 py-2.5 rounded-full apple-input text-xs sm:text-sm text-[#241208] placeholder:text-[#A38E7C]"
         />
       </div>
 
       {/* Table */}
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
+      <div className="apple-card rounded-[24px] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="bg-stone-50 border-b border-stone-200 text-stone-500 font-semibold">
-                <th className="p-4">Insumo / Embalagem</th>
-                <th className="p-4">Embalagem Compra</th>
-                <th className="p-4">Custo Unitário</th>
-                <th className="p-4">Estoque Atual</th>
-                <th className="p-4">Status</th>
-                <th className="p-4 text-right">Ajuste Rápido / Ações</th>
+              <tr className="bg-[#FAF7F2]/80 border-b border-[#2E1609]/[0.06] text-[#8E7765] text-[11px] uppercase tracking-[0.06em] font-semibold">
+                <th className="px-5 py-3.5">Insumo / Embalagem</th>
+                <th className="px-5 py-3.5">Embalagem</th>
+                <th className="px-5 py-3.5">Custo Unitário</th>
+                <th className="px-5 py-3.5">Estoque Atual</th>
+                <th className="px-5 py-3.5">Status</th>
+                <th className="px-5 py-3.5 text-right">Ações</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-stone-100 text-stone-700">
+            <tbody className="divide-y divide-[#2E1609]/[0.06] text-[#5E4A3B]">
               {filtered.map((item) => {
                 const isLow = item.currentStock <= item.minStockAlert;
 
                 return (
-                  <tr key={item.id} className="hover:bg-stone-50/70 transition-colors">
-                    <td className="p-4 font-semibold text-stone-900">
-                      <div>{item.name}</div>
-                      <span className="text-[10px] text-stone-400 font-normal">
-                        Alerta de mínimo: {item.minStockAlert} {item.unit}
+                  <tr key={item.id} className="hover:bg-[#FAF7F2]/60 transition-colors">
+                    <td className="px-5 py-4 font-semibold text-[#241208]">
+                      <div className="text-[13px]">{item.name}</div>
+                      <span className="text-[11px] text-[#9A8472] font-normal tabular-nums">
+                        Mínimo: {item.minStockAlert} {item.unit}
                       </span>
                     </td>
-                    <td className="p-4">
-                      <div>{formatCurrency(item.packageCost)}</div>
-                      <span className="text-[10px] text-stone-400">
-                        Pct com {item.packageQuantity} {item.unit}
+                    <td className="px-5 py-4 tabular-nums">
+                      <div className="font-medium text-[#241208]">{formatCurrency(item.packageCost)}</div>
+                      <span className="text-[11px] text-[#9A8472]">
+                        Pct {item.packageQuantity} {item.unit}
                       </span>
                     </td>
-                    <td className="p-4 font-mono font-medium text-stone-800">
+                    <td className="px-5 py-4 font-mono font-medium text-[#241208] tabular-nums">
                       {formatCurrency(item.costPerUnit)} / {item.unit}
                     </td>
-                    <td className="p-4">
-                      <span className="text-sm font-bold text-stone-900 font-sans">
+                    <td className="px-5 py-4 tabular-nums">
+                      <span className="text-sm font-semibold text-[#241208]">
                         {item.currentStock.toLocaleString('pt-BR')}
                       </span>{' '}
-                      <span className="text-xs text-stone-500">{item.unit}</span>
+                      <span className="text-xs text-[#8E7765]">{item.unit}</span>
                     </td>
-                    <td className="p-4">
+                    <td className="px-5 py-4">
                       {isLow ? (
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 inline-flex items-center gap-1">
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 inline-flex items-center gap-1">
                           <AlertTriangle className="w-3 h-3 text-amber-600" />
                           Estoque Baixo
                         </span>
                       ) : (
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
                           Regular
                         </span>
                       )}
                     </td>
-                    <td className="p-4 text-right">
+                    <td className="px-5 py-4 text-right">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
+                          type="button"
                           onClick={() => setAdjustingItem({ item, isAdding: true })}
                           title="Dar entrada / Comprar reposição"
-                          className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-semibold text-[11px] flex items-center gap-1"
+                          className="px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
                         >
                           <Plus className="w-3 h-3" />
                           <span>Entrada</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => setAdjustingItem({ item, isAdding: false })}
                           title="Dar baixa / Quebra"
-                          className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold text-[11px] flex items-center gap-1"
+                          className="px-2.5 py-1.5 rounded-full bg-[#FAF2E6] hover:bg-[#EFE1CE] text-[#8A5A2B] font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
                         >
                           <Minus className="w-3 h-3" />
                           <span>Baixa</span>
                         </button>
                         <button
+                          type="button"
                           onClick={() => openEditModal(item)}
-                          className="p-1.5 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700"
+                          className="p-1.5 rounded-full bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#241208] border border-[#2E1609]/[0.07] cursor-pointer transition-colors"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             if (confirm(`Excluir insumo "${item.name}"?`)) deleteIngredient(item.id);
                           }}
-                          className="p-1.5 rounded-lg bg-stone-100 hover:bg-rose-100 text-stone-500 hover:text-rose-600"
+                          className="p-1.5 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-[#8E7765] hover:text-rose-600 border border-[#2E1609]/[0.07] cursor-pointer transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -242,39 +234,43 @@ export default function AdminEstoquePage() {
         </div>
       </div>
 
-      {/* Modal Insumo (Novo / Editar) */}
+      {/* Modal Insumo */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-200 pb-3">
-              <h3 className="font-serif text-base font-bold text-stone-900">
-                {editingIngredient ? 'Editar Insumo' : 'Cadastrar Insumo / Embalagem'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#160B05]/55 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white rounded-[26px] shadow-[0_24px_64px_rgba(22,11,5,0.3)] border border-[#2E1609]/[0.08] overflow-hidden p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#2E1609]/[0.07] pb-3">
+              <h3 className="text-base font-semibold tracking-[-0.015em] text-[#241208]">
+                {editingIngredient ? 'Editar Insumo' : 'Novo Insumo / Embalagem'}
               </h3>
-              <button onClick={() => setIsModalOpen(false)}>
-                <X className="w-4 h-4 text-stone-400" />
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="w-7 h-7 rounded-full hover:bg-[#FAF7F2] flex items-center justify-center text-[#8E7765] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveIngredient} className="space-y-3 text-xs">
+            <form onSubmit={handleSaveIngredient} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">Nome do Insumo *</label>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">Nome do Insumo *</label>
                 <input
                   type="text"
                   required
                   placeholder="Ex: Leite Condensado Moça"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Unidade de Medida</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Unidade</label>
                   <select
                     value={unit}
-                    onChange={(e) => setUnit(e.target.value as any)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white text-xs focus:outline-hidden focus:border-rose-500"
+                    onChange={(e) => setUnit(e.target.value as 'g' | 'kg' | 'ml' | 'l' | 'un')}
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
                   >
                     <option value="g">Gramas (g)</option>
                     <option value="kg">Quilos (kg)</option>
@@ -285,7 +281,7 @@ export default function AdminEstoquePage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Qtd na Embalagem</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Qtd na Embalagem</label>
                   <input
                     type="number"
                     step="any"
@@ -293,14 +289,14 @@ export default function AdminEstoquePage() {
                     placeholder="Ex: 395"
                     value={packageQuantity}
                     onChange={(e) => setPackageQuantity(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">
                     Preço da Embalagem (R$)
                   </label>
                   <input
@@ -309,12 +305,12 @@ export default function AdminEstoquePage() {
                     placeholder="Ex: 7.50"
                     value={packageCost}
                     onChange={(e) => setPackageCost(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Estoque Inicial ({unit})</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Estoque Inicial ({unit})</label>
                   <input
                     type="number"
                     step="any"
@@ -322,13 +318,13 @@ export default function AdminEstoquePage() {
                     placeholder="Ex: 3950"
                     value={currentStock}
                     onChange={(e) => setCurrentStock(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">
                   Alerta de Estoque Mínimo ({unit})
                 </label>
                 <input
@@ -337,24 +333,24 @@ export default function AdminEstoquePage() {
                   placeholder="Ex: 1000"
                   value={minStockAlert}
                   onChange={(e) => setMinStockAlert(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                 />
-                <span className="text-[10px] text-stone-400 mt-0.5 block">
-                  O painel avisará quando o estoque atingir esse número.
+                <span className="text-[11px] text-[#9A8472] mt-1 block">
+                  O painel avisará quando o estoque atingir esse limite.
                 </span>
               </div>
 
-              <div className="pt-3 flex gap-2">
+              <div className="pt-3 flex gap-2.5">
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm"
+                  className="flex-1 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs sm:text-sm cursor-pointer"
                 >
                   {editingIngredient ? 'Salvar Insumo' : 'Cadastrar Insumo'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-semibold text-xs"
+                  className="px-4 py-2.5 rounded-full bg-[#FAF7F2] text-[#5E4A3B] font-medium text-xs cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -366,61 +362,69 @@ export default function AdminEstoquePage() {
 
       {/* Modal Ajuste Rápido */}
       {adjustingItem && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-              <h3 className="font-serif text-sm font-bold text-stone-900">
-                {adjustingItem.isAdding ? 'Dar Entrada (Compra)' : 'Dar Baixa / Quebra'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#160B05]/55 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-white rounded-[26px] shadow-[0_24px_64px_rgba(22,11,5,0.3)] border border-[#2E1609]/[0.08] p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#2E1609]/[0.07] pb-3">
+              <h3 className="text-base font-semibold tracking-[-0.015em] text-[#241208]">
+                {adjustingItem.isAdding ? 'Entrada de Estoque' : 'Baixa / Consumo'}
               </h3>
-              <button onClick={() => setAdjustingItem(null)}>
-                <X className="w-4 h-4 text-stone-400" />
+              <button
+                type="button"
+                onClick={() => setAdjustingItem(null)}
+                className="w-7 h-7 rounded-full hover:bg-[#FAF7F2] flex items-center justify-center text-[#8E7765] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleQuickAdjust} className="space-y-3 text-xs">
-              <p className="text-stone-600">
-                Insumo: <strong>{adjustingItem.item.name}</strong> (Estoque atual: {adjustingItem.item.currentStock} {adjustingItem.item.unit})
+            <form onSubmit={handleQuickAdjust} className="space-y-3.5 text-xs">
+              <p className="text-[#6A5545]">
+                Insumo: <strong className="text-[#241208]">{adjustingItem.item.name}</strong> (atual:{' '}
+                <span className="tabular-nums">
+                  {adjustingItem.item.currentStock} {adjustingItem.item.unit}
+                </span>
+                )
               </p>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">
                   Quantidade a {adjustingItem.isAdding ? 'adicionar' : 'subtrair'} ({adjustingItem.item.unit})
                 </label>
                 <input
                   type="number"
                   step="any"
                   required
-                  placeholder={`Ex: 500`}
+                  placeholder="Ex: 500"
                   value={adjustQty}
                   onChange={(e) => setAdjustQty(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">
-                  Motivo / Observação
-                </label>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">Motivo / Observação</label>
                 <input
                   type="text"
                   placeholder={adjustingItem.isAdding ? 'Ex: Compra no Atacadão' : 'Ex: Produção de fatias'}
                   value={adjustReason}
                   onChange={(e) => setAdjustReason(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
                 />
               </div>
 
               {adjustingItem.isAdding && (
-                <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 text-[11px] leading-tight">
-                  💡 Uma despesa será lançada automaticamente no seu Financeiro proporcionalmente ao valor deste lote.
+                <div className="p-3 rounded-2xl bg-emerald-50/80 border border-emerald-200/70 text-emerald-800 text-[11px] leading-snug">
+                  Uma despesa será lançada automaticamente no Financeiro proporcionalmente ao valor deste lote.
                 </div>
               )}
 
               <div className="pt-2 flex gap-2">
                 <button
                   type="submit"
-                  className={`flex-1 py-2.5 rounded-xl text-white font-semibold text-xs ${
-                    adjustingItem.isAdding ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-rose-500 hover:bg-rose-600'
+                  className={`flex-1 py-2.5 rounded-full text-white font-medium text-xs cursor-pointer ${
+                    adjustingItem.isAdding
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-[#241208] hover:bg-[#3A1E0E]'
                   }`}
                 >
                   Confirmar {adjustingItem.isAdding ? 'Entrada' : 'Baixa'}
@@ -428,7 +432,7 @@ export default function AdminEstoquePage() {
                 <button
                   type="button"
                   onClick={() => setAdjustingItem(null)}
-                  className="px-4 py-2.5 rounded-xl bg-stone-100 text-stone-700 font-semibold text-xs"
+                  className="px-4 py-2.5 rounded-full bg-[#FAF7F2] text-[#5E4A3B] font-medium text-xs cursor-pointer"
                 >
                   Cancelar
                 </button>

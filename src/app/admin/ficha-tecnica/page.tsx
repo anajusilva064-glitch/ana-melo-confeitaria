@@ -781,18 +781,18 @@ export default function AdminFichaTecnicaPage() {
       )}
 
       {/* Header + Navegação Principal */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
-          <h1 className="font-serif text-xl sm:text-2xl font-bold text-[#2E1609]">
-            Receitas & Gestão de Custos
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
+            Receitas & Custos
           </h1>
-          <p className="text-xs text-stone-500 mt-0.5">
+          <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
             {managementOverview.savedCount} de {managementOverview.totalCatalog} fichas cadastradas
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-xl bg-white border border-[#D5BFA8] p-1 text-xs">
+          <div className="inline-flex rounded-full bg-[#F3EDE4] p-0.5 text-xs">
             {(
               [
                 { id: 'recipes', label: 'Receitas', icon: BookOpen },
@@ -809,10 +809,10 @@ export default function AdminFichaTecnicaPage() {
                     setActiveView(tab.id);
                     setIsEditing(false);
                   }}
-                  className={`px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                     activeView === tab.id
-                      ? 'bg-[#2E1609] text-white'
-                      : 'text-[#6E4F38] hover:text-[#2E1609]'
+                      ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                      : 'text-[#7A6353] hover:text-[#241208]'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
@@ -825,17 +825,17 @@ export default function AdminFichaTecnicaPage() {
           <button
             type="button"
             onClick={() => setIsNewRecipeModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
             <span>Nova Receita</span>
           </button>
         </div>
       </div>
 
-      {/* Painel Executivo de Gestão (sempre visível no topo quando houver receitas) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="p-3.5 rounded-2xl bg-white border border-stone-200">
+      {/* Painel Executivo de Gestão */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+        <div className="p-4 rounded-[20px] apple-card">
           <span className="text-[11px] text-stone-500 block">Margem Média / CMV</span>
           {managementOverview.avgMargin !== null ? (
             <>
@@ -856,27 +856,27 @@ export default function AdminFichaTecnicaPage() {
           )}
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-stone-200">
-          <span className="text-[11px] text-stone-500 block">Custo Médio do Cento</span>
+        <div className="p-4 rounded-[20px] apple-card">
+          <span className="text-[11px] text-[#7A6353] block">Custo Médio do Cento</span>
           {managementOverview.avgTradCento !== null || managementOverview.avgGourmetCento !== null ? (
-            <div className="mt-0.5 space-y-0.5">
-              <div className="text-xs font-bold text-stone-900 tabular-nums">
+            <div className="mt-1 space-y-0.5">
+              <div className="text-xs font-semibold text-[#241208] tabular-nums">
                 Trad.: {managementOverview.avgTradCento !== null ? formatCurrency(managementOverview.avgTradCento) : '—'}
               </div>
-              <div className="text-xs font-bold text-[#7A5A43] tabular-nums">
+              <div className="text-xs font-semibold text-[#8A5A2B] tabular-nums">
                 Gourmet: {managementOverview.avgGourmetCento !== null ? formatCurrency(managementOverview.avgGourmetCento) : '—'}
               </div>
             </div>
           ) : (
-            <span className="text-xs text-stone-400 mt-1 block">Sem doces salvos</span>
+            <span className="text-xs text-[#9A8472] mt-1 block">Sem doces salvos</span>
           )}
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-stone-200">
-          <span className="text-[11px] text-stone-500 block">Maior Margem</span>
+        <div className="p-4 rounded-[20px] apple-card">
+          <span className="text-[11px] text-[#7A6353] block">Maior Margem</span>
           {managementOverview.bestMargin ? (
             <>
-              <span className="text-sm font-bold text-emerald-700 truncate mt-0.5 block">
+              <span className="text-sm font-semibold text-emerald-700 truncate mt-1 block">
                 {managementOverview.bestMargin.recipe.name}
               </span>
               <span className="text-[10px] text-emerald-700 font-semibold tabular-nums">
@@ -887,12 +887,12 @@ export default function AdminFichaTecnicaPage() {
               </span>
             </>
           ) : (
-            <span className="text-xs text-stone-400 mt-1 block">—</span>
+            <span className="text-xs text-[#9A8472] mt-1 block">—</span>
           )}
         </div>
 
-        <div className="p-3.5 rounded-2xl bg-white border border-stone-200">
-          <span className="text-[11px] text-stone-500 block">Menor Margem (Atenção)</span>
+        <div className="p-4 rounded-[20px] apple-card">
+          <span className="text-[11px] text-[#7A6353] block">Menor Margem (Atenção)</span>
           {managementOverview.lowestMargin ? (
             <>
               <span className="text-sm font-bold text-amber-800 truncate mt-0.5 block">

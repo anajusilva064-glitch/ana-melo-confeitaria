@@ -703,23 +703,23 @@ export default function AdminEncomendasAgendaPage() {
       {/* Cabeçalho limpo */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="flex items-baseline gap-2.5">
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
             Encomendas
           </h1>
-          <span className="text-xs font-medium text-stone-400 tabular-nums">
+          <span className="px-2.5 py-0.5 rounded-full bg-white border border-[#2E1609]/[0.08] text-xs font-medium text-[#7A6353] tabular-nums">
             {preOrders.length}
           </span>
         </div>
 
-        {/* Somente botões clicáveis com nomes diretos */}
+        {/* Controles Apple Pill */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-lg bg-stone-100 p-0.5">
+          <div className="flex items-center rounded-full bg-[#F3EDE4] p-0.5">
             <button
               onClick={() => setViewMode('calendar')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'calendar'
-                  ? 'bg-white text-stone-900 shadow-2xs'
-                  : 'text-stone-500 hover:text-stone-800'
+                  ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                  : 'text-[#7A6353] hover:text-[#241208]'
               }`}
             >
               <LayoutGrid className="w-3.5 h-3.5" />
@@ -727,10 +727,10 @@ export default function AdminEncomendasAgendaPage() {
             </button>
             <button
               onClick={() => setViewMode('kanban')}
-              className={`px-2.5 py-1.5 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
                 viewMode === 'kanban'
-                  ? 'bg-white text-stone-900 shadow-2xs'
-                  : 'text-stone-500 hover:text-stone-800'
+                  ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                  : 'text-[#7A6353] hover:text-[#241208]'
               }`}
             >
               <Columns3 className="w-3.5 h-3.5" />
@@ -741,10 +741,10 @@ export default function AdminEncomendasAgendaPage() {
           <button
             onClick={handleSyncPartner}
             disabled={isSyncing || isSyncingPartnerSpreadsheet}
-            className="px-3 py-2 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
           >
             <RefreshCw
-              className={`w-3.5 h-3.5 text-stone-500 ${
+              className={`w-3.5 h-3.5 text-[#8A6D53] ${
                 isSyncing || isSyncingPartnerSpreadsheet ? 'animate-spin' : ''
               }`}
             />
@@ -756,16 +756,16 @@ export default function AdminEncomendasAgendaPage() {
               href={settings.partnerSpreadsheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-2 rounded-lg bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 font-medium text-xs flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] font-medium text-xs flex items-center gap-1.5 transition-colors"
             >
               <span>Planilha</span>
-              <ExternalLink className="w-3 h-3 text-stone-400" />
+              <ExternalLink className="w-3 h-3 text-[#8A6D53]" />
             </a>
           )}
 
           <button
             onClick={() => setIsBlockModalOpen(true)}
-            className="px-3 py-2 rounded-lg bg-white hover:bg-rose-50 text-stone-700 hover:text-rose-700 border border-stone-200 hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-rose-50 text-[#241208] hover:text-rose-700 border border-[#2E1609]/[0.1] hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Ban className="w-3.5 h-3.5 text-rose-500" />
             <span>Bloquear datas</span>
@@ -778,9 +778,9 @@ export default function AdminEncomendasAgendaPage() {
 
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="px-3.5 py-2 rounded-lg bg-[#2E1609] hover:bg-[#4A2810] text-white font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
             <span>Nova encomenda</span>
           </button>
         </div>
@@ -788,23 +788,23 @@ export default function AdminEncomendasAgendaPage() {
 
       {/* Filtros compactos */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="inline-flex items-center gap-0.5 bg-stone-100 p-0.5 rounded-lg">
+        <div className="inline-flex items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-full">
           <button
             onClick={() => setSourceFilter('all')}
-            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer ${
               sourceFilter === 'all'
-                ? 'bg-white text-stone-900 shadow-2xs'
-                : 'text-stone-500 hover:text-stone-800'
+                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                : 'text-[#7A6353] hover:text-[#241208]'
             }`}
           >
             Todas ({preOrders.length})
           </button>
           <button
             onClick={() => setSourceFilter('partner_excel')}
-            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer ${
               sourceFilter === 'partner_excel'
-                ? 'bg-white text-stone-900 shadow-2xs'
-                : 'text-stone-500 hover:text-stone-800'
+                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                : 'text-[#7A6353] hover:text-[#241208]'
             }`}
           >
             Parceiro ({partnerOrdersCount})

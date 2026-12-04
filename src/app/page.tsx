@@ -8,11 +8,20 @@ import CartDrawer from '@/components/CartDrawer';
 import CustomOrderModal from '@/components/CustomOrderModal';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
-import { Cake, ShoppingBag, ChevronRight } from 'lucide-react';
+import { Cake, ChevronRight, MapPin, Phone, Candy } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
 export default function Home() {
-  const { categories, products, settings, openCustomizer, cart, cartTotal, setIsCartOpen, setCartCheckoutStep } = useStore();
+  const {
+    categories,
+    products,
+    settings,
+    openCustomizer,
+    cart,
+    cartTotal,
+    setIsCartOpen,
+    setCartCheckoutStep,
+  } = useStore();
   const [activeCategoryId, setActiveCategoryId] = useState<string>('all');
 
   const availableProducts = products.filter((p) => p.isAvailable);
@@ -33,39 +42,60 @@ export default function Home() {
     products[1];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF7F3] text-[#2E1609] selection:bg-[#C69255] selection:text-white">
+    <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#241208] selection:bg-[#C69255]/25 selection:text-[#2E1609]">
       <Navbar />
 
-      <main className={`flex-1 ${totalCartItems > 0 ? 'pb-20 sm:pb-0' : ''}`}>
-        {/* HERO COMPACTO E DIRETO PARA COMPRA */}
-        <section className="pt-7 pb-8 sm:pt-14 sm:pb-14 border-b border-stone-200/70 bg-gradient-to-b from-white to-[#FAF7F3]">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-8 space-y-5">
-                <div className="space-y-2.5">
-                  <h1 className="font-serif text-3xl sm:text-5xl font-bold text-[#2E1609] tracking-tight leading-[1.12]">
-                    Doces de festa e bolos sob encomenda.
+      <main className={`flex-1 ${totalCartItems > 0 ? 'pb-24 sm:pb-0' : ''}`}>
+        {/* HERO EDITORIAL MINIMALISTA */}
+        <section className="relative overflow-hidden pt-10 pb-12 sm:pt-16 sm:pb-20 border-b border-[#2E1609]/[0.06] bg-gradient-to-b from-white via-[#FCF9F5] to-[#FAF7F2]">
+          {/* Halo quente ultra-sutil */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-32 left-1/2 -translate-x-1/2 w-[680px] h-[340px] rounded-full bg-[#C69255]/[0.07] blur-3xl"
+          />
+
+          <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              <div className="lg:col-span-7 space-y-7">
+                <div className="space-y-4">
+                  <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[#2E1609]/[0.08] shadow-[0_1px_2px_rgba(46,22,9,0.03)] text-[11px] font-medium text-[#7A5D47]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C69255]" />
+                    <span>Confeitaria artesanal · Umuarama, PR</span>
+                  </div>
+
+                  <h1 className="font-serif text-[34px] sm:text-[52px] font-semibold text-[#241208] tracking-[-0.025em] leading-[1.08]">
+                    Doces de festa e bolos feitos sob encomenda.
                   </h1>
-                  <p className="text-sm sm:text-base text-stone-600 max-w-xl leading-relaxed">
-                    Monte seus sabores na quantidade ideal e agende a retirada no ateliê em Umuarama.
+
+                  <p className="text-[15px] sm:text-[17px] text-[#6A5545] max-w-xl leading-relaxed font-normal">
+                    Escolha os sabores na quantidade ideal, agende a data da sua comemoração e retire fresquinho no ateliê.
                   </p>
                 </div>
 
-                {/* Atalhos principais de montagem (grandes e fáceis no celular) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 max-w-xl">
+                {/* Atalhos principais de montagem (estilo Apple tactile cards) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-xl">
                   {sweetsProduct && (
                     <button
                       type="button"
                       onClick={() => openCustomizer(sweetsProduct)}
-                      className="p-4 rounded-2xl bg-[#2E1609] hover:bg-[#4A2810] text-left text-white transition-all active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3 shadow-sm"
+                      className="group p-4 sm:p-5 rounded-[22px] bg-[#241208] hover:bg-[#351B0C] text-left text-white transition-all duration-200 active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3.5 shadow-[0_10px_28px_-10px_rgba(36,18,8,0.45)] hover:shadow-[0_16px_34px_-12px_rgba(36,18,8,0.55)]"
                     >
-                      <div>
-                        <span className="font-semibold text-sm block">Montar doces</span>
-                        <span className="text-[11px] text-[#D8C4B2] block mt-0.5">
-                          Tradicional R$ 1,40 · Gourmet R$ 1,80 · Finos R$ 3,50+
-                        </span>
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-white/[0.09] ring-1 ring-white/[0.08] flex items-center justify-center shrink-0">
+                          <Candy className="w-5 h-5 text-[#DDA96D]" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[15px] tracking-[-0.01em] block">
+                            Montar doces
+                          </span>
+                          <span className="text-[11px] text-[#D7C3B0] block mt-0.5 leading-snug">
+                            Trad. R$ 1,40 · Gourmet R$ 1,80 · Finos R$ 3,50+
+                          </span>
+                        </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-[#C69255] shrink-0" />
+                      <span className="w-7 h-7 rounded-full bg-white/10 group-hover:bg-[#C69255] flex items-center justify-center shrink-0 transition-colors">
+                        <ChevronRight className="w-4 h-4 text-white" />
+                      </span>
                     </button>
                   )}
 
@@ -73,48 +103,66 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => openCustomizer(cakeProduct)}
-                      className="p-4 rounded-2xl bg-white hover:bg-[#FAF7F3] border border-[#D5BFA8] hover:border-[#C69255] text-left text-[#2E1609] transition-all active:scale-[0.99] cursor-pointer flex items-center justify-between gap-3"
+                      className="group p-4 sm:p-5 rounded-[22px] apple-card apple-card-hover text-left text-[#241208] active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3.5"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <Cake className="w-5 h-5 text-[#C69255] shrink-0" />
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="w-10 h-10 rounded-2xl bg-[#FAF3EA] ring-1 ring-[#C69255]/20 flex items-center justify-center shrink-0">
+                          <Cake className="w-5 h-5 text-[#B57D40]" />
+                        </div>
                         <div className="min-w-0">
-                          <span className="font-semibold text-sm block">Montar bolo</span>
-                          <span className="text-[11px] text-stone-500 block mt-0.5">
-                            A partir de R$ 65/kg
+                          <span className="font-semibold text-[15px] tracking-[-0.01em] block">
+                            Montar bolo
+                          </span>
+                          <span className="text-[11px] text-[#7A6353] block mt-0.5 leading-snug">
+                            A partir de R$ 65/kg · Massa e recheios
                           </span>
                         </div>
                       </div>
-                      <ChevronRight className="w-4 h-4 text-stone-400 shrink-0" />
+                      <span className="w-7 h-7 rounded-full bg-[#F5EFE7] group-hover:bg-[#241208] group-hover:text-white text-[#7A6353] flex items-center justify-center shrink-0 transition-colors">
+                        <ChevronRight className="w-4 h-4" />
+                      </span>
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Card compacto do ateliê (visível no desktop para não ocupar espaço no celular) */}
-              <div className="hidden lg:block lg:col-span-4">
-                <div className="rounded-2xl border border-stone-200 bg-white p-5 flex flex-col items-center text-center space-y-4">
-                  <div className="w-28 h-28 rounded-full overflow-hidden border border-stone-200 bg-[#FAF7F3]">
+              {/* Card refinado do Ateliê (desktop) */}
+              <div className="hidden lg:block lg:col-span-5">
+                <div className="apple-card rounded-[28px] p-7 flex flex-col items-center text-center space-y-5 relative overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#FAF3EA]/70 to-transparent"
+                  />
+                  <div className="relative w-28 h-28 rounded-full overflow-hidden ring-4 ring-white shadow-[0_8px_24px_rgba(46,22,9,0.12)] bg-[#FAF7F2]">
                     <img
                       src="/logo.jpg"
                       alt={settings.storeName}
                       className="w-full h-full object-cover"
                     />
                   </div>
-                  <div className="space-y-1">
-                    <h2 className="font-serif text-lg font-bold text-[#2E1609]">
+                  <div className="space-y-1.5">
+                    <h2 className="font-serif text-xl font-semibold text-[#241208] tracking-[-0.01em]">
                       {settings.storeName}
                     </h2>
-                    <p className="text-xs text-stone-500">
-                      WhatsApp {settings.whatsapp}
-                    </p>
+                    <div className="flex items-center justify-center gap-3 text-xs text-[#7A6353]">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#C69255]" />
+                        Umuarama - PR
+                      </span>
+                      <span className="text-[#D8C5B3]">•</span>
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Phone className="w-3 h-3 text-[#C69255]" />
+                        {settings.whatsapp}
+                      </span>
+                    </div>
                   </div>
                   <a
                     href={settings.instagramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#FAF7F3] hover:bg-[#EFE4D8] border border-stone-200 text-xs font-semibold text-[#2E1609] transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#F2EAE0] border border-[#2E1609]/[0.08] text-xs font-semibold text-[#241208] transition-colors"
                   >
-                    <InstagramIcon className="w-4 h-4 text-[#C69255]" />
+                    <InstagramIcon className="w-4 h-4 text-[#B88346]" />
                     <span>{settings.instagram}</span>
                   </a>
                 </div>
@@ -123,31 +171,36 @@ export default function Home() {
           </div>
         </section>
 
-        {/* CARDÁPIO COM FILTRO FIXO NO CELULAR */}
-        <section id="cardapio" className="py-8 sm:py-14">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
-            <div className="flex items-baseline justify-between gap-4">
-              <h2 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
-                Cardápio
-              </h2>
-              <span className="text-xs text-stone-500">
+        {/* CARDÁPIO COM FILTRO FROSTED */}
+        <section id="cardapio" className="py-10 sm:py-16">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6 sm:space-y-8">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <h2 className="font-serif text-2xl sm:text-[32px] font-semibold text-[#241208] tracking-[-0.02em] leading-tight">
+                  Cardápio
+                </h2>
+                <p className="text-xs sm:text-sm text-[#7A6353] mt-1">
+                  Toque em qualquer item para montar ou adicionar à sacola.
+                </p>
+              </div>
+              <span className="text-xs font-medium text-[#8C7360] tabular-nums shrink-0">
                 {filteredProducts.length} opç{filteredProducts.length === 1 ? 'ão' : 'ões'}
               </span>
             </div>
 
             {/* Abas de categoria fixas abaixo do header ao rolar */}
-            <div className="sticky top-16 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-2.5 bg-[#FAF7F3]/95 backdrop-blur-sm border-b border-stone-200/60 sm:border-none">
-              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none">
+            <div className="sticky top-16 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3 apple-glass sm:bg-transparent sm:backdrop-blur-none border-b border-[#2E1609]/[0.06] sm:border-none">
+              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
                 <button
                   type="button"
                   onClick={() => setActiveCategoryId('all')}
-                  className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-4 py-2 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
                     activeCategoryId === 'all'
-                      ? 'bg-[#2E1609] text-white'
-                      : 'bg-white text-stone-600 border border-stone-200 hover:border-[#C69255]'
+                      ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.2)]'
+                      : 'bg-white/90 text-[#665141] border border-[#2E1609]/[0.08] hover:border-[#C69255]/50 hover:text-[#241208]'
                   }`}
                 >
-                  Todos ({availableProducts.length})
+                  Todos <span className="opacity-65 ml-0.5 tabular-nums">({availableProducts.length})</span>
                 </button>
 
                 {categories.map((cat) => {
@@ -160,13 +213,13 @@ export default function Home() {
                       key={cat.id}
                       type="button"
                       onClick={() => setActiveCategoryId(cat.id)}
-                      className={`px-4 py-2 rounded-full text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      className={`px-4 py-2 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
                         isActive
-                          ? 'bg-[#2E1609] text-white'
-                          : 'bg-white text-stone-600 border border-stone-200 hover:border-[#C69255]'
+                          ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.2)]'
+                          : 'bg-white/90 text-[#665141] border border-[#2E1609]/[0.08] hover:border-[#C69255]/50 hover:text-[#241208]'
                       }`}
                     >
-                      {cat.name} ({count})
+                      {cat.name} <span className="opacity-65 ml-0.5 tabular-nums">({count})</span>
                     </button>
                   );
                 })}
@@ -174,7 +227,7 @@ export default function Home() {
             </div>
 
             {/* Grade de Produtos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
               {filteredProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
@@ -182,60 +235,74 @@ export default function Home() {
           </div>
         </section>
 
-        {/* COMO PEDIR (COMPACTO) */}
-        <section id="como-pedir" className="py-12 sm:py-16 bg-white border-t border-stone-200/70">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
-            <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#2E1609]">
-              Como pedir
-            </h2>
+        {/* COMO PEDIR (BENTO LIMPO) */}
+        <section id="como-pedir" className="py-14 sm:py-20 bg-white border-t border-[#2E1609]/[0.06]">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-8">
+            <div className="space-y-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B57D40] block">
+                Simples e transparente
+              </span>
+              <h2 className="font-serif text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.02em]">
+                Como fazer seu pedido
+              </h2>
+            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="p-5 rounded-2xl bg-[#FAF7F3] border border-stone-200/80 space-y-1.5">
-                <span className="text-xs font-bold text-[#8A5A2B]">01</span>
-                <h3 className="font-semibold text-sm text-[#2E1609]">Monte seu pedido</h3>
-                <p className="text-xs text-stone-600 leading-relaxed">
-                  Escolha os sabores de doces ou personalize seu bolo direto no cardápio.
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-[#FAF7F3] border border-stone-200/80 space-y-1.5">
-                <span className="text-xs font-bold text-[#8A5A2B]">02</span>
-                <h3 className="font-semibold text-sm text-[#2E1609]">Agende e pague o sinal</h3>
-                <p className="text-xs text-stone-600 leading-relaxed">
-                  Escolha data e horário na sacola. Encomendas reservam a data com 50% de sinal via Pix.
-                </p>
-              </div>
-
-              <div className="p-5 rounded-2xl bg-[#FAF7F3] border border-stone-200/80 space-y-1.5">
-                <span className="text-xs font-bold text-[#8A5A2B]">03</span>
-                <h3 className="font-semibold text-sm text-[#2E1609]">Retire no ateliê</h3>
-                <p className="text-xs text-stone-600 leading-relaxed">
-                  No dia combinado, sua encomenda estará pronta para retirada em Umuarama - PR.
-                </p>
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5">
+              {[
+                {
+                  step: '01',
+                  title: 'Monte seu pedido',
+                  desc: 'Escolha seus sabores favoritos de doces ou personalize massa, recheio e decoração do bolo.',
+                },
+                {
+                  step: '02',
+                  title: 'Agende e reserve',
+                  desc: 'Selecione a data e horário na sacola. Encomendas reservam a agenda com 50% de sinal via Pix ou cartão.',
+                },
+                {
+                  step: '03',
+                  title: 'Retire no ateliê',
+                  desc: 'Tudo é preparado próximo ao evento e entregue fresquinho na hora marcada em Umuarama - PR.',
+                },
+              ].map((item) => (
+                <div
+                  key={item.step}
+                  className="p-6 rounded-[24px] bg-[#FAF7F2] border border-[#2E1609]/[0.06] space-y-3"
+                >
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white border border-[#2E1609]/[0.08] text-[11px] font-semibold text-[#9B6B36] tabular-nums shadow-[0_1px_2px_rgba(46,22,9,0.04)]">
+                    {item.step}
+                  </span>
+                  <h3 className="font-semibold text-[15px] tracking-[-0.01em] text-[#241208]">
+                    {item.title}
+                  </h3>
+                  <p className="text-[13px] text-[#6A5545] leading-relaxed">
+                    {item.desc}
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
         </section>
       </main>
 
-      {/* Barra flutuante da sacola no celular */}
+      {/* Cápsula flutuante da sacola no celular */}
       {totalCartItems > 0 && (
-        <div className="fixed bottom-3 left-3 right-3 z-40 sm:hidden">
+        <div className="fixed bottom-4 left-4 right-4 z-40 sm:hidden">
           <button
             type="button"
             onClick={() => {
               setCartCheckoutStep('cart');
               setIsCartOpen(true);
             }}
-            className="w-full px-4 py-3.5 rounded-2xl bg-[#2E1609] text-white shadow-xl flex items-center justify-between active:scale-[0.99] cursor-pointer"
+            className="w-full px-4 py-3.5 rounded-full apple-glass-dark text-white border border-white/10 shadow-[0_14px_32px_rgba(24,10,4,0.4)] flex items-center justify-between active:scale-[0.98] transition-transform cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
-              <div className="w-7 h-7 rounded-full bg-[#C69255] text-white text-xs font-bold flex items-center justify-center tabular-nums">
+              <span className="min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#C69255] text-white text-xs font-bold flex items-center justify-center tabular-nums">
                 {totalCartItems}
-              </div>
-              <span className="text-sm font-semibold">Ver sacola</span>
+              </span>
+              <span className="text-sm font-semibold tracking-[-0.01em]">Ver sacola</span>
             </div>
-            <span className="text-sm font-bold tabular-nums">
+            <span className="text-sm font-semibold tabular-nums pr-1">
               {formatCurrency(cartTotal)}
             </span>
           </button>

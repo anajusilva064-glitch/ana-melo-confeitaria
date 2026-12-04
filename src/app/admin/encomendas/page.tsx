@@ -76,27 +76,28 @@ export default function AdminEncomendasPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#3D1F0D]">
-            Gestão de Encomendas: Doces de Festa e Bolos
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
+            Sabores & Opções
           </h1>
-          <p className="text-xs sm:text-sm text-[#7A5A43] mt-1">
-            Cadastre os sabores de doces tradicionais, doces gourmet, forminhas, massas e recheios disponíveis para o cliente montar no pedido.
+          <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
+            Sabores de doces tradicionais, gourmet, finos, massas e recheios disponíveis no montador.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={openNewModal}
-          className="px-4 py-2.5 rounded-xl bg-[#3D1F0D] hover:bg-[#2C1407] text-[#FAF7F3] text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-xs transition-colors self-start sm:self-auto cursor-pointer"
+          className="px-4.5 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] self-start sm:self-auto cursor-pointer"
         >
-          <Plus className="w-4 h-4" />
-          <span>Cadastrar Opção / Sabor</span>
+          <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
+          <span>Novo Sabor / Opção</span>
         </button>
       </div>
 
       {/* Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-[#E8D5C4]">
+      <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.type;
           const count = customOptions.filter((o) => o.type === tab.type).length;
@@ -104,15 +105,20 @@ export default function AdminEncomendasPage() {
           return (
             <button
               key={tab.type}
+              type="button"
               onClick={() => setActiveTab(tab.type)}
-              className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-all ${
+              className={`px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
                 isActive
-                  ? 'bg-[#3D1F0D] text-[#FAF7F3] shadow-xs'
-                  : 'bg-white hover:bg-[#FAF7F3] text-[#5A3821] border border-[#D5BFA8]'
+                  ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.18)]'
+                  : 'bg-white hover:bg-[#FAF7F2] text-[#665141] border border-[#2E1609]/[0.08]'
               }`}
             >
               <span>{tab.label}</span>
-              <span className={`ml-2 px-1.5 py-0.5 rounded-full text-[10px] ${isActive ? 'bg-white/20 text-white' : 'bg-[#FAF7F3] text-[#7A5A43]'}`}>
+              <span
+                className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-[#FAF7F2] text-[#8E7765]'
+                }`}
+              >
                 {count}
               </span>
             </button>
@@ -125,46 +131,54 @@ export default function AdminEncomendasPage() {
         {filteredOptions.map((opt) => (
           <div
             key={opt.id}
-            className="p-5 rounded-2xl bg-white border border-[#E8D5C4] shadow-2xs flex flex-col justify-between space-y-4"
+            className="p-5 rounded-[22px] apple-card apple-card-hover flex flex-col justify-between space-y-4"
           >
             <div>
               <div className="flex items-start justify-between gap-2">
-                <h3 className="font-serif text-sm sm:text-base font-bold text-[#3D1F0D]">
+                <h3 className="font-serif text-[15px] sm:text-base font-semibold text-[#241208]">
                   {opt.name}
                 </h3>
-                <span className="text-xs font-bold text-[#C69255] font-sans shrink-0">
+                <span className="text-xs font-semibold text-[#9B6B36] tabular-nums shrink-0">
                   {opt.extraPrice > 0 ? `+ ${formatCurrency(opt.extraPrice)}` : 'Incluso'}
                 </span>
               </div>
               {opt.description && (
-                <p className="text-xs text-[#7A5A43] mt-1.5 leading-relaxed">
+                <p className="text-xs text-[#7A6353] mt-1.5 leading-relaxed">
                   {opt.description}
                 </p>
               )}
             </div>
 
-            <div className="pt-3 border-t border-[#F2E8DF] flex items-center justify-between">
+            <div className="pt-3 border-t border-[#2E1609]/[0.06] flex items-center justify-between">
               <button
+                type="button"
                 onClick={() => updateCustomOption(opt.id, { isAvailable: !opt.isAvailable })}
-                className={`text-xs font-semibold ${
-                  opt.isAvailable ? 'text-[#3D1F0D]' : 'text-stone-400'
+                className={`inline-flex items-center gap-1.5 text-xs font-medium cursor-pointer ${
+                  opt.isAvailable ? 'text-emerald-700' : 'text-[#9A8472]'
                 }`}
               >
-                {opt.isAvailable ? '● Disponível para Pedidos' : '○ Pausado / Esgotado'}
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    opt.isAvailable ? 'bg-emerald-500' : 'bg-stone-300'
+                  }`}
+                />
+                <span>{opt.isAvailable ? 'Disponível' : 'Pausado'}</span>
               </button>
 
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <button
+                  type="button"
                   onClick={() => openEditModal(opt)}
-                  className="p-1.5 rounded-lg bg-[#FAF7F3] hover:bg-[#EFE4D8] text-[#3D1F0D]"
+                  className="p-1.5 rounded-full bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#241208] border border-[#2E1609]/[0.07] cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     if (confirm(`Excluir opção "${opt.name}"?`)) deleteCustomOption(opt.id);
                   }}
-                  className="p-1.5 rounded-lg bg-[#FAF7F3] hover:bg-rose-100 text-[#7A5A43] hover:text-rose-600"
+                  className="p-1.5 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-[#8E7765] hover:text-rose-600 border border-[#2E1609]/[0.07] cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>

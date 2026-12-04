@@ -29,44 +29,47 @@ export default function ProductCard({ product }: { product: Product }) {
   return (
     <div
       onClick={handleAdd}
-      className="group bg-white rounded-2xl overflow-hidden border border-stone-200/90 hover:border-[#C69255] transition-all flex flex-row sm:flex-col justify-between cursor-pointer active:scale-[0.99]"
+      className="group apple-card apple-card-hover rounded-[24px] overflow-hidden flex flex-row sm:flex-col justify-between cursor-pointer active:scale-[0.99]"
     >
-      {/* Imagem: compacta à esquerda no celular, topo em destaque no desktop */}
-      <div className="relative w-28 sm:w-full sm:aspect-4/3 shrink-0 overflow-hidden bg-[#F7F2EC]">
+      {/* Imagem: compacta à esquerda no celular, destaque limpo no desktop */}
+      <div className="relative w-28 sm:w-full sm:aspect-4/3 shrink-0 overflow-hidden bg-[#F4EEE6]">
         <img
           src={product.imageUrl}
           alt={product.name}
-          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+          className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500 ease-out"
           loading="lazy"
         />
 
         {product.highlightBadge && (
-          <span className="hidden sm:inline-block absolute top-3 left-3 px-2.5 py-1 rounded-full text-[10px] font-semibold bg-white/95 text-[#2E1609] shadow-2xs">
+          <span className="hidden sm:inline-flex items-center absolute top-3.5 left-3.5 px-3 py-1 rounded-full text-[11px] font-medium bg-white/85 backdrop-blur-md text-[#241208] ring-1 ring-black/[0.06] shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
             {product.highlightBadge}
           </span>
         )}
       </div>
 
       {/* Conteúdo */}
-      <div className="p-3.5 sm:p-5 flex-1 flex flex-col justify-between gap-3 min-w-0">
-        <div className="space-y-1">
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="font-serif text-sm sm:text-base font-bold text-[#2E1609] group-hover:text-[#8A5A2B] transition-colors line-clamp-2 leading-snug">
-              {product.name}
-            </h3>
-          </div>
-          <p className="text-[11px] sm:text-xs text-stone-500 line-clamp-2 leading-relaxed">
+      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between gap-3.5 min-w-0">
+        <div className="space-y-1.5">
+          {product.highlightBadge && (
+            <span className="sm:hidden inline-block text-[10px] font-semibold uppercase tracking-[0.06em] text-[#A87236]">
+              {product.highlightBadge}
+            </span>
+          )}
+          <h3 className="font-serif text-[15px] sm:text-[18px] font-semibold text-[#241208] group-hover:text-[#8A5A2B] transition-colors line-clamp-2 leading-snug tracking-[-0.01em]">
+            {product.name}
+          </h3>
+          <p className="text-xs text-[#725E4F] line-clamp-2 leading-relaxed">
             {product.description}
           </p>
         </div>
 
         {/* Preço + Ação */}
-        <div className="pt-2.5 sm:pt-3.5 border-t border-stone-100 flex items-center justify-between gap-2">
+        <div className="pt-3 sm:pt-3.5 border-t border-[#2E1609]/[0.06] flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <span className="text-[10px] text-stone-400 block leading-none">
+            <span className="text-[10px] font-medium text-[#96806D] block leading-none">
               {product.isCustomOrder ? 'A partir de' : 'Pronta entrega'}
             </span>
-            <span className="text-sm sm:text-base font-bold text-[#2E1609] tabular-nums block mt-0.5">
+            <span className="text-[15px] sm:text-[17px] font-semibold text-[#241208] tabular-nums tracking-[-0.02em] block mt-1">
               {formatCurrency(product.price)}
             </span>
           </div>
@@ -77,17 +80,17 @@ export default function ProductCard({ product }: { product: Product }) {
               e.stopPropagation();
               handleAdd();
             }}
-            className={`px-3 sm:px-4 py-2 rounded-xl font-semibold text-xs flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer ${
+            className={`px-3.5 sm:px-4 py-2 rounded-full font-medium text-xs flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
               product.isCustomOrder
-                ? 'bg-[#2E1609] hover:bg-[#4A2810] text-white'
+                ? 'bg-[#241208] hover:bg-[#3A1E0E] text-white shadow-[0_2px_8px_rgba(36,18,8,0.16)]'
                 : justAdded
                 ? 'bg-emerald-600 text-white'
-                : 'bg-[#FAF7F3] hover:bg-[#EFE4D8] text-[#2E1609] border border-[#D5BFA8]'
+                : 'bg-[#FAF6F0] hover:bg-[#EFE6DA] text-[#241208] border border-[#2E1609]/[0.1]'
             }`}
           >
             {product.isCustomOrder ? (
               <>
-                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#DDA96D]" />
                 <span>Montar</span>
               </>
             ) : justAdded ? (

@@ -471,32 +471,32 @@ export default function WeeklyProductionTodo() {
   const isCurrentWeek = weekStartStr === currentWeekMondayStr;
 
   return (
-    <section className="rounded-xl bg-white border border-stone-200/90 overflow-hidden">
+    <section className="rounded-[24px] apple-card overflow-hidden">
       {/* Cabeçalho limpo */}
-      <div className="p-4 sm:p-5 border-b border-stone-200/80 space-y-3.5">
+      <div className="p-5 sm:p-6 border-b border-[#2E1609]/[0.06] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 flex-wrap">
-            <h2 className="text-base font-semibold text-stone-900">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#241208]">
               Produção da semana
             </h2>
 
             {/* Navegador Semanal */}
-            <div className="inline-flex items-center rounded-lg border border-stone-200 bg-stone-50/70 p-0.5">
+            <div className="inline-flex items-center rounded-full border border-[#2E1609]/[0.08] bg-[#FAF7F2] p-0.5">
               <button
                 type="button"
                 onClick={handlePrevWeek}
-                className="p-1 rounded-md text-stone-600 hover:bg-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-[#6A5545] hover:bg-white hover:text-[#241208] transition-colors cursor-pointer"
                 title="Semana anterior"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
-              <span className="px-2.5 text-xs font-medium text-stone-700 tabular-nums">
+              <span className="px-2.5 text-xs font-medium text-[#241208] tabular-nums">
                 {weekDays[0].shortDate} – {weekDays[6].shortDate}
               </span>
               <button
                 type="button"
                 onClick={handleNextWeek}
-                className="p-1 rounded-md text-stone-600 hover:bg-white transition-colors cursor-pointer"
+                className="p-1.5 rounded-full text-[#6A5545] hover:bg-white hover:text-[#241208] transition-colors cursor-pointer"
                 title="Próxima semana"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -507,7 +507,7 @@ export default function WeeklyProductionTodo() {
               <button
                 type="button"
                 onClick={handleGoCurrentWeek}
-                className="px-2.5 py-1 rounded-lg text-xs font-medium text-stone-600 hover:text-stone-900 border border-stone-200 hover:bg-stone-50 transition-colors cursor-pointer"
+                className="px-3 py-1 rounded-full text-xs font-medium text-[#6A5545] hover:text-[#241208] border border-[#2E1609]/[0.08] hover:bg-[#FAF7F2] transition-colors cursor-pointer"
               >
                 Hoje
               </button>
@@ -519,16 +519,16 @@ export default function WeeklyProductionTodo() {
             <button
               type="button"
               onClick={() => setIsPasteModalOpen(true)}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <ClipboardPaste className="w-3.5 h-3.5 text-stone-500" />
+              <ClipboardPaste className="w-3.5 h-3.5 text-[#8A6D53]" />
               <span>Importar</span>
             </button>
 
             <button
               type="button"
               onClick={handleCopyForWhatsApp}
-              className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-50 text-stone-700 border border-stone-200 text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               {copiedWhatsApp ? (
                 <>
@@ -537,7 +537,7 @@ export default function WeeklyProductionTodo() {
                 </>
               ) : (
                 <>
-                  <Copy className="w-3.5 h-3.5 text-stone-500" />
+                  <Copy className="w-3.5 h-3.5 text-[#8A6D53]" />
                   <span>Copiar</span>
                 </>
               )}
@@ -547,7 +547,7 @@ export default function WeeklyProductionTodo() {
               <button
                 type="button"
                 onClick={() => clearCompletedProductionTasks(weekDateStrings)}
-                className="px-3 py-1.5 rounded-lg bg-white hover:bg-rose-50 text-stone-500 hover:text-rose-700 border border-stone-200 hover:border-rose-200 text-xs font-medium transition-colors cursor-pointer"
+                className="px-3.5 py-1.5 rounded-full bg-white hover:bg-rose-50 text-[#7A6353] hover:text-rose-700 border border-[#2E1609]/[0.1] hover:border-rose-200 text-xs font-medium transition-colors cursor-pointer"
               >
                 Limpar feitas ({completedWeekTasks})
               </button>
@@ -558,18 +558,18 @@ export default function WeeklyProductionTodo() {
         {/* Progresso + Filtros */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-1 sm:max-w-xs">
-            <div className="flex-1 h-1.5 rounded-full bg-stone-100 overflow-hidden">
+            <div className="flex-1 h-1.5 rounded-full bg-[#EFE8DF] overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#3D1F0D] transition-all duration-300"
+                className="h-full rounded-full bg-[#C69255] transition-all duration-300"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
-            <span className="text-xs font-medium text-stone-500 tabular-nums whitespace-nowrap">
+            <span className="text-xs font-medium text-[#7A6353] tabular-nums whitespace-nowrap">
               {completedWeekTasks}/{totalWeekTasks}
             </span>
           </div>
 
-          <div className="inline-flex items-center gap-0.5 bg-stone-100 p-0.5 rounded-lg self-start sm:self-auto">
+          <div className="inline-flex items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-full self-start sm:self-auto">
             {(
               [
                 { id: 'all', label: 'Semana' },
@@ -581,10 +581,10 @@ export default function WeeklyProductionTodo() {
                 key={opt.id}
                 type="button"
                 onClick={() => setFilterMode(opt.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
                   filterMode === opt.id
-                    ? 'bg-white text-stone-900 shadow-2xs'
-                    : 'text-stone-500 hover:text-stone-800'
+                    ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                    : 'text-[#7A6353] hover:text-[#241208]'
                 }`}
               >
                 {opt.label}
@@ -595,7 +595,7 @@ export default function WeeklyProductionTodo() {
       </div>
 
       {/* Grade dos Dias da Semana */}
-      <div className="p-4 sm:p-5 bg-[#FAF8F5]/60">
+      <div className="p-4 sm:p-5 bg-[#FAF7F2]/70">
         {visibleDays.length === 0 ? (
           <div className="py-8 text-center space-y-1.5">
             <p className="text-xs font-medium text-stone-600">

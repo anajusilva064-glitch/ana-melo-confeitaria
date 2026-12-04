@@ -12,11 +12,11 @@ export default function Navbar() {
   const totalItems = cart.reduce((acc, item) => acc + item.quantity, 0);
 
   return (
-    <header className="sticky top-0 z-40 w-full bg-white/95 backdrop-blur-md border-b border-stone-200/80">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+    <header className="sticky top-0 z-40 w-full apple-glass border-b border-[#2E1609]/[0.07]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
         {/* Marca */}
-        <Link href="/" className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-full overflow-hidden border border-stone-200 bg-white shrink-0">
+        <Link href="/" className="group flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shrink-0 shadow-[0_1px_3px_rgba(46,22,9,0.08)] group-hover:ring-[#C69255]/50 transition-all">
             <img
               src="/icon.jpg"
               alt={settings.storeName}
@@ -24,53 +24,59 @@ export default function Navbar() {
             />
           </div>
           <div className="min-w-0">
-            <span className="font-serif text-base sm:text-lg font-bold tracking-tight text-[#2E1609] block leading-tight truncate">
+            <span className="font-serif text-[17px] sm:text-lg font-semibold tracking-[-0.015em] text-[#241208] block leading-tight truncate">
               {settings.storeName}
             </span>
-            <span className="text-[10px] text-[#8C6D53] font-medium block leading-none mt-0.5">
-              Umuarama - PR
+            <span className="text-[10px] tracking-[0.06em] uppercase text-[#8C6D53] font-medium block leading-none mt-1">
+              Umuarama · PR
             </span>
           </div>
         </Link>
 
         {/* Navegação Desktop */}
-        <nav className="hidden md:flex items-center gap-7 text-xs font-medium text-stone-600">
-          <Link href="#cardapio" className="hover:text-[#2E1609] transition-colors">
+        <nav className="hidden md:flex items-center gap-1 text-[13px] font-medium text-[#5E4A3B]">
+          <Link
+            href="#cardapio"
+            className="px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
+          >
             Cardápio
           </Link>
-          <Link href="#como-pedir" className="hover:text-[#2E1609] transition-colors">
+          <Link
+            href="#como-pedir"
+            className="px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
+          >
             Como pedir
           </Link>
           <a
             href={settings.instagramUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex items-center gap-1.5 text-stone-600 hover:text-[#2E1609] transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
           >
-            <InstagramIcon className="w-3.5 h-3.5 text-[#C69255]" />
+            <InstagramIcon className="w-3.5 h-3.5 text-[#B88346]" />
             <span>Instagram</span>
-            <ArrowUpRight className="w-3 h-3 opacity-60" />
+            <ArrowUpRight className="w-3 h-3 opacity-50" />
           </a>
         </nav>
 
-        {/* Botão Sacola */}
+        {/* Botão Sacola (Pill estilo Apple) */}
         <button
           type="button"
           onClick={() => {
             setCartCheckoutStep('cart');
             setIsCartOpen(true);
           }}
-          className="relative flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] text-white font-medium text-xs transition-colors active:scale-98 cursor-pointer shrink-0"
+          className="relative flex items-center gap-2 px-4 sm:px-4.5 py-2 rounded-full bg-[#241208] hover:bg-[#3A1D0D] text-white font-medium text-xs transition-all active:scale-[0.97] shadow-[0_2px_10px_rgba(36,18,8,0.18)] cursor-pointer shrink-0"
         >
-          <ShoppingBag className="w-4 h-4 text-[#C69255]" />
+          <ShoppingBag className="w-3.5 h-3.5 text-[#D8A972]" />
           <span>Sacola</span>
           {totalItems > 0 && (
-            <span className="px-1.5 py-0.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums leading-none">
+            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
               {totalItems}
             </span>
           )}
           {cartTotal > 0 && (
-            <span className="hidden sm:inline text-[11px] text-[#E8D5C4] tabular-nums pl-1 border-l border-white/15">
+            <span className="hidden sm:inline text-[11px] text-[#E6D3BF] tabular-nums pl-2 border-l border-white/15">
               {formatCurrency(cartTotal)}
             </span>
           )}

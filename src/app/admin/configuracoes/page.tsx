@@ -327,11 +327,11 @@ export default function AdminConfiguracoesPage() {
     <div className="space-y-6 max-w-4xl pb-16">
       {/* Header */}
       <div>
-        <h1 className="font-serif text-2xl sm:text-3xl font-bold text-[#2E1609]">
-          Configurações da Confeitaria
+        <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
+          Configurações
         </h1>
-        <p className="text-xs sm:text-sm text-[#7A5A43] mt-1">
-          Ajuste as informações da empresa, formas de pagamento direto (Pix e Cartão), regras de sinal de 50%, prazos de produção e bloqueio de agenda por capacidade esgotada.
+        <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
+          Dados da confeitaria, pagamentos (Pix e Cartão), sinal de 50%, WhatsApp e acessos do painel.
         </p>
       </div>
 

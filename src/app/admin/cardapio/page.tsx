@@ -2,19 +2,9 @@
 
 import React, { useState } from 'react';
 import { useStore } from '@/context/StoreContext';
-import { Product, Category } from '@/types';
+import { Product } from '@/types';
 import { formatCurrency } from '@/lib/utils';
-import {
-  Plus,
-  Pencil,
-  Trash2,
-  Check,
-  X,
-  Sparkles,
-  Search,
-  Filter,
-  Image as ImageIcon,
-} from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Search } from 'lucide-react';
 
 export default function AdminCardapioPage() {
   const {
@@ -30,11 +20,9 @@ export default function AdminCardapioPage() {
   const [search, setSearch] = useState('');
   const [selectedCatId, setSelectedCatId] = useState<string>('all');
 
-  // Modal de Produto
   const [isProductModalOpen, setIsProductModalOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
 
-  // Form de Produto
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [description, setDescription] = useState('');
@@ -44,7 +32,6 @@ export default function AdminCardapioPage() {
   const [stock, setStock] = useState('10');
   const [highlightBadge, setHighlightBadge] = useState('');
 
-  // Modal de Nova Categoria
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
 
@@ -140,31 +127,33 @@ export default function AdminCardapioPage() {
   return (
     <div className="space-y-6">
       {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-2xl sm:text-3xl font-bold text-stone-900">
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
             Cardápio & Produtos
           </h1>
-          <p className="text-xs sm:text-sm text-stone-500 mt-1">
+          <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
             Cadastre, edite e organize os doces pronta entrega e bolos sob encomenda.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => setIsCatModalOpen(true)}
-            className="px-3.5 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-700 text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            className="px-4 py-2.5 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5 text-rose-500" />
+            <Plus className="w-3.5 h-3.5 text-[#B57D40]" />
             <span>Nova Categoria</span>
           </button>
 
           <button
+            type="button"
             onClick={openNewProductModal}
-            className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors"
+            className="px-4.5 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Adicionar Doce / Produto</span>
+            <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
+            <span>Novo Produto</span>
           </button>
         </div>
       </div>
@@ -172,20 +161,20 @@ export default function AdminCardapioPage() {
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3">
         <div className="relative flex-1 w-full">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-[#9A8472] absolute left-4 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             placeholder="Buscar por nome do doce ou ingrediente..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+            className="w-full pl-10 pr-4 py-2.5 rounded-full apple-input text-xs sm:text-sm text-[#241208] placeholder:text-[#A38E7C]"
           />
         </div>
 
         <select
           value={selectedCatId}
           onChange={(e) => setSelectedCatId(e.target.value)}
-          className="w-full sm:w-56 px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm focus:outline-hidden focus:border-rose-500 font-medium text-stone-700"
+          className="w-full sm:w-60 px-4 py-2.5 rounded-full apple-input text-xs sm:text-sm font-medium text-[#241208]"
         >
           <option value="all">Todas as Categorias ({products.length})</option>
           {categories.map((c) => (
@@ -196,44 +185,43 @@ export default function AdminCardapioPage() {
         </select>
       </div>
 
-      {/* Products Table / Cards */}
-      <div className="bg-white rounded-2xl border border-stone-200 shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-stone-100 flex items-center justify-between text-xs font-semibold text-stone-500">
-          <span>{filteredProducts.length} PRODUTO(S) ENCONTRADO(S)</span>
+      {/* Products List */}
+      <div className="apple-card rounded-[24px] overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-[#2E1609]/[0.06] bg-[#FAF7F2]/60 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-[#8E7765]">
+          <span>{filteredProducts.length} produto(s)</span>
         </div>
 
-        <div className="divide-y divide-stone-100">
+        <div className="divide-y divide-[#2E1609]/[0.06]">
           {filteredProducts.map((product) => {
             const cat = categories.find((c) => c.id === product.categoryId);
 
             return (
               <div
                 key={product.id}
-                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-stone-50/70 transition-colors"
+                className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF7F2]/60 transition-colors"
               >
-                {/* Image and Basic Info */}
-                <div className="flex items-center gap-4">
+                <div className="flex items-center gap-4 min-w-0">
                   <img
                     src={product.imageUrl}
                     alt={product.name}
-                    className="w-16 h-16 rounded-xl object-cover border border-stone-200 shrink-0 bg-rose-50"
+                    className="w-16 h-16 rounded-2xl object-cover ring-1 ring-[#2E1609]/[0.08] shrink-0 bg-[#F4EEE6]"
                   />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="font-serif text-sm sm:text-base font-bold text-stone-900">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-serif text-[15px] sm:text-base font-semibold text-[#241208] leading-snug">
                         {product.name}
                       </h3>
                       {product.highlightBadge && (
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-600 border border-rose-100">
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF2E6] text-[#9B6B36] border border-[#EED9BD]">
                           {product.highlightBadge}
                         </span>
                       )}
                     </div>
-                    <p className="text-xs text-stone-500 line-clamp-1 max-w-md mt-0.5">
+                    <p className="text-xs text-[#7A6353] line-clamp-1 max-w-md mt-0.5">
                       {product.description}
                     </p>
-                    <div className="flex items-center gap-2 mt-1 text-[11px] text-stone-400">
-                      <span className="font-medium text-stone-600">{cat?.name || 'Sem Categoria'}</span>
+                    <div className="flex items-center gap-2 mt-1 text-[11px] text-[#9A8472]">
+                      <span className="font-medium text-[#5E4A3B]">{cat?.name || 'Sem Categoria'}</span>
                       <span>•</span>
                       <span>
                         {product.isCustomOrder ? 'Sob Encomenda' : `Estoque: ${product.stock ?? 0} un.`}
@@ -242,40 +230,47 @@ export default function AdminCardapioPage() {
                   </div>
                 </div>
 
-                {/* Price and Actions */}
                 <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
                   <div className="text-right">
-                    <span className="text-base font-bold text-stone-900 font-sans">
+                    <span className="text-base font-semibold text-[#241208] tabular-nums block">
                       {formatCurrency(product.price)}
                     </span>
                     <button
+                      type="button"
                       onClick={() => updateProduct(product.id, { isAvailable: !product.isAvailable })}
-                      className={`block text-[11px] font-semibold mt-0.5 ${
-                        product.isAvailable ? 'text-emerald-600' : 'text-stone-400'
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-medium mt-0.5 cursor-pointer ${
+                        product.isAvailable ? 'text-emerald-700' : 'text-[#9A8472]'
                       }`}
                     >
-                      {product.isAvailable ? '● Disponível' : '○ Oculto na Loja'}
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          product.isAvailable ? 'bg-emerald-500' : 'bg-stone-300'
+                        }`}
+                      />
+                      <span>{product.isAvailable ? 'Disponível' : 'Oculto na Loja'}</span>
                     </button>
                   </div>
 
                   <div className="flex items-center gap-1.5">
                     <button
+                      type="button"
                       onClick={() => openEditProductModal(product)}
-                      className="p-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 transition-colors"
+                      className="p-2 rounded-full bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#241208] border border-[#2E1609]/[0.07] transition-colors cursor-pointer"
                       title="Editar"
                     >
-                      <Pencil className="w-4 h-4" />
+                      <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
+                      type="button"
                       onClick={() => {
                         if (confirm(`Tem certeza que deseja excluir "${product.name}"?`)) {
                           deleteProduct(product.id);
                         }
                       }}
-                      className="p-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 transition-colors"
+                      className="p-2 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-[#7A6353] hover:text-rose-600 border border-[#2E1609]/[0.07] transition-colors cursor-pointer"
                       title="Excluir"
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
@@ -285,17 +280,18 @@ export default function AdminCardapioPage() {
         </div>
       </div>
 
-      {/* Modal de Produto (Novo / Editar) */}
+      {/* Modal de Produto */}
       {isProductModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-            <div className="p-5 bg-rose-50 border-b border-rose-100 flex items-center justify-between">
-              <h2 className="font-serif text-lg font-bold text-stone-900">
-                {editingProduct ? 'Editar Doce / Produto' : 'Cadastrar Novo Doce'}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#160B05]/55 backdrop-blur-sm">
+          <div className="w-full max-w-lg bg-white rounded-[28px] shadow-[0_24px_64px_rgba(22,11,5,0.3)] border border-[#2E1609]/[0.08] overflow-hidden max-h-[90vh] flex flex-col">
+            <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] flex items-center justify-between">
+              <h2 className="text-base font-semibold tracking-[-0.015em] text-[#241208]">
+                {editingProduct ? 'Editar Produto' : 'Cadastrar Novo Produto'}
               </h2>
               <button
+                type="button"
                 onClick={() => setIsProductModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-white hover:bg-rose-100 flex items-center justify-center text-stone-600"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.08] flex items-center justify-center text-[#5E4A3B] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -303,24 +299,24 @@ export default function AdminCardapioPage() {
 
             <form onSubmit={handleSaveProduct} className="p-6 overflow-y-auto space-y-4 text-xs">
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">Nome do Produto *</label>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">Nome do Produto *</label>
                 <input
                   type="text"
                   required
                   placeholder="Ex: Bolo Vulcão de Ninho com Nutella"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Categoria *</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Categoria *</label>
                   <select
                     value={categoryId}
                     onChange={(e) => setCategoryId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
                   >
                     {categories.map((c) => (
                       <option key={c.id} value={c.id}>
@@ -331,61 +327,61 @@ export default function AdminCardapioPage() {
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Preço (R$) *</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Preço (R$) *</label>
                   <input
                     type="text"
                     required
                     placeholder="Ex: 24.50"
                     value={price}
                     onChange={(e) => setPrice(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208] tabular-nums"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">Descrição Atraente</label>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">Descrição</label>
                 <textarea
                   rows={2}
                   placeholder="Descreva as camadas, recheios nobres e sabor..."
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
-                  className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
                 />
               </div>
 
               <div>
-                <label className="block font-semibold text-stone-700 mb-1">URL da Imagem / Foto</label>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">URL da Imagem / Foto</label>
                 <input
                   type="url"
                   placeholder="https://exemplo.com/foto-doce.jpg"
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
                 />
-                <span className="text-[10px] text-stone-400 mt-1 block">
-                  Dica: Deixe em branco para usar uma foto gourmet padrão do sistema.
+                <span className="text-[11px] text-[#9A8472] mt-1 block">
+                  Deixe em branco para usar uma imagem padrão do sistema.
                 </span>
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-1">
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">Badge Especial</label>
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">Selo de Destaque</label>
                   <input
                     type="text"
-                    placeholder="Ex: Mais Vendido, Novidade..."
+                    placeholder="Ex: Mais Vendido"
                     value={highlightBadge}
                     onChange={(e) => setHighlightBadge(e.target.value)}
-                    className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-xs"
+                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
                   />
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-stone-700 mb-1">
+                  <label className="block font-medium text-[#5E4A3B] mb-1.5">
                     {isCustomOrder ? 'Tipo de Produto' : 'Estoque Pronta Entrega'}
                   </label>
                   {isCustomOrder ? (
-                    <span className="block py-2 text-amber-700 font-semibold text-xs">
+                    <span className="block py-2.5 text-[#9B6B36] font-semibold text-xs">
                       Sob Encomenda (Montador)
                     </span>
                   ) : (
@@ -394,67 +390,74 @@ export default function AdminCardapioPage() {
                       placeholder="Qtd em estoque"
                       value={stock}
                       onChange={(e) => setStock(e.target.value)}
-                      className="w-full px-3.5 py-2 rounded-xl border border-stone-200 text-xs"
+                      className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                     />
                   )}
                 </div>
               </div>
 
-              {/* Seleção do Tipo de Destino: Encomenda vs Pronta Entrega */}
-              <div className="space-y-1.5 pt-1">
-                <label className="block font-semibold text-stone-700 text-xs">
-                  Destino e Fluxo Operacional *
+              <div className="space-y-2 pt-1">
+                <label className="block font-medium text-[#5E4A3B] text-xs">
+                  Fluxo Operacional *
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <label className={`p-3 rounded-xl border flex flex-col gap-1 cursor-pointer transition-all ${
-                    !isCustomOrder ? 'border-[#C69255] bg-amber-50/60 shadow-xs' : 'border-stone-200 bg-white'
-                  }`}>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <label
+                    className={`p-3.5 rounded-2xl border flex flex-col gap-1 cursor-pointer transition-all ${
+                      !isCustomOrder
+                        ? 'border-[#C69255] bg-[#FAF3EA] ring-1 ring-[#C69255]/25'
+                        : 'border-[#2E1609]/[0.1] bg-white hover:bg-[#FAF7F2]'
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <input
                         type="radio"
                         name="flowType"
                         checked={!isCustomOrder}
                         onChange={() => setIsCustomOrder(false)}
-                        className="text-[#C69255] focus:ring-[#C69255]"
+                        className="accent-[#241208]"
                       />
-                      <span className="font-bold text-xs text-stone-900">Pronta Entrega</span>
+                      <span className="font-semibold text-xs text-[#241208]">Pronta Entrega</span>
                     </div>
-                    <span className="text-[10px] text-stone-500 leading-tight">
-                      Cozinha imediata e delivery no horário da loja (ex: fatias, sobremesas, potes).
+                    <span className="text-[10px] text-[#7A6353] leading-snug">
+                      Cozinha imediata e retirada/delivery no dia.
                     </span>
                   </label>
 
-                  <label className={`p-3 rounded-xl border flex flex-col gap-1 cursor-pointer transition-all ${
-                    isCustomOrder ? 'border-[#C69255] bg-amber-50/60 shadow-xs' : 'border-stone-200 bg-white'
-                  }`}>
+                  <label
+                    className={`p-3.5 rounded-2xl border flex flex-col gap-1 cursor-pointer transition-all ${
+                      isCustomOrder
+                        ? 'border-[#C69255] bg-[#FAF3EA] ring-1 ring-[#C69255]/25'
+                        : 'border-[#2E1609]/[0.1] bg-white hover:bg-[#FAF7F2]'
+                    }`}
+                  >
                     <div className="flex items-center gap-2">
                       <input
                         type="radio"
                         name="flowType"
                         checked={isCustomOrder}
                         onChange={() => setIsCustomOrder(true)}
-                        className="text-[#C69255] focus:ring-[#C69255]"
+                        className="accent-[#241208]"
                       />
-                      <span className="font-bold text-xs text-stone-900">Encomenda Agendada</span>
+                      <span className="font-semibold text-xs text-[#241208]">Encomenda</span>
                     </div>
-                    <span className="text-[10px] text-stone-500 leading-tight">
-                      Vai para o Calendário e exige antecedência (ex: bolos decorados e centos de festa).
+                    <span className="text-[10px] text-[#7A6353] leading-snug">
+                      Vai para a Agenda com data marcada.
                     </span>
                   </label>
                 </div>
               </div>
 
-              <div className="pt-4 flex gap-2">
+              <div className="pt-4 flex gap-2.5">
                 <button
                   type="submit"
-                  className="flex-1 py-3 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm shadow-md"
+                  className="flex-1 py-3 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs sm:text-sm shadow-[0_6px_18px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
                 >
-                  {editingProduct ? 'Salvar Alterações' : 'Cadastrar Doce'}
+                  {editingProduct ? 'Salvar Alterações' : 'Cadastrar Produto'}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsProductModalOpen(false)}
-                  className="px-5 py-3 rounded-xl bg-stone-100 text-stone-700 font-semibold text-xs sm:text-sm"
+                  className="px-5 py-3 rounded-full bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#5E4A3B] font-medium text-xs sm:text-sm cursor-pointer"
                 >
                   Cancelar
                 </button>
@@ -466,19 +469,25 @@ export default function AdminCardapioPage() {
 
       {/* Modal de Nova Categoria */}
       {isCatModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/60 backdrop-blur-xs">
-          <div className="w-full max-w-sm bg-white rounded-2xl shadow-2xl overflow-hidden p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-stone-200 pb-2">
-              <h3 className="font-serif text-base font-bold text-stone-900">Nova Categoria</h3>
-              <button onClick={() => setIsCatModalOpen(false)}>
-                <X className="w-4 h-4 text-stone-400" />
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#160B05]/55 backdrop-blur-sm">
+          <div className="w-full max-w-sm bg-white rounded-[26px] shadow-[0_24px_64px_rgba(22,11,5,0.3)] border border-[#2E1609]/[0.08] overflow-hidden p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-[#2E1609]/[0.07] pb-3">
+              <h3 className="text-base font-semibold tracking-[-0.015em] text-[#241208]">
+                Categorias
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsCatModalOpen(false)}
+                className="w-7 h-7 rounded-full hover:bg-[#FAF7F2] flex items-center justify-center text-[#8E7765] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             <form onSubmit={handleAddCategory} className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-stone-700 mb-1">
-                  Nome da Categoria
+                <label className="block text-xs font-medium text-[#5E4A3B] mb-1.5">
+                  Nome da Nova Categoria
                 </label>
                 <input
                   type="text"
@@ -486,40 +495,40 @@ export default function AdminCardapioPage() {
                   placeholder="Ex: Ovos de Páscoa, Tortas Geladas"
                   value={newCatName}
                   onChange={(e) => setNewCatName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs focus:outline-hidden focus:border-rose-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
                 />
               </div>
 
-              <div className="flex gap-2 pt-2">
+              <div className="flex gap-2 pt-1">
                 <button
                   type="submit"
-                  className="flex-1 py-2 rounded-xl bg-rose-500 text-white font-semibold text-xs"
+                  className="flex-1 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs cursor-pointer"
                 >
                   Criar Categoria
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsCatModalOpen(false)}
-                  className="px-3 py-2 rounded-xl bg-stone-100 text-stone-600 text-xs"
+                  className="px-4 py-2.5 rounded-full bg-[#FAF7F2] text-[#5E4A3B] text-xs font-medium cursor-pointer"
                 >
                   Cancelar
                 </button>
               </div>
             </form>
 
-            {/* Lista de categorias existentes */}
-            <div className="pt-3 border-t border-stone-100 space-y-1.5">
-              <span className="text-[11px] font-semibold text-stone-400 block">
-                CATEGORIAS ATIVAS:
+            <div className="pt-3 border-t border-[#2E1609]/[0.06] space-y-1.5">
+              <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#9A8472] block">
+                Categorias ativas
               </span>
               {categories.map((c) => (
-                <div key={c.id} className="flex items-center justify-between text-xs py-1">
+                <div key={c.id} className="flex items-center justify-between text-xs py-1.5 text-[#241208]">
                   <span>{c.name}</span>
                   <button
+                    type="button"
                     onClick={() => {
                       if (confirm(`Excluir categoria "${c.name}"?`)) deleteCategory(c.id);
                     }}
-                    className="text-stone-300 hover:text-rose-500"
+                    className="p-1 rounded-full text-[#B59F8B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

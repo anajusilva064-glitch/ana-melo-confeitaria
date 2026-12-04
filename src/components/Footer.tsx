@@ -10,13 +10,13 @@ export default function Footer() {
   const { settings } = useStore();
 
   return (
-    <footer className="bg-[#2C1407] text-[#D8C4B2] pt-16 pb-12 border-t border-[#4A2810]">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-10 pb-12 border-b border-[#3D1F0D]">
+    <footer className="bg-[#1B0D06] text-[#D8C4B2] pt-16 pb-12 border-t border-white/[0.06]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 pb-12 border-b border-white/[0.08]">
           {/* Brand Info */}
-          <div className="md:col-span-2 space-y-4">
+          <div className="md:col-span-5 space-y-4">
             <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-full overflow-hidden border border-[#5C3317] bg-[#3D1F0D]">
+              <div className="w-11 h-11 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#2A150A] shrink-0">
                 <img
                   src="/logo-dark.jpg"
                   alt="Ana Melo Confeitaria"
@@ -24,46 +24,46 @@ export default function Footer() {
                 />
               </div>
               <div>
-                <span className="font-serif text-xl font-bold text-[#FAF7F3] block">
+                <span className="font-serif text-lg font-semibold text-[#FAF7F2] block leading-tight">
                   {settings.storeName}
                 </span>
-                <span className="text-[10px] text-[#C69255] tracking-widest uppercase font-medium">
+                <span className="text-[10px] text-[#D6A468] tracking-[0.14em] uppercase font-medium block mt-0.5">
                   Confeitaria Artesanal
                 </span>
               </div>
             </div>
-            <p className="text-[#B59F8B] text-xs sm:text-sm max-w-md leading-relaxed font-sans">
-              Produções exclusivas de bolos decorados, brigadeiros nobres e sobremesas finas feitas sob encomenda com ingredientes de altíssima qualidade.
+            <p className="text-[#A89380] text-[13px] max-w-sm leading-relaxed">
+              Bolos comemorativos, brigadeiros gourmet e doces finos preparados sob encomenda com ingredientes selecionados.
             </p>
           </div>
 
           {/* Contact & Address */}
-          <div className="space-y-3">
-            <h3 className="font-serif text-sm font-semibold text-[#FAF7F3] tracking-wide uppercase">
+          <div className="md:col-span-4 space-y-3.5">
+            <h3 className="text-[11px] font-semibold text-[#FAF7F2]/80 tracking-[0.12em] uppercase">
               Ateliê e Retirada
             </h3>
-            <ul className="space-y-2.5 text-xs text-[#B59F8B]">
+            <ul className="space-y-2.5 text-[13px] text-[#A89380]">
               <li className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-[#C69255] shrink-0 mt-0.5" />
+                <MapPin className="w-4 h-4 text-[#D6A468] shrink-0 mt-0.5" />
                 <span>
                   {settings.showExactAddressPublicly
                     ? settings.address
-                    : (settings.publicAddressText || 'Ateliê em Umuarama - PR (Endereço para retirada enviado na confirmação)')}
+                    : settings.publicAddressText || 'Ateliê em Umuarama - PR (Endereço enviado na confirmação)'}
                 </span>
               </li>
               <li className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-[#C69255] shrink-0" />
+                <Phone className="w-4 h-4 text-[#D6A468] shrink-0" />
                 <a
-                  href={`https://wa.me/5544999739472`}
+                  href="https://wa.me/5544999739472"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors tabular-nums"
                 >
                   WhatsApp: {settings.whatsapp}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
-                <InstagramIcon className="w-4 h-4 text-[#C69255] shrink-0" />
+                <InstagramIcon className="w-4 h-4 text-[#D6A468] shrink-0" />
                 <a
                   href={settings.instagramUrl}
                   target="_blank"
@@ -73,27 +73,27 @@ export default function Footer() {
                   {settings.instagram}
                 </a>
               </li>
-              <li className="flex items-start gap-2.5 pt-1 text-[11px] text-[#A68F7B]">
-                <Clock className="w-4 h-4 text-[#C69255] shrink-0 mt-0.5" />
+              <li className="flex items-start gap-2.5 pt-0.5 text-xs text-[#8D7866]">
+                <Clock className="w-4 h-4 text-[#D6A468] shrink-0 mt-0.5" />
                 <span>{settings.businessHours}</span>
               </li>
             </ul>
           </div>
 
           {/* Direct Navigation */}
-          <div className="space-y-3">
-            <h3 className="font-serif text-sm font-semibold text-[#FAF7F3] tracking-wide uppercase">
-              Informações
+          <div className="md:col-span-3 space-y-3.5">
+            <h3 className="text-[11px] font-semibold text-[#FAF7F2]/80 tracking-[0.12em] uppercase">
+              Navegação
             </h3>
-            <ul className="space-y-2 text-xs text-[#B59F8B]">
+            <ul className="space-y-2.5 text-[13px] text-[#A89380]">
               <li>
                 <Link href="#cardapio" className="hover:text-white transition-colors">
                   Cardápio
                 </Link>
               </li>
               <li>
-                <Link href="#encomendas" className="hover:text-white transition-colors">
-                  Encomendas Personalizadas
+                <Link href="#como-pedir" className="hover:text-white transition-colors">
+                  Como pedir
                 </Link>
               </li>
               <li>
@@ -111,11 +111,9 @@ export default function Footer() {
         </div>
 
         {/* Bottom Credits */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-[#8A725E] gap-4">
+        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-[#7D6857] gap-3">
           <p>© 2026 {settings.storeName}. Todos os direitos reservados.</p>
-          <p>
-            Retiradas com agendamento prévio no ateliê em Umuarama - PR.
-          </p>
+          <p>Retiradas com agendamento prévio em Umuarama - PR.</p>
         </div>
       </div>
     </footer>
