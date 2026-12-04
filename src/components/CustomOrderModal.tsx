@@ -428,12 +428,12 @@ export default function CustomOrderModal() {
                   >
                     <motion.button
                       type="button"
-                      onClick={() => handleUpdateSweetQty(flavor, -1)}
+                      onClick={() => handleUpdateSweetQty(flavor, -5)}
                       disabled={qty <= 0}
                       whileTap={{ scale: 0.96 }}
                       transition={fadeTransition}
                       className="flex h-full w-full items-center justify-center text-[#2E1609] disabled:opacity-40 cursor-pointer"
-                      aria-label="Diminuir"
+                      aria-label="Diminuir 5"
                     >
                       <Minus className="w-4 h-4" strokeWidth={2} />
                     </motion.button>
@@ -468,12 +468,12 @@ export default function CustomOrderModal() {
 
                     <motion.button
                       type="button"
-                      onClick={() => handleUpdateSweetQty(flavor, +1)}
+                      onClick={() => handleUpdateSweetQty(flavor, +5)}
                       disabled={qty >= maxSweetQty}
                       whileTap={{ scale: 0.96 }}
                       transition={fadeTransition}
                       className="flex h-full w-full items-center justify-center text-[#2E1609] disabled:opacity-40 cursor-pointer"
-                      aria-label="Aumentar"
+                      aria-label="Aumentar 5"
                     >
                       <Plus className="w-4 h-4" strokeWidth={2} />
                     </motion.button>
