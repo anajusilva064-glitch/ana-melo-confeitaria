@@ -389,8 +389,8 @@ export default function AdminConfiguracoesPage() {
             </div>
 
             <div className="sm:col-span-2 space-y-3 p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4]">
-              <div className="flex items-center justify-between">
-                <div>
+              <div className="flex items-center justify-between gap-4">
+                <div className="min-w-0">
                   <label className="font-semibold text-[#2E1609] text-xs block">
                     Modo Residencial (Privacidade de Endereço)
                   </label>
@@ -398,7 +398,7 @@ export default function AdminConfiguracoesPage() {
                     Oculte a rua e número na loja pública para proteger a residência. O endereço completo só é enviado privadamente na confirmação do pedido pelo WhatsApp.
                   </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer">
+                <label className="relative inline-flex items-center cursor-pointer shrink-0">
                   <input
                     type="checkbox"
                     checked={!formData.showExactAddressPublicly}
@@ -775,14 +775,14 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
 
         {/* REGRA DE ENCOMENDAS: SINAL 50% + 50% NA VÉSPERA */}
         <div className="p-6 rounded-2xl bg-white border border-[#E8D5C4] shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#F2E8DF] pb-3">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-4 h-4 text-[#C69255]" />
+          <div className="flex items-center justify-between gap-4 border-b border-[#F2E8DF] pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldCheck className="w-4 h-4 text-[#C69255] shrink-0" />
               <h2 className="font-serif text-base font-bold text-[#2E1609]">
                 Regra de Sinal (50% no Pedido + 50% na Véspera)
               </h2>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
                 checked={formData.enableHalfDepositForPreOrders}
@@ -1067,14 +1067,14 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
 
         {/* Integração com Planilha do Parceiro (OneDrive / Excel) */}
         <div className="p-6 rounded-2xl bg-white border border-[#D5BFA8] shadow-2xs space-y-4">
-          <div className="flex items-center justify-between border-b border-[#EFE4D8] pb-3">
-            <div className="flex items-center gap-2">
-              <Calendar className="w-4 h-4 text-[#C69255]" />
+          <div className="flex items-center justify-between gap-4 border-b border-[#EFE4D8] pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Calendar className="w-4 h-4 text-[#C69255] shrink-0" />
               <h2 className="font-serif text-base font-bold text-[#2E1609]">
                 Sincronização com Planilha do Parceiro (Excel / OneDrive)
               </h2>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
                 checked={formData.partnerSyncEnabled}

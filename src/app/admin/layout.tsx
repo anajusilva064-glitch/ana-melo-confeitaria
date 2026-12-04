@@ -381,20 +381,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       )}
 
       {/* Área Principal */}
-      <main className="flex-1 min-w-0 overflow-x-hidden bg-[#FAF7F2]">
-        <header className="apple-glass border-b border-[#2E1609]/[0.07] px-4 sm:px-8 h-14 flex items-center justify-between sticky top-0 z-20">
+      <main className="flex-1 min-w-0 overflow-x-clip bg-[#FAF7F2]">
+        <header className="apple-glass border-b border-[#2E1609]/[0.07] px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 sticky top-0 z-20">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              className="md:hidden p-1.5 -ml-1 rounded-full text-[#5A4435] hover:bg-[#2E1609]/[0.06] cursor-pointer"
+              className="md:hidden p-1.5 -ml-1 rounded-full text-[#5A4435] hover:bg-[#2E1609]/[0.06] cursor-pointer shrink-0"
               aria-label="Abrir menu"
             >
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-1.5 text-xs text-[#917B69] truncate">
               <span className="hidden sm:inline font-medium">Painel</span>
-              <ChevronRight className="w-3.5 h-3.5 hidden sm:inline opacity-50" />
+              <ChevronRight className="w-3.5 h-3.5 hidden sm:inline opacity-50 shrink-0" />
               <span className="font-semibold text-[#241208] text-sm sm:text-[13px] tracking-[-0.01em] truncate">
                 {currentSectionLabel}
               </span>
@@ -404,20 +404,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className="flex items-center gap-2.5 shrink-0">
             {currentUser && (
               <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.07] text-xs font-medium text-[#5A4435]">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
                 <span className="max-w-[180px] truncate">
                   {currentUser.full_name || currentUser.email}
                 </span>
               </div>
             )}
 
-            <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shadow-[0_1px_2px_rgba(46,22,9,0.06)]">
+            <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shadow-[0_1px_2px_rgba(46,22,9,0.06)] shrink-0">
               <img src="/icon.png" alt="Ana Melo" className="w-full h-full object-cover" />
             </div>
           </div>
         </header>
 
-        <div className="p-4 sm:p-8 pb-24 md:pb-10 max-w-7xl mx-auto">{children}</div>
+        <div className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-10 max-w-7xl mx-auto">{children}</div>
       </main>
 
       {/* Tab Bar iOS Fixa no Celular */}
@@ -434,23 +434,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <Link
               key={tab.href}
               href={tab.href}
-              className={`relative flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors ${
+              className={`relative flex flex-col items-center justify-center py-1 rounded-xl text-[10px] font-medium transition-colors min-w-0 ${
                 isActive ? 'text-[#241208] font-semibold' : 'text-[#8C7664]'
               }`}
             >
               <div
-                className={`relative px-3 py-0.5 rounded-full transition-colors ${
+                className={`relative px-2.5 py-1 rounded-full transition-colors ${
                   isActive ? 'bg-[#C69255]/15' : ''
                 }`}
               >
                 <Icon className={`w-[18px] h-[18px] ${isActive ? 'text-[#A66F33]' : 'text-[#8C7664]'}`} />
                 {tab.badge > 0 && (
-                  <span className="absolute -top-1 right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#C69255] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-0.5 right-0 min-w-[15px] h-[15px] px-1 rounded-full bg-[#C69255] text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                     {tab.badge}
                   </span>
                 )}
               </div>
-              <span className="mt-0.5">{tab.label}</span>
+              <span className="mt-0.5 truncate">{tab.label}</span>
             </Link>
           );
         })}

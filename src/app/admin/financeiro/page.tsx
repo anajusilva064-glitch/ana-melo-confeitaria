@@ -331,14 +331,14 @@ export default function AdminFinanceiroPage() {
       )}
 
       {/* Cabeçalho + Controles */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em] mr-1">
             Financeiro
           </h1>
 
           {/* Seletor de Mês */}
-          <div className="inline-flex items-center rounded-full border border-[#2E1609]/[0.08] bg-white p-0.5 shadow-[0_1px_2px_rgba(46,22,9,0.03)]">
+          <div className="inline-flex items-center rounded-full border border-[#2E1609]/[0.08] bg-white p-0.5 shadow-[0_1px_2px_rgba(46,22,9,0.03)] shrink-0">
             <button
               type="button"
               onClick={handlePrevMonth}
@@ -347,7 +347,7 @@ export default function AdminFinanceiroPage() {
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-2.5 text-xs font-semibold text-[#241208] min-w-32 text-center">
+            <span className="px-2.5 text-xs font-semibold text-[#241208] min-w-[126px] text-center whitespace-nowrap">
               {MONTH_NAMES[selectedMonth]} {selectedYear}
             </span>
             <button
@@ -364,17 +364,17 @@ export default function AdminFinanceiroPage() {
             <button
               type="button"
               onClick={handleCurrentMonth}
-              className="px-3 py-1.5 rounded-full text-xs font-medium text-[#6A5545] hover:text-[#241208] bg-white border border-[#2E1609]/[0.08] transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-full text-xs font-medium text-[#6A5545] hover:text-[#241208] bg-white border border-[#2E1609]/[0.08] transition-colors cursor-pointer whitespace-nowrap"
             >
               Hoje
             </button>
           )}
 
-          <div className="inline-flex items-center bg-[#F3EDE4] p-0.5 rounded-full">
+          <div className="inline-flex items-center bg-[#F3EDE4] p-0.5 rounded-full shrink-0">
             <button
               type="button"
               onClick={() => setScope('month')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 scope === 'month' ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]' : 'text-[#7A6353]'
               }`}
             >
@@ -383,7 +383,7 @@ export default function AdminFinanceiroPage() {
             <button
               type="button"
               onClick={() => setScope('all')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                 scope === 'all' ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]' : 'text-[#7A6353]'
               }`}
             >
@@ -392,12 +392,12 @@ export default function AdminFinanceiroPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => syncPartnerSpreadsheet()}
             disabled={isSyncingPartnerSpreadsheet}
-            className="px-4 py-2 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="px-4 py-2 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
           >
             <RefreshCw className={`w-3.5 h-3.5 text-[#8A6D53] ${isSyncingPartnerSpreadsheet ? 'animate-spin' : ''}`} />
             <span>Sincronizar</span>
@@ -406,7 +406,7 @@ export default function AdminFinanceiroPage() {
           <button
             type="button"
             onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
             <span>Novo lançamento</span>
@@ -473,12 +473,12 @@ export default function AdminFinanceiroPage() {
 
       {/* Acerto Quinzenal do Parceiro */}
       {scope === 'month' && partnerFortnights.totalCount > 0 && (
-        <div className="p-4 sm:p-5 rounded-xl bg-white border border-stone-200/90 space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-stone-900">
+        <div className="p-5 rounded-[24px] apple-card space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#241208]">
               Acerto quinzenal do parceiro
             </h2>
-            <span className="text-[11px] text-stone-400">
+            <span className="text-xs font-medium text-[#8E7765]">
               {MONTH_NAMES[selectedMonth]}
             </span>
           </div>
@@ -492,18 +492,18 @@ export default function AdminFinanceiroPage() {
             ).map(({ num, label, data }) => (
               <div
                 key={num}
-                className="p-3.5 rounded-lg border border-stone-200/80 bg-[#FAF8F5] flex items-center justify-between gap-3"
+                className="p-4 rounded-2xl border border-[#2E1609]/[0.07] bg-[#FAF7F2] flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold text-stone-900">{label}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-semibold text-[#241208]">{label}</span>
                     {data.count > 0 && data.allPaid && (
-                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                      <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
                         Pago
                       </span>
                     )}
                   </div>
-                  <div className="text-xs text-stone-500 tabular-nums">
+                  <div className="text-xs text-[#7A6353] tabular-nums">
                     {data.count === 0
                       ? 'Sem encomendas'
                       : `${data.count} encomenda(s) • ${formatCurrency(data.total)}`}
@@ -515,7 +515,7 @@ export default function AdminFinanceiroPage() {
                     <button
                       type="button"
                       onClick={() => handleSettleFortnight(num, false)}
-                      className="px-3 py-1.5 rounded-lg bg-white hover:bg-stone-100 text-stone-600 border border-stone-200 text-xs font-medium shrink-0 transition-colors cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#EFE6DA] text-[#5E4A3B] border border-[#2E1609]/[0.1] text-xs font-medium shrink-0 transition-colors cursor-pointer self-start sm:self-auto whitespace-nowrap"
                     >
                       Desfazer
                     </button>
@@ -523,7 +523,7 @@ export default function AdminFinanceiroPage() {
                     <button
                       type="button"
                       onClick={() => handleSettleFortnight(num, true)}
-                      className="px-3 py-1.5 rounded-lg bg-[#2E1609] hover:bg-[#4A2810] text-white text-xs font-medium shrink-0 transition-colors cursor-pointer tabular-nums"
+                      className="px-3.5 py-1.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium shrink-0 transition-colors cursor-pointer tabular-nums self-start sm:self-auto whitespace-nowrap"
                     >
                       Receber {formatCurrency(data.pendingAmount)}
                     </button>
@@ -536,35 +536,37 @@ export default function AdminFinanceiroPage() {
       )}
 
       {/* Extrato */}
-      <div className="bg-white rounded-xl border border-stone-200/90 overflow-hidden">
-        <div className="px-4 sm:px-5 py-3.5 border-b border-stone-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="text-sm font-semibold text-stone-900">
+      <div className="apple-card rounded-[24px] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#2E1609]/[0.06] flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <span className="text-[15px] font-semibold tracking-[-0.015em] text-[#241208] shrink-0">
             Extrato ({unifiedRows.length})
           </span>
 
-          <div className="flex flex-wrap items-center gap-0.5 bg-stone-100 p-0.5 rounded-lg">
-            {(
-              [
-                { id: 'all', label: 'Tudo' },
-                { id: 'realized', label: 'Entrou' },
-                { id: 'forecast', label: `A receber (${metrics.pendingOrdersCount})` },
-                { id: 'partner', label: `Parceiro (${metrics.partnerCount})` },
-                { id: 'expenses', label: 'Despesas' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-2.5 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
-                  activeTab === tab.id
-                    ? 'bg-white text-stone-900 shadow-2xs'
-                    : 'text-stone-500 hover:text-stone-800'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
+          <div className="overflow-x-auto scrollbar-none max-w-full">
+            <div className="inline-flex items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-full">
+              {(
+                [
+                  { id: 'all', label: 'Tudo' },
+                  { id: 'realized', label: 'Entrou' },
+                  { id: 'forecast', label: `A receber (${metrics.pendingOrdersCount})` },
+                  { id: 'partner', label: `Parceiro (${metrics.partnerCount})` },
+                  { id: 'expenses', label: 'Despesas' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                    activeTab === tab.id
+                      ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                      : 'text-[#7A6353] hover:text-[#241208]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -645,7 +647,7 @@ export default function AdminFinanceiroPage() {
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         {isPartner ? (
                           status === 'paid' ? (
                             <button

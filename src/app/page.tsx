@@ -55,32 +55,32 @@ export default function Home() {
           />
 
           <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-              <div className="lg:col-span-7 space-y-7">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+              <div className="lg:col-span-8 space-y-6">
                 <div className="space-y-4">
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[#2E1609]/[0.08] shadow-[0_1px_2px_rgba(46,22,9,0.03)] text-[11px] font-medium text-[#7A5D47]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C69255]" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#C69255] shrink-0" />
                     <span>Confeitaria artesanal · Umuarama, PR</span>
                   </div>
 
-                  <h1 className="font-serif text-[34px] sm:text-[52px] font-semibold text-[#241208] tracking-[-0.025em] leading-[1.08]">
+                  <h1 className="font-serif text-[32px] sm:text-[48px] font-semibold text-[#241208] tracking-[-0.025em] leading-[1.08] max-w-2xl">
                     Doces de festa e bolos feitos sob encomenda.
                   </h1>
 
-                  <p className="text-[15px] sm:text-[17px] text-[#6A5545] max-w-xl leading-relaxed font-normal">
+                  <p className="text-[15px] sm:text-[16px] text-[#6A5545] max-w-xl leading-relaxed font-normal">
                     Escolha os sabores na quantidade ideal, agende a data da sua comemoração e retire fresquinho no ateliê.
                   </p>
                 </div>
 
-                {/* Atalhos principais de montagem (estilo Apple tactile cards) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-xl">
+                {/* Atalhos principais de montagem (tamanhos equilibrados e sem aperto) */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-w-2xl items-stretch">
                   {sweetsProduct && (
                     <button
                       type="button"
                       onClick={() => openCustomizer(sweetsProduct)}
-                      className="group p-4 sm:p-5 rounded-[22px] bg-[#241208] hover:bg-[#351B0C] text-left text-white transition-all duration-200 active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3.5 shadow-[0_10px_28px_-10px_rgba(36,18,8,0.45)] hover:shadow-[0_16px_34px_-12px_rgba(36,18,8,0.55)]"
+                      className="group h-full p-4 rounded-[20px] bg-[#241208] hover:bg-[#351B0C] text-left text-white transition-all duration-200 active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3 shadow-[0_10px_28px_-10px_rgba(36,18,8,0.45)] hover:shadow-[0_16px_34px_-12px_rgba(36,18,8,0.55)]"
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-2xl bg-white/[0.09] ring-1 ring-white/[0.08] flex items-center justify-center shrink-0">
                           <Candy className="w-5 h-5 text-[#DDA96D]" />
                         </div>
@@ -89,7 +89,7 @@ export default function Home() {
                             Montar doces
                           </span>
                           <span className="text-[11px] text-[#D7C3B0] block mt-0.5 leading-snug">
-                            Trad. R$ 1,40 · Gourmet R$ 1,80 · Finos R$ 3,50+
+                            Tradicional R$ 1,40 · Gourmet R$ 1,80
                           </span>
                         </div>
                       </div>
@@ -103,9 +103,9 @@ export default function Home() {
                     <button
                       type="button"
                       onClick={() => openCustomizer(cakeProduct)}
-                      className="group p-4 sm:p-5 rounded-[22px] apple-card apple-card-hover text-left text-[#241208] active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3.5"
+                      className="group h-full p-4 rounded-[20px] apple-card apple-card-hover text-left text-[#241208] active:scale-[0.985] cursor-pointer flex items-center justify-between gap-3"
                     >
-                      <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0">
                         <div className="w-10 h-10 rounded-2xl bg-[#FAF3EA] ring-1 ring-[#C69255]/20 flex items-center justify-center shrink-0">
                           <Cake className="w-5 h-5 text-[#B57D40]" />
                         </div>
@@ -127,13 +127,13 @@ export default function Home() {
               </div>
 
               {/* Card refinado do Ateliê (desktop) */}
-              <div className="hidden lg:block lg:col-span-5">
-                <div className="apple-card rounded-[28px] p-7 flex flex-col items-center text-center space-y-5 relative overflow-hidden">
+              <div className="hidden lg:block lg:col-span-4">
+                <div className="apple-card rounded-[26px] p-6 flex flex-col items-center text-center space-y-4 relative overflow-hidden">
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-[#FAF3EA]/70 to-transparent"
+                    className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#FAF3EA]/70 to-transparent"
                   />
-                  <div className="relative w-28 h-28 rounded-full overflow-hidden ring-4 ring-white shadow-[0_8px_24px_rgba(46,22,9,0.12)] bg-[#FAF7F2]">
+                  <div className="relative w-24 h-24 rounded-full overflow-hidden ring-4 ring-white shadow-[0_8px_24px_rgba(46,22,9,0.12)] bg-[#FAF7F2]">
                     <img
                       src="/logo.png"
                       alt={settings.storeName}
@@ -141,16 +141,15 @@ export default function Home() {
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <h2 className="font-serif text-xl font-semibold text-[#241208] tracking-[-0.01em]">
+                    <h2 className="font-serif text-lg font-semibold text-[#241208] tracking-[-0.01em]">
                       {settings.storeName}
                     </h2>
-                    <div className="flex items-center justify-center gap-3 text-xs text-[#7A6353]">
-                      <span className="inline-flex items-center gap-1">
+                    <div className="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-[#7A6353]">
+                      <span className="inline-flex items-center gap-1 whitespace-nowrap">
                         <MapPin className="w-3.5 h-3.5 text-[#C69255]" />
                         Umuarama - PR
                       </span>
-                      <span className="text-[#D8C5B3]">•</span>
-                      <span className="inline-flex items-center gap-1 tabular-nums">
+                      <span className="inline-flex items-center gap-1 tabular-nums whitespace-nowrap">
                         <Phone className="w-3 h-3 text-[#C69255]" />
                         {settings.whatsapp}
                       </span>
@@ -160,10 +159,10 @@ export default function Home() {
                     href={settings.instagramUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#F2EAE0] border border-[#2E1609]/[0.08] text-xs font-semibold text-[#241208] transition-colors"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#F2EAE0] border border-[#2E1609]/[0.08] text-xs font-semibold text-[#241208] transition-colors truncate"
                   >
-                    <InstagramIcon className="w-4 h-4 text-[#B88346]" />
-                    <span>{settings.instagram}</span>
+                    <InstagramIcon className="w-4 h-4 text-[#B88346] shrink-0" />
+                    <span className="truncate">{settings.instagram}</span>
                   </a>
                 </div>
               </div>
@@ -188,9 +187,9 @@ export default function Home() {
               </span>
             </div>
 
-            {/* Abas de categoria fixas abaixo do header ao rolar */}
-            <div className="sticky top-16 z-30 -mx-4 px-4 sm:mx-0 sm:px-0 py-3 apple-glass sm:bg-transparent sm:backdrop-blur-none border-b border-[#2E1609]/[0.06] sm:border-none">
-              <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5">
+            {/* Abas de categoria: sticky frosted no celular, estática e limpa no desktop (sem sobrepor cards) */}
+            <div className="sticky top-16 z-30 -mx-4 px-4 py-3 apple-glass border-b border-[#2E1609]/[0.06] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:backdrop-blur-none sm:border-none">
+              <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap scrollbar-none pb-0.5">
                 <button
                   type="button"
                   onClick={() => setActiveCategoryId('all')}

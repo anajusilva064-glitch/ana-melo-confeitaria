@@ -66,7 +66,7 @@ export default function Navbar() {
             setCartCheckoutStep('cart');
             setIsCartOpen(true);
           }}
-          className="relative flex items-center gap-2 px-4 sm:px-4.5 py-2 rounded-full bg-[#241208] hover:bg-[#3A1D0D] text-white font-medium text-xs transition-all active:scale-[0.97] shadow-[0_2px_10px_rgba(36,18,8,0.18)] cursor-pointer shrink-0"
+          className="relative flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1D0D] text-white font-medium text-xs transition-all active:scale-[0.97] shadow-[0_2px_10px_rgba(36,18,8,0.18)] cursor-pointer shrink-0 whitespace-nowrap"
         >
           <ShoppingBag className="w-3.5 h-3.5 text-[#D8A972]" />
           <span>Sacola</span>

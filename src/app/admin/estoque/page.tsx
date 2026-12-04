@@ -138,15 +138,15 @@ export default function AdminEstoquePage() {
       {/* Table */}
       <div className="apple-card rounded-[24px] overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
+          <table className="w-full min-w-[740px] text-left border-collapse text-xs">
             <thead>
               <tr className="bg-[#FAF7F2]/80 border-b border-[#2E1609]/[0.06] text-[#8E7765] text-[11px] uppercase tracking-[0.06em] font-semibold">
-                <th className="px-5 py-3.5">Insumo / Embalagem</th>
-                <th className="px-5 py-3.5">Embalagem</th>
-                <th className="px-5 py-3.5">Custo Unitário</th>
-                <th className="px-5 py-3.5">Estoque Atual</th>
-                <th className="px-5 py-3.5">Status</th>
-                <th className="px-5 py-3.5 text-right">Ações</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Insumo / Embalagem</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Embalagem</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Custo Unitário</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Estoque Atual</th>
+                <th className="px-5 py-3.5 whitespace-nowrap">Status</th>
+                <th className="px-5 py-3.5 text-right whitespace-nowrap">Ações</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#2E1609]/[0.06] text-[#5E4A3B]">
@@ -176,36 +176,36 @@ export default function AdminEstoquePage() {
                       </span>{' '}
                       <span className="text-xs text-[#8E7765]">{item.unit}</span>
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="px-5 py-4 whitespace-nowrap">
                       {isLow ? (
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 inline-flex items-center gap-1">
-                          <AlertTriangle className="w-3 h-3 text-amber-600" />
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 inline-flex items-center gap-1 whitespace-nowrap">
+                          <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
                           Estoque Baixo
                         </span>
                       ) : (
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80">
+                        <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 whitespace-nowrap">
                           Regular
                         </span>
                       )}
                     </td>
-                    <td className="px-5 py-4 text-right">
+                    <td className="px-5 py-4 text-right whitespace-nowrap">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
                           onClick={() => setAdjustingItem({ item, isAdding: true })}
                           title="Dar entrada / Comprar reposição"
-                          className="px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                          className="px-2.5 py-1.5 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                         >
-                          <Plus className="w-3 h-3" />
+                          <Plus className="w-3 h-3 shrink-0" />
                           <span>Entrada</span>
                         </button>
                         <button
                           type="button"
                           onClick={() => setAdjustingItem({ item, isAdding: false })}
                           title="Dar baixa / Quebra"
-                          className="px-2.5 py-1.5 rounded-full bg-[#FAF2E6] hover:bg-[#EFE1CE] text-[#8A5A2B] font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+                          className="px-2.5 py-1.5 rounded-full bg-[#FAF2E6] hover:bg-[#EFE1CE] text-[#8A5A2B] font-medium text-[11px] flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
                         >
-                          <Minus className="w-3 h-3" />
+                          <Minus className="w-3 h-3 shrink-0" />
                           <span>Baixa</span>
                         </button>
                         <button

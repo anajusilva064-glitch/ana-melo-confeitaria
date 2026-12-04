@@ -701,7 +701,7 @@ export default function AdminEncomendasAgendaPage() {
       )}
 
       {/* Cabeçalho limpo */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
         <div className="flex items-baseline gap-2.5">
           <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em]">
             Encomendas
@@ -713,10 +713,10 @@ export default function AdminEncomendasAgendaPage() {
 
         {/* Controles Apple Pill */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center rounded-full bg-[#F3EDE4] p-0.5">
+          <div className="inline-flex items-center rounded-full bg-[#F3EDE4] p-0.5 shrink-0">
             <button
               onClick={() => setViewMode('calendar')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'calendar'
                   ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
                   : 'text-[#7A6353] hover:text-[#241208]'
@@ -727,7 +727,7 @@ export default function AdminEncomendasAgendaPage() {
             </button>
             <button
               onClick={() => setViewMode('kanban')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
                 viewMode === 'kanban'
                   ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
                   : 'text-[#7A6353] hover:text-[#241208]'
@@ -741,7 +741,7 @@ export default function AdminEncomendasAgendaPage() {
           <button
             onClick={handleSyncPartner}
             disabled={isSyncing || isSyncingPartnerSpreadsheet}
-            className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] text-[#241208] border border-[#2E1609]/[0.1] font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             <RefreshCw
               className={`w-3.5 h-3.5 text-[#8A6D53] ${
@@ -756,7 +756,7 @@ export default function AdminEncomendasAgendaPage() {
               href={settings.partnerSpreadsheetUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] font-medium text-xs flex items-center gap-1.5 transition-colors"
+              className="px-3.5 py-2 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] font-medium text-xs flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               <span>Planilha</span>
               <ExternalLink className="w-3 h-3 text-[#8A6D53]" />
@@ -765,12 +765,12 @@ export default function AdminEncomendasAgendaPage() {
 
           <button
             onClick={() => setIsBlockModalOpen(true)}
-            className="px-3.5 py-2 rounded-full bg-white hover:bg-rose-50 text-[#241208] hover:text-rose-700 border border-[#2E1609]/[0.1] hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-3.5 py-2 rounded-full bg-white hover:bg-rose-50 text-[#241208] hover:text-rose-700 border border-[#2E1609]/[0.1] hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Ban className="w-3.5 h-3.5 text-rose-500" />
             <span>Bloquear datas</span>
             {(settings.blockedDates?.length || 0) > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold">
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold leading-none">
                 {settings.blockedDates?.length}
               </span>
             )}
@@ -778,7 +778,7 @@ export default function AdminEncomendasAgendaPage() {
 
           <button
             onClick={() => setIsAddModalOpen(true)}
-            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
+            className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white font-medium text-xs flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
             <span>Nova encomenda</span>
@@ -788,10 +788,10 @@ export default function AdminEncomendasAgendaPage() {
 
       {/* Filtros compactos */}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="inline-flex items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-full">
+        <div className="inline-flex flex-wrap items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-2xl sm:rounded-full max-w-full">
           <button
             onClick={() => setSourceFilter('all')}
-            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap ${
               sourceFilter === 'all'
                 ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
                 : 'text-[#7A6353] hover:text-[#241208]'
@@ -801,7 +801,7 @@ export default function AdminEncomendasAgendaPage() {
           </button>
           <button
             onClick={() => setSourceFilter('partner_excel')}
-            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap ${
               sourceFilter === 'partner_excel'
                 ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
                 : 'text-[#7A6353] hover:text-[#241208]'
@@ -811,30 +811,30 @@ export default function AdminEncomendasAgendaPage() {
           </button>
           <button
             onClick={() => setSourceFilter('storefront')}
-            className={`px-3 py-1 rounded-md font-medium transition-all cursor-pointer ${
+            className={`px-3.5 py-1 rounded-full font-medium transition-all cursor-pointer whitespace-nowrap ${
               sourceFilter === 'storefront'
-                ? 'bg-white text-stone-900 shadow-2xs'
-                : 'text-stone-500 hover:text-stone-800'
+                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
+                : 'text-[#7A6353] hover:text-[#241208]'
             }`}
           >
             Direto / Site ({storefrontOrdersCount})
           </button>
         </div>
 
-        <div className="hidden sm:flex items-center gap-3 text-[11px] text-stone-400">
-          <span className="flex items-center gap-1">
+        <div className="hidden sm:flex items-center gap-3 text-[11px] text-[#8E7765]">
+          <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-emerald-600" />
             <span>Entregue</span>
           </span>
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-amber-600" />
             <span>Produção</span>
           </span>
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-[#8C6D53]" />
             <span>Agendado</span>
           </span>
-          <span className="flex items-center gap-1">
+          <span className="flex items-center gap-1.5">
             <span className="w-2 h-2 rounded-full bg-rose-500" />
             <span>Cancelado</span>
           </span>
@@ -843,23 +843,23 @@ export default function AdminEncomendasAgendaPage() {
 
       {/* ======================= CALENDAR VIEW ======================= */}
       {viewMode === 'calendar' && (
-        <div className="bg-white rounded-3xl border border-[#D5BFA8] shadow-sm overflow-hidden space-y-0">
+        <div className="apple-card rounded-[24px] overflow-hidden">
           {/* Month Navigation Bar */}
-          <div className="p-4 sm:p-6 bg-[#FAF7F3] border-b border-[#E8D5C4] flex items-center justify-between">
-            <div className="flex items-center gap-3">
+          <div className="px-4 sm:px-6 py-4 bg-[#FAF7F2]/80 border-b border-[#2E1609]/[0.07] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
               <button
                 onClick={handlePrevMonth}
-                className="w-9 h-9 rounded-xl bg-white hover:bg-[#EFE4D8] border border-[#D5BFA8] flex items-center justify-center text-[#2E1609] transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.1] flex items-center justify-center text-[#241208] transition-colors cursor-pointer shrink-0"
                 title="Mês Anterior"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <h2 className="font-serif text-xl sm:text-2xl font-bold text-[#2E1609] min-w-48 text-center sm:text-left">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-[-0.02em] text-[#241208] min-w-[140px] sm:min-w-[175px] text-center">
                 {monthNames[currentMonth]} {currentYear}
               </h2>
               <button
                 onClick={handleNextMonth}
-                className="w-9 h-9 rounded-xl bg-white hover:bg-[#EFE4D8] border border-[#D5BFA8] flex items-center justify-center text-[#2E1609] transition-colors cursor-pointer"
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.1] flex items-center justify-center text-[#241208] transition-colors cursor-pointer shrink-0"
                 title="Próximo Mês"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -868,26 +868,26 @@ export default function AdminEncomendasAgendaPage() {
 
             <button
               onClick={handleToday}
-              className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#EFE4D8] border border-[#D5BFA8] text-xs font-semibold text-[#5A3821] transition-colors cursor-pointer"
+              className="px-3.5 py-1.5 rounded-full bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.1] text-xs font-medium text-[#5E4A3B] transition-colors cursor-pointer whitespace-nowrap"
             >
               {monthNames[todayMonth]} {todayYear !== currentYear ? todayYear : 'Atual'}
             </button>
           </div>
 
-          {/* Grade do Calendário com rolagem horizontal suave no celular */}
+          {/* Grade do Calendário com largura confortável (nunca espreme células) */}
           <div className="overflow-x-auto">
-            <div className="min-w-[680px]">
+            <div className="min-w-[980px]">
               {/* Weekday Headers */}
-              <div className="grid grid-cols-7 border-b border-[#E8D5C4] bg-[#F5EBE1] text-center py-2.5 text-[11px] font-bold text-[#6E4F38] uppercase tracking-wider">
+              <div className="grid grid-cols-7 border-b border-[#2E1609]/[0.07] bg-[#F5EFE7] text-center py-2.5 text-[11px] font-semibold text-[#7A6353] uppercase tracking-[0.08em]">
                 {weekDays.map((w, idx) => (
-                  <div key={idx} className={idx === 0 || idx === 6 ? 'text-amber-800' : ''}>
+                  <div key={idx} className={idx === 0 || idx === 6 ? 'text-[#9B6B36]' : ''}>
                     {w}
                   </div>
                 ))}
               </div>
 
-              {/* Calendar Grid Cells */}
-              <div className="grid grid-cols-7 auto-rows-fr divide-x divide-y divide-[#E8D5C4] min-h-[550px]">
+              {/* Calendar Grid Cells (1px hairline uniforme sem bordas duplas) */}
+              <div className="grid grid-cols-7 auto-rows-fr gap-px bg-[#EAE0D5] min-h-[560px]">
             {calendarGrid.map((cell, idx) => {
               const isToday = cell.dateStr === todayStr;
 
@@ -895,7 +895,7 @@ export default function AdminEncomendasAgendaPage() {
                 return (
                   <div
                     key={`empty-${idx}`}
-                    className="bg-[#FAF7F3]/40 min-h-[90px] p-1.5 sm:p-2 text-stone-300"
+                    className="bg-[#FAF7F2]/80 min-h-[110px] p-2 text-stone-300"
                   />
                 );
               }
@@ -906,35 +906,35 @@ export default function AdminEncomendasAgendaPage() {
               return (
                 <div
                   key={`day-${cell.dayNumber}`}
-                  className={`min-h-[115px] p-1.5 sm:p-2.5 flex flex-col justify-between transition-colors group ${
+                  className={`min-h-[124px] p-2 flex flex-col gap-1.5 transition-colors group min-w-0 ${
                     isBlocked
-                      ? 'bg-red-50/70 border-red-200'
+                      ? 'bg-rose-50/70'
                       : isToday
-                      ? 'bg-amber-50/50'
-                      : 'bg-white hover:bg-[#FAF7F3]/60'
+                      ? 'bg-[#FFFBF4]'
+                      : 'bg-white hover:bg-[#FCF9F5]'
                   }`}
                 >
                   {/* Day Header */}
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between gap-1">
                     <span
-                      className={`text-xs sm:text-sm font-bold rounded-lg w-7 h-7 flex items-center justify-center ${
+                      className={`text-xs font-semibold rounded-full w-6 h-6 flex items-center justify-center tabular-nums shrink-0 ${
                         isBlocked
-                          ? 'bg-red-700 text-white shadow-xs'
+                          ? 'bg-rose-600 text-white'
                           : isToday
-                          ? 'bg-[#2E1609] text-white shadow-xs'
+                          ? 'bg-[#241208] text-white'
                           : cell.orders.length > 0
-                          ? 'text-[#2E1609] font-extrabold'
-                          : 'text-[#8C6D53]'
+                          ? 'text-[#241208] font-bold'
+                          : 'text-[#9A8472]'
                       }`}
                     >
                       {String(cell.dayNumber).padStart(2, '0')}
                     </span>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5 shrink-0">
                       {isBlocked ? (
                         <button
                           onClick={() => handleUnblockDate(isBlocked.id)}
-                          className="opacity-0 group-hover:opacity-100 text-red-700 hover:text-red-950 p-1 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer bg-red-100 rounded-md transition-opacity"
+                          className="opacity-0 group-hover:opacity-100 text-rose-700 hover:text-rose-950 p-1 text-[10px] font-bold flex items-center cursor-pointer bg-rose-100 rounded-full transition-opacity"
                           title="Reabrir esta data na agenda"
                         >
                           <X className="w-3 h-3" />
@@ -946,7 +946,7 @@ export default function AdminEncomendasAgendaPage() {
                             setBlockEndDate(cell.dateStr!);
                             setIsBlockModalOpen(true);
                           }}
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded-md hover:bg-red-100 text-red-600 transition-opacity cursor-pointer"
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded-full hover:bg-rose-100 text-rose-600 transition-opacity cursor-pointer"
                           title="Fechar agenda nesta data ou período"
                         >
                           <Ban className="w-3 h-3" />
@@ -962,7 +962,7 @@ export default function AdminEncomendasAgendaPage() {
                           }));
                           setIsAddModalOpen(true);
                         }}
-                        className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded-md hover:bg-[#EFE4D8] text-[#7A5A43] flex items-center justify-center transition-opacity cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 w-5 h-5 rounded-full hover:bg-[#EFE6DA] text-[#7A5A43] flex items-center justify-center transition-opacity cursor-pointer"
                         title={`Adicionar encomenda no dia ${cell.dayNumber}`}
                       >
                         <Plus className="w-3 h-3" />
@@ -972,26 +972,26 @@ export default function AdminEncomendasAgendaPage() {
 
                   {/* Blocked Date Badge */}
                   {isBlocked && (
-                    <div className="mb-1.5 px-1.5 py-0.5 rounded-md bg-red-100 border border-red-300 text-red-900 text-[9px] font-bold flex items-center gap-1">
-                      <Ban className="w-2.5 h-2.5 text-red-600 shrink-0" />
+                    <div className="px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-200 text-rose-900 text-[9px] font-semibold flex items-center gap-1 min-w-0">
+                      <Ban className="w-2.5 h-2.5 text-rose-600 shrink-0" />
                       <span className="truncate">{isBlocked.reason || 'Agenda Fechada'}</span>
                     </div>
                   )}
 
-                  {/* Acontecimentos / Avisos da Planilha (não são encomendas) */}
+                  {/* Acontecimentos / Avisos da Planilha */}
                   {dayEvents.length > 0 && (
-                    <div className="mb-1.5 space-y-1">
+                    <div className="space-y-1">
                       {dayEvents.map((ev) => (
                         <div
                           key={ev.id}
-                          className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-200 text-sky-900 text-[10px] font-semibold flex items-center justify-between gap-1"
+                          className="px-2 py-1 rounded-lg bg-sky-50 border border-sky-200/80 text-sky-900 text-[10px] font-medium flex items-center justify-between gap-1 min-w-0"
                           title="Aviso/acontecimento da planilha (não contabilizado como encomenda nem no financeiro)"
                         >
                           <div className="flex items-center gap-1 min-w-0">
                             <CalendarIcon className="w-2.5 h-2.5 text-sky-600 shrink-0" />
                             <span className="truncate">{ev.title}</span>
                           </div>
-                          <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-0.2 rounded bg-sky-100 text-sky-700 shrink-0">
+                          <span className="text-[8px] font-bold uppercase px-1 rounded bg-sky-100 text-sky-700 shrink-0">
                             Aviso
                           </span>
                         </div>
@@ -1000,7 +1000,7 @@ export default function AdminEncomendasAgendaPage() {
                   )}
 
                   {/* Day Orders Stack */}
-                  <div className="flex-1 space-y-1.5 overflow-hidden">
+                  <div className="flex-1 space-y-1.5 min-w-0">
                     {cell.orders.map((ord) => {
                       const isPartner = ord.source === 'partner_excel';
                       const isFinished = ord.orderStatus === 'finished';
@@ -1022,79 +1022,92 @@ export default function AdminEncomendasAgendaPage() {
                         <div
                           key={ord.id}
                           onClick={() => setSelectedOrderDetails(ord)}
-                          className={`p-1.5 rounded-xl border text-[10px] sm:text-[11px] leading-tight cursor-pointer transition-all hover:scale-102 hover:shadow-xs group relative ${
+                          className={`p-2 rounded-xl border text-[11px] leading-snug cursor-pointer transition-colors group/card min-w-0 space-y-1 ${
                             isCancelled
                               ? 'bg-rose-50/70 border-rose-200 text-rose-950 opacity-75'
                               : isPartner
-                              ? 'bg-amber-50 border-amber-200 text-amber-950'
-                              : 'bg-[#FAF7F3] border-[#D5BFA8] text-[#2E1609]'
+                              ? 'bg-amber-50/80 border-amber-200/90 hover:border-amber-400 text-amber-950'
+                              : 'bg-[#FAF7F2] border-[#E8DCD0] hover:border-[#C69255] text-[#241208]'
                           }`}
                         >
+                          {/* Linha 1: Nome + Origem */}
                           <div className="flex items-center justify-between gap-1 min-w-0">
-                            <span className="font-bold text-[#2E1609] truncate flex items-center gap-1 min-w-0 flex-1">
+                            <span className="font-semibold text-[#241208] truncate flex items-center gap-1 min-w-0 flex-1">
                               <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusDot}`} />
                               <span className={`truncate ${isCancelled ? 'line-through text-rose-800' : ''}`}>
                                 {ord.customerName}
                               </span>
                             </span>
                             {isCancelled ? (
-                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-rose-200 font-bold text-rose-900 shrink-0">
-                                Cancelada
+                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-rose-200 font-semibold text-rose-900 shrink-0 leading-none">
+                                Cancel.
                               </span>
                             ) : isPartner ? (
-                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-amber-200/90 font-bold text-amber-900 shrink-0">
+                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-amber-200/90 font-semibold text-amber-900 shrink-0 leading-none">
                                 Planilha
                               </span>
                             ) : ord.source === 'referral' ? (
-                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-emerald-100 font-bold text-emerald-800 shrink-0">
-                                Indicação
+                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-emerald-100 font-semibold text-emerald-800 shrink-0 leading-none">
+                                Indic.
                               </span>
                             ) : ord.source === 'direct_whatsapp' ? (
-                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-sky-100 font-bold text-sky-800 shrink-0">
+                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-sky-100 font-semibold text-sky-800 shrink-0 leading-none">
                                 Direto
                               </span>
                             ) : (
-                              <span className="text-[8px] px-1 py-0.2 rounded-sm bg-stone-200/80 font-bold text-stone-700 shrink-0">
+                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-stone-200/80 font-semibold text-stone-700 shrink-0 leading-none">
                                 Site
                               </span>
                             )}
                           </div>
 
-                          <div className="text-[9px] text-[#7A5A43] truncate mt-0.5 font-sans">
+                          {/* Linha 2: Produto */}
+                          <div className="text-[10px] text-[#7A6353] truncate">
                             {ord.items[0]?.productName || ord.notes || 'Doces de Festa'}
                             {ord.items.length > 1 ? ` (+${ord.items.length - 1})` : ''}
                           </div>
 
-                          {/* Se for 50% de sinal */}
+                          {/* Linha 3 (opcional): Sinal 50% */}
                           {ord.paymentScheme === 'half_deposit' && !isCancelled && (
-                            <div className="mt-1 flex items-center gap-1 text-[8px] font-bold">
-                              <span className={`px-1 py-0.2 rounded ${
-                                ord.depositPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-200 text-amber-900'
-                              }`}>
-                                {ord.depositPaid ? 'Sinal 50% ✓' : 'Sinal 50% ⏳'}
+                            <div className="flex flex-wrap items-center gap-1 text-[8px] font-semibold">
+                              <span
+                                className={`px-1.5 py-0.5 rounded-full leading-none ${
+                                  ord.depositPaid ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-200 text-amber-900'
+                                }`}
+                              >
+                                {ord.depositPaid ? 'Sinal ✓' : 'Sinal ⏳'}
                               </span>
                               {ord.remainingPaid && (
-                                <span className="px-1 py-0.2 rounded bg-emerald-100 text-emerald-800">
-                                  Restante ✓
+                                <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 leading-none">
+                                  Quitado ✓
                                 </span>
                               )}
                             </div>
                           )}
 
-                          <div className="flex items-center justify-between text-[9px] font-semibold text-[#5A3821] mt-1 pt-0.5 border-t border-black/5">
+                          {/* Linha 4: Preço e Hora (nunca colide com botões!) */}
+                          <div className="flex items-center justify-between gap-1 text-[10px] font-semibold text-[#5A3821] pt-1 border-t border-black/[0.06] min-w-0">
                             <span
-                              className={
+                              className={`truncate tabular-nums ${
                                 isCancelled
                                   ? 'line-through opacity-70'
                                   : ord.totalAmount <= 0
-                                  ? 'text-amber-700 italic'
+                                  ? 'text-amber-700 italic font-medium'
                                   : ''
-                              }
+                              }`}
                             >
-                              {ord.totalAmount > 0 ? formatCurrency(ord.totalAmount) : 'Valor a confirmar'}
+                              {ord.totalAmount > 0 ? formatCurrency(ord.totalAmount) : 'A confirmar'}
                             </span>
-                            <div className="flex items-center gap-1">
-                              <span className="opacity-75">{ord.scheduledTime}</span>
+                            {ord.scheduledTime && (
+                              <span className="text-[9px] text-[#8E7765] tabular-nums shrink-0">
+                                {ord.scheduledTime}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Linha 5: Ações rápidas dedicadas (sem esmagar valor/hora) */}
+                          <div className="flex items-center justify-between gap-1 pt-0.5">
+                            <div>
                               {isPartner && (
                                 <button
                                   type="button"
@@ -1110,16 +1123,19 @@ export default function AdminEncomendasAgendaPage() {
                                     );
                                     setTimeout(() => setSyncToast(null), 3000);
                                   }}
-                                  className={`px-1.5 py-0.5 rounded text-[8px] font-bold transition-all cursor-pointer flex items-center gap-0.5 ${
+                                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold transition-all cursor-pointer inline-flex items-center gap-0.5 ${
                                     isFinished
                                       ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                                      : 'bg-amber-100 hover:bg-emerald-100 text-amber-900 hover:text-emerald-800'
+                                      : 'bg-amber-200/70 hover:bg-emerald-100 text-amber-900 hover:text-emerald-800'
                                   }`}
                                 >
                                   <Check className="w-2.5 h-2.5" />
                                   <span>{isFinished ? 'Feito' : 'Fazer'}</span>
                                 </button>
                               )}
+                            </div>
+
+                            <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover/card:opacity-100 transition-opacity">
                               <button
                                 type="button"
                                 title="Editar encomenda"
@@ -1127,9 +1143,9 @@ export default function AdminEncomendasAgendaPage() {
                                   e.stopPropagation();
                                   openEditOrderModal(ord);
                                 }}
-                                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-[#2E1609] transition-opacity p-0.5 cursor-pointer"
+                                className="p-1 rounded-md hover:bg-black/5 text-[#7A5A43] cursor-pointer"
                               >
-                                <Pencil className="w-3 h-3 text-[#7A5A43]" />
+                                <Pencil className="w-3 h-3" />
                               </button>
                               <button
                                 type="button"
@@ -1138,9 +1154,9 @@ export default function AdminEncomendasAgendaPage() {
                                   e.stopPropagation();
                                   handleDeleteOrder(ord);
                                 }}
-                                className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 hover:text-rose-600 transition-opacity p-0.5 cursor-pointer"
+                                className="p-1 rounded-md hover:bg-rose-100 text-rose-600 cursor-pointer"
                               >
-                                <Trash2 className="w-3 h-3 text-rose-600" />
+                                <Trash2 className="w-3 h-3" />
                               </button>
                             </div>
                           </div>
@@ -1159,29 +1175,27 @@ export default function AdminEncomendasAgendaPage() {
 
       {/* ======================= KANBAN VIEW ======================= */}
       {viewMode === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4 items-start">
           {agendaColumns.map((col) => {
             const columnOrders = preOrders.filter((o) => o.orderStatus === col.id);
 
             return (
               <div
                 key={col.id}
-                className="flex flex-col bg-white rounded-3xl border border-[#D5BFA8] shadow-2xs overflow-hidden"
+                className="flex flex-col apple-card rounded-[22px] overflow-hidden min-w-0"
               >
                 {/* Column Header */}
-                <div className="p-4 border-b border-[#E8D5C4] flex items-center justify-between bg-[#FAF7F3]">
-                  <div className="flex items-center gap-2">
-                    <span className="font-serif text-sm font-bold text-[#2E1609]">
-                      {col.title}
-                    </span>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${col.badgeColor}`}>
+                <div className="px-4 py-3.5 border-b border-[#2E1609]/[0.07] flex items-center justify-between bg-[#FAF7F2]/80">
+                  <span className="text-[13px] font-semibold tracking-[-0.01em] text-[#241208]">
+                    {col.title}
+                  </span>
+                  <span className={`min-w-[22px] h-[22px] px-1.5 rounded-full text-[11px] font-semibold inline-flex items-center justify-center tabular-nums ${col.badgeColor}`}>
                     {columnOrders.length}
                   </span>
                 </div>
 
                 {/* Orders List */}
-                <div className="p-3.5 flex-1 space-y-3 overflow-y-auto max-h-[700px] bg-[#FAF7F3]/30">
+                <div className="p-3.5 flex-1 space-y-3 overflow-y-auto max-h-[700px] bg-[#FAF7F2]/40">
                   {columnOrders.length === 0 ? (
                     <div className="p-8 text-center text-xs text-[#8C6D53] border-2 border-dashed border-[#E8D5C4] rounded-2xl">
                       Nenhuma encomenda nesta etapa.
@@ -1297,25 +1311,25 @@ export default function AdminEncomendasAgendaPage() {
                           </div>
 
                           {/* Footer & Actions */}
-                          <div className="pt-2 border-t border-[#E8D5C4] flex items-center justify-between text-xs">
-                            <div className="flex items-center gap-1.5">
+                          <div className="pt-2.5 border-t border-[#E8D5C4] flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div className="flex items-center gap-1.5 min-w-0">
                               <span
                                 className={
                                   order.totalAmount > 0
-                                    ? 'font-serif font-bold text-sm text-[#2E1609]'
-                                    : 'text-xs font-semibold text-amber-700 italic'
+                                    ? 'font-serif font-bold text-sm text-[#2E1609] tabular-nums whitespace-nowrap'
+                                    : 'text-xs font-semibold text-amber-700 italic whitespace-nowrap'
                                 }
                               >
                                 {order.totalAmount > 0 ? formatCurrency(order.totalAmount) : 'A confirmar'}
                               </span>
                               {order.orderStatus === 'cancelled' && (
-                                <span className="text-[9px] px-1.5 py-0.2 rounded-md bg-rose-100 text-rose-800 font-bold">
+                                <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-800 font-bold leading-none">
                                   Cancelada
                                 </span>
                               )}
                             </div>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                               {isPartner && (
                                 <button
                                   type="button"

@@ -102,14 +102,14 @@ export default function AdminPedidosKanbanPage() {
       </div>
 
       {/* Kanban Board */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4 items-start">
         {columns.map((col) => {
           const colOrders = immediateOrders.filter((o) => o.orderStatus === col.id);
 
           return (
             <div
               key={col.id}
-              className="rounded-[22px] bg-[#F4EFE7]/75 border border-[#2E1609]/[0.06] p-3.5 space-y-3 min-h-[460px] flex flex-col"
+              className="rounded-[22px] bg-[#F4EFE7]/75 border border-[#2E1609]/[0.06] p-3.5 space-y-3 min-h-[360px] flex flex-col min-w-0"
             >
               {/* Column Header */}
               <div className="flex items-center justify-between px-1">
@@ -136,18 +136,18 @@ export default function AdminPedidosKanbanPage() {
                     return (
                       <div
                         key={order.id}
-                        className="p-4 rounded-[18px] apple-card space-y-3"
+                        className="p-4 rounded-[18px] apple-card space-y-3 min-w-0"
                       >
-                        <div className="flex items-start justify-between">
-                          <div>
-                            <span className="font-mono text-xs font-bold text-[#3D1F0D]">
+                        <div className="flex items-start justify-between gap-2 min-w-0">
+                          <div className="min-w-0">
+                            <span className="font-mono text-xs font-bold text-[#3D1F0D] block">
                               {order.orderNumber}
                             </span>
-                            <h4 className="font-serif text-sm font-bold text-[#3D1F0D]">
+                            <h4 className="font-serif text-sm font-bold text-[#3D1F0D] truncate">
                               {order.customerName}
                             </h4>
                           </div>
-                          <span className="text-xs font-bold text-[#C69255] font-sans">
+                          <span className="text-xs font-bold text-[#9B6B36] font-sans tabular-nums shrink-0 whitespace-nowrap">
                             {formatCurrency(order.totalAmount)}
                           </span>
                         </div>
@@ -183,7 +183,7 @@ export default function AdminPedidosKanbanPage() {
                         )}
 
                         {/* Actions */}
-                        <div className="pt-2 border-t border-stone-100 flex items-center justify-between gap-1 text-xs">
+                        <div className="pt-2.5 border-t border-[#2E1609]/[0.06] flex flex-wrap items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-1">
                             <button
                               type="button"

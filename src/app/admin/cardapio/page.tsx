@@ -137,11 +137,11 @@ export default function AdminCardapioPage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={() => setIsCatModalOpen(true)}
-            className="px-4 py-2.5 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-4 py-2.5 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 text-[#B57D40]" />
             <span>Nova Categoria</span>
@@ -150,7 +150,7 @@ export default function AdminCardapioPage() {
           <button
             type="button"
             onClick={openNewProductModal}
-            className="px-4.5 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer"
+            className="px-4 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer whitespace-nowrap"
           >
             <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
             <span>Novo Produto</span>
