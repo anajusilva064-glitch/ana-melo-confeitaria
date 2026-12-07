@@ -253,8 +253,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<Date | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
-  // Filas de escrita com retry (nunca descarta gravações se a internet oscilar)
+const DIRTY_KEYS_STORAGE = 'ana_melo_dirty_keys_v1';
+const DIRTY_ORDERS_STORAGE = 'ana_melo_dirty_orders_v1';
+
+function readStorageStringArray(key: string): string[] {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStorageStringArray(key: string, values: Iterable<string>) {
+  try {
+    const arr = Array.from(new Set(values));
+    if (arr.length === 0) {
+      localStorage.removeItem(key);
+    } else {
+      localStorage.setItem(key, JSON.stringify(arr));
+    }
+  } catch {}
+}
+
+  // Filas de escrita com retry (nunca descarta gravações se a internet oscilar ou se der F5 antes de confirmar)
   const dirtyKeysRef = useRef<Set<StoreStateKey>>(new Set());
+  const persistedDirtyKeysRef = useRef<Set<StoreStateKey>>(new Set());
   const pendingWritesRef = useRef<Map<StoreStateKey, unknown>>(new Map());
   const pendingOrderUpsertsRef = useRef<Map<string, Order>>(new Map());
   const pendingOrderDeletesRef = useRef<Set<string>>(new Set());
@@ -325,7 +351,20 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const markDirty = (...keys: StoreStateKey[]) => {
     for (const key of keys) {
       dirtyKeysRef.current.add(key);
+      persistedDirtyKeysRef.current.add(key);
     }
+    writeStorageStringArray(DIRTY_KEYS_STORAGE, persistedDirtyKeysRef.current);
+  };
+
+  const clearPersistedDirtyKeys = (keys: StoreStateKey[]) => {
+    for (const key of keys) {
+      persistedDirtyKeysRef.current.delete(key);
+    }
+    writeStorageStringArray(DIRTY_KEYS_STORAGE, persistedDirtyKeysRef.current);
+  };
+
+  const syncPersistedDirtyOrders = () => {
+    writeStorageStringArray(DIRTY_ORDERS_STORAGE, pendingOrderUpsertsRef.current.keys());
   };
 
   const scheduleRetry = () => {
@@ -358,10 +397,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         if (result.ok) {
           // Remove APENAS se não houve nova escrita mais recente para a mesma chave enquanto salvava
+          const confirmedKeys: StoreStateKey[] = [];
           for (const [key, sentData] of snapshotEntries) {
             if (pendingWritesRef.current.get(key) === sentData) {
               pendingWritesRef.current.delete(key);
+              confirmedKeys.push(key);
             }
+          }
+          if (confirmedKeys.length > 0) {
+            clearPersistedDirtyKeys(confirmedKeys);
           }
         } else if (result.missingTable) {
           allSucceeded = false;
@@ -393,6 +437,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               pendingOrderUpsertsRef.current.delete(id);
             }
           }
+          syncPersistedDirtyOrders();
         } else if (!orderRes.error?.includes('não autenticada')) {
           allSucceeded = false;
           setCloudSyncState('error');
@@ -462,6 +507,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lastLocalOrderWriteRef.current[order.id] = Date.now();
     pendingOrderDeletesRef.current.delete(order.id);
     pendingOrderUpsertsRef.current.set(order.id, order);
+    syncPersistedDirtyOrders();
 
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
@@ -477,6 +523,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     lastLocalOrderWriteRef.current[orderId] = Date.now();
     pendingOrderUpsertsRef.current.delete(orderId);
     pendingOrderDeletesRef.current.add(orderId);
+    syncPersistedDirtyOrders();
 
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
@@ -660,6 +707,27 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           partnerOverridesRef.current = parsedOverrides;
         }
       }
+
+      // Recupera eventuais gravações locais que ainda não tinham confirmado no Supabase antes de um F5 / fechamento de aba
+      const persistedDirtyKeys = readStorageStringArray(DIRTY_KEYS_STORAGE) as StoreStateKey[];
+      for (const k of persistedDirtyKeys) {
+        persistedDirtyKeysRef.current.add(k);
+        dirtyKeysRef.current.add(k);
+      }
+
+      const persistedDirtyOrderIds = readStorageStringArray(DIRTY_ORDERS_STORAGE);
+      if (persistedDirtyOrderIds.length > 0 && savedOrders) {
+        try {
+          const parsedOrdersForRetry: Order[] = JSON.parse(savedOrders);
+          const dirtySet = new Set(persistedDirtyOrderIds);
+          for (const ord of parsedOrdersForRetry) {
+            if (dirtySet.has(ord.id) && !isExcelPartnerOrder(ord)) {
+              pendingOrderUpsertsRef.current.set(ord.id, ord);
+              lastLocalOrderWriteRef.current[ord.id] = Date.now();
+            }
+          }
+        } catch {}
+      }
     } catch (e) {
       console.warn('Erro ao carregar localStorage:', e);
     }
@@ -768,9 +836,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('ana_melo_cart', JSON.stringify(cart));
   }, [cart, isClient]);
 
-  // Evita sobrescrever com cache antigo logo após uma escrita local (< 6s)
+  // Evita sobrescrever com cache antigo logo após uma escrita local (< 6s) ou enquanto houver gravação pendente
   const canHydrateKey = (key: StoreStateKey) => {
-    if (pendingWritesRef.current.has(key) || dirtyKeysRef.current.has(key)) return false;
+    if (
+      pendingWritesRef.current.has(key) ||
+      dirtyKeysRef.current.has(key) ||
+      persistedDirtyKeysRef.current.has(key)
+    ) {
+      return false;
+    }
     const lastWrite = lastLocalWriteByKeyRef.current[key] || 0;
     return Date.now() - lastWrite > 6000;
   };

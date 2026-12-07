@@ -417,6 +417,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         </header>
 
+        {currentUser && currentUser.role !== 'admin' && (
+          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+            Atenção: o usuário <strong>{currentUser.email}</strong> está com perfil <code>{currentUser.role}</code> no Supabase. Para salvar alterações na nuvem, atualize <code>role = &apos;admin&apos;</code> em <code>admin_users</code>.
+          </div>
+        )}
+
         {cloudSyncState === 'error' && cloudSyncError && (
           <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-2">
             <span>Atenção: falha temporária ao salvar na nuvem ({cloudSyncError}). Tentando novamente automaticamente...</span>
