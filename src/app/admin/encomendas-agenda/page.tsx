@@ -82,10 +82,8 @@ export default function AdminEncomendasAgendaPage() {
     updateSettings,
   } = useStore();
 
-  // Garante auto-sync ao carregar a tela da agenda
-  React.useEffect(() => {
-    syncPartnerSpreadsheet();
-  }, []);
+  // A sincronização da nuvem, site_orders e planilha do parceiro roda em ordem segura
+  // pelo StoreContext (evita sobrescrever edições antes de carregar partner_overrides).
 
   // Estados de Visualização e Data Atual (dinâmicos no client-side para evitar data travada em mês antigo)
   const [viewMode, setViewMode] = useState<'calendar' | 'kanban'>('calendar');

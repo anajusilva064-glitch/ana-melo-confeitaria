@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
 import {
   Category,
   Product,
@@ -23,6 +24,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
   fetchOrdersFromSupabase,
   upsertOrderInSupabase,
+  upsertOrdersBatchInSupabase,
   deleteOrderFromSupabase,
 } from '@/lib/orders-db';
 import {
@@ -46,6 +48,13 @@ import {
   initialSettings,
   initialProductionTasks,
 } from '@/lib/mock-data';
+
+const INITIAL_MOCK_ORDER_IDS = new Set(initialOrders.map((o) => o.id));
+
+/** Identifica pedidos importados automaticamente da planilha do parceiro (OneDrive) */
+function isExcelPartnerOrder(order: { id: string }): boolean {
+  return order.id.startsWith('partner-');
+}
 
 function applyPartnerOverrideToOrder(order: Order, override?: PartnerOrderOverride): Order {
   if (!override) return order;
@@ -89,11 +98,10 @@ function collectPartnerOverrides(
 ): PartnerOverridesPayload {
   const nextOverrides: Record<string, PartnerOrderOverride> = { ...existingOverrides };
   for (const ord of ordersList) {
-    if (ord.source !== 'partner_excel') continue;
+    if (!isExcelPartnerOrder(ord)) continue;
     if (isPartnerOrderModified(ord)) {
       nextOverrides[ord.id] = extractPartnerOverride(ord);
     } else if (nextOverrides[ord.id]) {
-      // Se voltou ao estado padrão (ex: desfez acerto), persiste o estado resetado
       nextOverrides[ord.id] = extractPartnerOverride(ord);
     }
   }
@@ -175,7 +183,7 @@ type StoreContextType = {
   addTransaction: (tx: Omit<FinancialTransaction, 'id'>) => void;
   deleteTransaction: (id: string) => void;
 
-  // To-Do Semanal de Produção (separado do calendário de encomendas)
+  // To-Do Semanal de Produção
   productionTasks: ProductionTask[];
   addProductionTask: (task: Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }) => void;
   addProductionTasksBulk: (tasks: Array<Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }>) => void;
@@ -206,7 +214,13 @@ type StoreContextType = {
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 export function StoreProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  const isAdminRoute = Boolean(
+    pathname && pathname.startsWith('/admin') && pathname !== '/admin/login'
+  );
+
   const [isClient, setIsClient] = useState(false);
+  const [authUserId, setAuthUserId] = useState<string | null>(null);
 
   const [settings, setSettings] = useState<StoreSettings>(initialSettings);
   const [categories, setCategories] = useState<Category[]>(initialCategories);
@@ -226,27 +240,34 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [isCustomModalOpen, setIsCustomModalOpen] = useState(false);
   const [customizingProduct, setCustomizingProduct] = useState<Product | null>(null);
 
-  // Sincronização Automática da Planilha Parceiro (OneDrive)
+  // Sincronização Planilha Parceiro (OneDrive)
   const [deletedOrderIds, setDeletedOrderIds] = useState<string[]>([]);
   const [isSyncingPartnerSpreadsheet, setIsSyncingPartnerSpreadsheet] = useState<boolean>(false);
   const [lastSpreadsheetSync, setLastSpreadsheetSync] = useState<Date | null>(null);
   const isSyncingRef = useRef<boolean>(false);
 
-  // Sincronização Completa em Nuvem (Supabase `store_state`)
+  // Sincronização Completa em Nuvem (Supabase `store_state` + `site_orders`)
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>(
     isSupabaseConfigured ? 'idle' : 'offline'
   );
   const [lastCloudSyncAt, setLastCloudSyncAt] = useState<Date | null>(null);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
 
+  // Filas de escrita com retry (nunca descarta gravações se a internet oscilar)
   const dirtyKeysRef = useRef<Set<StoreStateKey>>(new Set());
   const pendingWritesRef = useRef<Map<StoreStateKey, unknown>>(new Map());
+  const pendingOrderUpsertsRef = useRef<Map<string, Order>>(new Map());
+  const pendingOrderDeletesRef = useRef<Set<string>>(new Set());
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isFlushingRef = useRef<boolean>(false);
+
+  // Timestamps das últimas escritas locais (protege edições recentes contra sobrescrita por fetch atrasado)
   const lastLocalWriteByKeyRef = useRef<Partial<Record<StoreStateKey, number>>>({});
+  const lastLocalOrderWriteRef = useRef<Record<string, number>>({});
   const partnerOverridesRef = useRef<Record<string, PartnerOrderOverride>>({});
   const isPullingCloudRef = useRef<boolean>(false);
 
-  // Refs sempre atualizados para leitura segura durante migração/sync em segundo plano
   const latestStateRef = useRef({
     settings,
     categories,
@@ -259,6 +280,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     transactions,
     productionTasks,
     deletedOrderIds,
+    isAdminRoute,
   });
 
   latestStateRef.current = {
@@ -273,7 +295,32 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     transactions,
     productionTasks,
     deletedOrderIds,
+    isAdminRoute,
   };
+
+  // Monitora a sessão real do Supabase Auth (garante que Realtime e Sync reiniciem autenticados após login!)
+  useEffect(() => {
+    if (!supabase || !isSupabaseConfigured) return;
+    let active = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data: { session } }) => {
+        if (active) setAuthUserId(session?.user?.id || null);
+      })
+      .catch(() => {
+        if (active) setAuthUserId(null);
+      });
+
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active) setAuthUserId(session?.user?.id || null);
+    });
+
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
+  }, []);
 
   const markDirty = (...keys: StoreStateKey[]) => {
     for (const key of keys) {
@@ -281,33 +328,118 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const flushCloudWrites = async () => {
-    if (!isSupabaseConfigured || pendingWritesRef.current.size === 0) return;
+  const scheduleRetry = () => {
+    if (retryTimerRef.current) return;
+    retryTimerRef.current = setTimeout(() => {
+      retryTimerRef.current = null;
+      void flushAllPendingWrites();
+    }, 2500);
+  };
 
-    const batch: Array<{ key: StoreStateKey; data: unknown }> = [];
-    for (const [key, data] of pendingWritesRef.current.entries()) {
-      batch.push({ key, data });
-    }
-    pendingWritesRef.current.clear();
+  const flushAllPendingWrites = async (): Promise<boolean> => {
+    if (!isSupabaseConfigured) return false;
+    if (isFlushingRef.current) return true;
 
+    const hasStateWrites = pendingWritesRef.current.size > 0;
+    const hasOrderUpserts = pendingOrderUpsertsRef.current.size > 0;
+    const hasOrderDeletes = pendingOrderDeletesRef.current.size > 0;
+    if (!hasStateWrites && !hasOrderUpserts && !hasOrderDeletes) return true;
+
+    isFlushingRef.current = true;
     setCloudSyncState('syncing');
-    const result = await upsertStoreStateBatch(batch);
+    let allSucceeded = true;
 
-    if (result.ok) {
-      setCloudSyncState('synced');
-      setLastCloudSyncAt(new Date());
-      setCloudSyncError(null);
-    } else if (result.missingTable) {
-      setCloudSyncState('table_missing');
-      setCloudSyncError('Tabela store_state ainda não foi criada no Supabase.');
-    } else {
-      // Se não estiver logado como admin (ex: loja pública), não marca erro
-      if (result.error?.includes('não autenticada')) {
-        return;
+    try {
+      // 1. Gravar chaves pendentes de `store_state`
+      if (pendingWritesRef.current.size > 0) {
+        const snapshotEntries = Array.from(pendingWritesRef.current.entries());
+        const batch = snapshotEntries.map(([key, data]) => ({ key, data }));
+        const result = await upsertStoreStateBatch(batch);
+
+        if (result.ok) {
+          // Remove APENAS se não houve nova escrita mais recente para a mesma chave enquanto salvava
+          for (const [key, sentData] of snapshotEntries) {
+            if (pendingWritesRef.current.get(key) === sentData) {
+              pendingWritesRef.current.delete(key);
+            }
+          }
+        } else if (result.missingTable) {
+          allSucceeded = false;
+          setCloudSyncState('table_missing');
+          setCloudSyncError('Tabela store_state ainda não foi criada no Supabase.');
+        } else if (result.error?.includes('não autenticada')) {
+          // Ainda não está logado no admin — mantém na fila sem exibir erro falso na vitrine
+          allSucceeded = false;
+        } else {
+          allSucceeded = false;
+          setCloudSyncState('error');
+          setCloudSyncError(result.error || 'Sem conexão com o banco — tentando salvar novamente...');
+          scheduleRetry();
+        }
       }
-      setCloudSyncState('error');
-      setCloudSyncError(result.error || 'Erro ao salvar na nuvem.');
+
+      // 2. Gravar pedidos pendentes em `site_orders`
+      if (pendingOrderUpsertsRef.current.size > 0) {
+        const orderEntries = Array.from(pendingOrderUpsertsRef.current.entries());
+        const ordersToSave = orderEntries.map(([, ord]) => ord);
+        const orderRes =
+          ordersToSave.length === 1
+            ? await upsertOrderInSupabase(ordersToSave[0])
+            : await upsertOrdersBatchInSupabase(ordersToSave);
+
+        if (orderRes.ok) {
+          for (const [id, sentOrder] of orderEntries) {
+            if (pendingOrderUpsertsRef.current.get(id) === sentOrder) {
+              pendingOrderUpsertsRef.current.delete(id);
+            }
+          }
+        } else if (!orderRes.error?.includes('não autenticada')) {
+          allSucceeded = false;
+          setCloudSyncState('error');
+          setCloudSyncError(orderRes.error || 'Erro ao salvar encomenda no banco — tentando novamente...');
+          scheduleRetry();
+        } else {
+          allSucceeded = false;
+        }
+      }
+
+      // 3. Processar exclusões pendentes em `site_orders`
+      if (pendingOrderDeletesRef.current.size > 0) {
+        const deleteIds = Array.from(pendingOrderDeletesRef.current);
+        for (const id of deleteIds) {
+          const delRes = await deleteOrderFromSupabase(id);
+          if (delRes.ok) {
+            pendingOrderDeletesRef.current.delete(id);
+          } else if (!delRes.error?.includes('não autenticada')) {
+            allSucceeded = false;
+            setCloudSyncState('error');
+            setCloudSyncError(delRes.error || 'Erro ao excluir encomenda no banco — tentando novamente...');
+            scheduleRetry();
+          } else {
+            allSucceeded = false;
+          }
+        }
+      }
+
+      if (allSucceeded) {
+        setCloudSyncState('synced');
+        setLastCloudSyncAt(new Date());
+        setCloudSyncError(null);
+      }
+    } finally {
+      isFlushingRef.current = false;
+      // Se chegaram novas escritas durante o flush em voo, dispara imediatamente
+      if (
+        allSucceeded &&
+        (pendingWritesRef.current.size > 0 ||
+          pendingOrderUpsertsRef.current.size > 0 ||
+          pendingOrderDeletesRef.current.size > 0)
+      ) {
+        void flushAllPendingWrites();
+      }
     }
+
+    return allSucceeded;
   };
 
   const scheduleCloudWrite = (key: StoreStateKey, data: unknown) => {
@@ -318,13 +450,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     if (flushTimerRef.current) {
       clearTimeout(flushTimerRef.current);
     }
+    // Micro-batch de 20ms: agrupa settings + public_settings no mesmo request e salva instantaneamente!
     flushTimerRef.current = setTimeout(() => {
       flushTimerRef.current = null;
-      void flushCloudWrites();
-    }, 120);
+      void flushAllPendingWrites();
+    }, 20);
   };
 
-  // Carregamento inicial do localStorage (cache rápido offline/instantâneo)
+  const queueOrderUpsert = (order: Order) => {
+    if (!isSupabaseConfigured) return;
+    lastLocalOrderWriteRef.current[order.id] = Date.now();
+    pendingOrderDeletesRef.current.delete(order.id);
+    pendingOrderUpsertsRef.current.set(order.id, order);
+
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+    }
+    flushTimerRef.current = setTimeout(() => {
+      flushTimerRef.current = null;
+      void flushAllPendingWrites();
+    }, 20);
+  };
+
+  const queueOrderDelete = (orderId: string) => {
+    if (!isSupabaseConfigured) return;
+    lastLocalOrderWriteRef.current[orderId] = Date.now();
+    pendingOrderUpsertsRef.current.delete(orderId);
+    pendingOrderDeletesRef.current.add(orderId);
+
+    if (flushTimerRef.current) {
+      clearTimeout(flushTimerRef.current);
+    }
+    flushTimerRef.current = setTimeout(() => {
+      flushTimerRef.current = null;
+      void flushAllPendingWrites();
+    }, 20);
+  };
+
+  // Carregamento inicial do localStorage (cache rápido instantâneo)
   useEffect(() => {
     setIsClient(true);
     try {
@@ -424,7 +587,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
         for (const o of parsedOrders) {
           const rawLabel = o.partnerInfo?.rawText || o.notes || o.customerName || '';
-          if (o.source === 'partner_excel' && isNonOrderCalendarEvent(rawLabel)) {
+          if (isExcelPartnerOrder(o) && isNonOrderCalendarEvent(rawLabel)) {
             const evtId = `evt-${o.id}`;
             if (!migratedEvents.some((e) => e.date === o.scheduledDate && e.title === rawLabel.trim())) {
               migratedEvents.push({
@@ -437,7 +600,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           } else {
             if (
               !partnerQuinzenalMigrated &&
-              o.source === 'partner_excel' &&
+              isExcelPartnerOrder(o) &&
               !o.paymentConfirmedByUser &&
               o.paymentStatus === 'paid'
             ) {
@@ -459,7 +622,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } else {
         setOrders(
           initialOrders.map((o) =>
-            o.source === 'partner_excel' && !o.paymentConfirmedByUser
+            isExcelPartnerOrder(o) && !o.paymentConfirmedByUser
               ? { ...o, paymentStatus: 'pending' }
               : o
           )
@@ -605,14 +768,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     localStorage.setItem('ana_melo_cart', JSON.stringify(cart));
   }, [cart, isClient]);
 
-  // Helper: evita sobrescrever com cache antigo logo após uma escrita local (< 5s)
+  // Evita sobrescrever com cache antigo logo após uma escrita local (< 6s)
   const canHydrateKey = (key: StoreStateKey) => {
     if (pendingWritesRef.current.has(key) || dirtyKeysRef.current.has(key)) return false;
     const lastWrite = lastLocalWriteByKeyRef.current[key] || 0;
-    return Date.now() - lastWrite > 5000;
+    return Date.now() - lastWrite > 6000;
   };
 
-  // Sincronização pública (Vitrine da loja — carrega cardápio, sabores, datas bloqueadas e configs públicas)
+  const canHydrateOrder = (orderId: string) => {
+    if (pendingOrderUpsertsRef.current.has(orderId) || pendingOrderDeletesRef.current.has(orderId)) {
+      return false;
+    }
+    const lastWrite = lastLocalOrderWriteRef.current[orderId] || 0;
+    return Date.now() - lastWrite > 8000;
+  };
+
+  // Sincronização pública (Vitrine da loja)
   const syncPublicCloudState = async () => {
     if (!isSupabaseConfigured) return;
     const res = await fetchStoreStateByScope('public');
@@ -642,7 +813,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Sincronização completa (Admin autenticado — puxa público + privado e auto-migra dados locais reais na 1ª vez)
+  // Sincronização completa (Admin autenticado)
   const pullFromCloud = async (): Promise<{ success: boolean; message: string }> => {
     if (!isSupabaseConfigured || !supabase) {
       setCloudSyncState('offline');
@@ -676,7 +847,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         setCloudSyncError('Execute o script supabase_full_sync.sql no Supabase para ativar a nuvem.');
         return {
           success: false,
-          message: 'Tabela store_state ainda não criada no Supabase (execute supabase_full_sync.sql).',
+          message: 'Tabela store_state ainda não criada no Supabase.',
         };
       }
 
@@ -692,28 +863,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       const snapshot = latestStateRef.current;
       const keysToAutoSeed: Array<{ key: StoreStateKey; data: unknown }> = [];
 
-      // 1. Categorias
       if (pubRows.categories?.data && Array.isArray(pubRows.categories.data)) {
         if (canHydrateKey('categories')) setCategories(pubRows.categories.data as Category[]);
       } else if (safeJsonDiff(snapshot.categories, initialCategories)) {
         keysToAutoSeed.push({ key: 'categories', data: snapshot.categories });
       }
 
-      // 2. Produtos / Cardápio
       if (pubRows.products?.data && Array.isArray(pubRows.products.data)) {
         if (canHydrateKey('products')) setProducts(pubRows.products.data as Product[]);
       } else if (safeJsonDiff(snapshot.products, initialProducts)) {
         keysToAutoSeed.push({ key: 'products', data: snapshot.products });
       }
 
-      // 3. Sabores & Opções Personalizadas
       if (pubRows.custom_options?.data && Array.isArray(pubRows.custom_options.data)) {
         if (canHydrateKey('custom_options')) setCustomOptions(pubRows.custom_options.data as CustomOrderOption[]);
       } else if (safeJsonDiff(snapshot.customOptions, initialCustomOptions)) {
         keysToAutoSeed.push({ key: 'custom_options', data: snapshot.customOptions });
       }
 
-      // 4. Configurações completas (privado) + espelho sanitizado (público)
       if (privRows.settings?.data && typeof privRows.settings.data === 'object') {
         if (canHydrateKey('settings')) {
           const remoteSettings = privRows.settings.data as Partial<StoreSettings>;
@@ -729,42 +896,36 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         keysToAutoSeed.push({ key: 'public_settings', data: buildPublicSettings(snapshot.settings) });
       }
 
-      // 5. Estoque / Insumos
       if (privRows.ingredients?.data && Array.isArray(privRows.ingredients.data)) {
         if (canHydrateKey('ingredients')) setIngredients(privRows.ingredients.data as Ingredient[]);
       } else if (safeJsonDiff(snapshot.ingredients, initialIngredients)) {
         keysToAutoSeed.push({ key: 'ingredients', data: snapshot.ingredients });
       }
 
-      // 6. Fichas Técnicas / Receitas
       if (privRows.recipes?.data && Array.isArray(privRows.recipes.data)) {
         if (canHydrateKey('recipes')) setRecipes(privRows.recipes.data as Recipe[]);
       } else if (snapshot.recipes.length > 0) {
         keysToAutoSeed.push({ key: 'recipes', data: snapshot.recipes });
       }
 
-      // 7. Transações Financeiras Manuais
       if (privRows.transactions?.data && Array.isArray(privRows.transactions.data)) {
         if (canHydrateKey('transactions')) setTransactions(privRows.transactions.data as FinancialTransaction[]);
       } else if (safeJsonDiff(snapshot.transactions, initialTransactions)) {
         keysToAutoSeed.push({ key: 'transactions', data: snapshot.transactions });
       }
 
-      // 8. To-Do Semanal de Produção
       if (privRows.production_tasks?.data && Array.isArray(privRows.production_tasks.data)) {
         if (canHydrateKey('production_tasks')) setProductionTasks(privRows.production_tasks.data as ProductionTask[]);
       } else if (safeJsonDiff(snapshot.productionTasks, initialProductionTasks)) {
         keysToAutoSeed.push({ key: 'production_tasks', data: snapshot.productionTasks });
       }
 
-      // 9. Avisos do Calendário do Parceiro
       if (privRows.partner_events?.data && Array.isArray(privRows.partner_events.data)) {
         if (canHydrateKey('partner_events')) setPartnerEvents(privRows.partner_events.data as PartnerCalendarEvent[]);
       } else if (snapshot.partnerEvents.length > 0) {
         keysToAutoSeed.push({ key: 'partner_events', data: snapshot.partnerEvents });
       }
 
-      // 10. Status, pagamentos quinzenais e exclusões de pedidos do parceiro
       if (privRows.partner_overrides?.data && typeof privRows.partner_overrides.data === 'object') {
         if (canHydrateKey('partner_overrides')) {
           const remotePayload = privRows.partner_overrides.data as PartnerOverridesPayload;
@@ -784,7 +945,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           setOrders((prev) =>
             prev
               .filter((o) => !deletedSet.has(o.id))
-              .map((o) => (o.source === 'partner_excel' ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o))
+              .map((o) =>
+                isExcelPartnerOrder(o) ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
+              )
           );
         }
       } else {
@@ -801,7 +964,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Migração automática na 1ª vez: sobe dados reais que só estavam no localStorage deste PC
       if (keysToAutoSeed.length > 0) {
         const seedRes = await upsertStoreStateBatch(keysToAutoSeed);
         if (!seedRes.ok) {
@@ -819,10 +981,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setCloudSyncError(null);
       return {
         success: true,
-        message:
-          keysToAutoSeed.length > 0
-            ? `Sincronizado! ${keysToAutoSeed.length} módulo(s) locais foram enviados para a nuvem.`
-            : 'Todos os dados estão sincronizados com a nuvem.',
+        message: 'Todos os dados estão sincronizados com a nuvem.',
       };
     } catch (err) {
       console.warn('[Cloud Sync] Erro inesperado:', err);
@@ -834,7 +993,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // Força envio de TODOS os dados atuais deste navegador/PC para o Supabase (migração manual garantida)
   const pushAllLocalToCloud = async (): Promise<{ success: boolean; message: string }> => {
     if (!isSupabaseConfigured || !supabase) {
       setCloudSyncState('offline');
@@ -871,26 +1029,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     const res = await upsertStoreStateBatch(batch);
 
+    // Também garante envio de encomendas manuais não-Excel para `site_orders`
+    const manualOrdersToPush = snap.orders.filter(
+      (o) => !isExcelPartnerOrder(o) && !INITIAL_MOCK_ORDER_IDS.has(o.id)
+    );
+    if (manualOrdersToPush.length > 0) {
+      await upsertOrdersBatchInSupabase(manualOrdersToPush);
+    }
+
     if (res.ok) {
       setCloudSyncState('synced');
       setLastCloudSyncAt(new Date());
       setCloudSyncError(null);
       return {
         success: true,
-        message: `Todos os dados deste PC (${snap.ingredients.length} insumos, ${snap.recipes.length} receitas, ${snap.products.length} produtos) foram salvos na nuvem!`,
+        message: 'Todos os dados foram salvos na nuvem!',
       };
     }
 
-    if (res.missingTable) {
-      setCloudSyncState('table_missing');
-      setCloudSyncError('Execute o script supabase_full_sync.sql no SQL Editor do Supabase.');
-      return {
-        success: false,
-        message: 'A tabela store_state ainda não existe no Supabase. Rode o script supabase_full_sync.sql primeiro.',
-      };
-    }
-
-    setCloudSyncState('error');
+    setCloudSyncState(res.missingTable ? 'table_missing' : 'error');
     setCloudSyncError(res.error || 'Erro ao enviar dados para a nuvem.');
     return {
       success: false,
@@ -1044,22 +1201,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setRecipes((prev) => prev.filter((r) => r.id !== id));
   };
 
-  // Funções de Pedidos (Kanban)
+  // Funções de Pedidos (Agenda, Pronta Entrega e Financeiro)
   const addOrder = (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>): Order => {
+    const currentOrders = latestStateRef.current.orders;
     const nextNumber =
-      orders.length > 0
-        ? Math.max(...orders.map((o) => parseInt(o.orderNumber.replace(/\D/g, '') || '100', 10))) + 1
+      currentOrders.length > 0
+        ? Math.max(...currentOrders.map((o) => parseInt(o.orderNumber.replace(/\D/g, '') || '100', 10))) + 1
         : 101;
     const newOrder: Order = {
       ...orderData,
-      id: `ord-${Date.now()}`,
+      id: `ord-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
       orderNumber: `#${nextNumber}`,
       isPreOrder: orderData.isPreOrder ?? true,
+      editedManually: true,
       createdAt: new Date().toISOString(),
     };
 
     setOrders((prev) => [newOrder, ...prev]);
-    upsertOrderInSupabase(newOrder);
+    // Todo pedido criado manualmente (inclusive se marcado como Parceiro) salva direto em `site_orders` com retry garantido!
+    queueOrderUpsert(newOrder);
 
     if (newOrder.paymentStatus === 'paid') {
       addTransaction({
@@ -1076,8 +1236,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const updateOrder = (id: string, updates: Partial<Omit<Order, 'id'>>) => {
-    const existing = orders.find((o) => o.id === id);
-    if (existing?.source === 'partner_excel') {
+    const existing = latestStateRef.current.orders.find((o) => o.id === id);
+    const excelOrder = existing ? isExcelPartnerOrder(existing) : id.startsWith('partner-');
+    if (excelOrder) {
       markDirty('partner_overrides');
     }
 
@@ -1089,8 +1250,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           ...updates,
           editedManually: true,
         };
-        if (updated.source !== 'partner_excel') {
-          upsertOrderInSupabase(updated);
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
         }
         return updated;
       })
@@ -1098,8 +1259,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const updateOrderStatus = (id: string, status: OrderStatus) => {
-    const targetOrder = orders.find((o) => o.id === id);
-    if (targetOrder?.source === 'partner_excel') {
+    const targetOrder = latestStateRef.current.orders.find((o) => o.id === id);
+    const excelOrder = targetOrder ? isExcelPartnerOrder(targetOrder) : id.startsWith('partner-');
+    if (excelOrder) {
       markDirty('partner_overrides');
     }
 
@@ -1119,8 +1281,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         } else {
           updated = { ...o, orderStatus: status };
         }
-        if (updated.source !== 'partner_excel') {
-          upsertOrderInSupabase(updated);
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
         }
         return updated;
       })
@@ -1142,7 +1304,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const deleteOrder = (id: string) => {
     markDirty('partner_overrides');
     setOrders((prev) => prev.filter((o) => o.id !== id));
-    deleteOrderFromSupabase(id);
+    if (!id.startsWith('partner-')) {
+      queueOrderDelete(id);
+    }
     setDeletedOrderIds((prev) => {
       if (prev.includes(id)) return prev;
       const next = [...prev, id];
@@ -1154,8 +1318,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderPaymentStatus = (id: string, paymentStatus: PaymentStatus) => {
-    const target = orders.find((o) => o.id === id);
-    if (target?.source === 'partner_excel') {
+    const target = latestStateRef.current.orders.find((o) => o.id === id);
+    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    if (excelOrder) {
       markDirty('partner_overrides');
     }
 
@@ -1181,8 +1346,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
                 depositPaid: false,
                 remainingPaid: false,
               };
-        if (updated.source !== 'partner_excel') {
-          upsertOrderInSupabase(updated);
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
         }
         return updated;
       })
@@ -1190,8 +1355,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderDepositPaid = (id: string, depositPaid: boolean) => {
-    const target = orders.find((o) => o.id === id);
-    if (target?.source === 'partner_excel') {
+    const target = latestStateRef.current.orders.find((o) => o.id === id);
+    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    if (excelOrder) {
       markDirty('partner_overrides');
     }
 
@@ -1213,8 +1379,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           paidAt: depositPaid ? o.paidAt || todayLocal : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
-        if (updated.source !== 'partner_excel') {
-          upsertOrderInSupabase(updated);
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
         }
         return updated;
       })
@@ -1222,8 +1388,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   };
 
   const markOrderRemainingPaid = (id: string, remainingPaid: boolean) => {
-    const target = orders.find((o) => o.id === id);
-    if (target?.source === 'partner_excel') {
+    const target = latestStateRef.current.orders.find((o) => o.id === id);
+    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    if (excelOrder) {
       markDirty('partner_overrides');
     }
 
@@ -1245,8 +1412,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           paidAt: remainingPaid ? todayLocal : o.paidAt,
           paymentStatus: bothPaid ? 'paid' : 'pending',
         };
-        if (updated.source !== 'partner_excel') {
-          upsertOrderInSupabase(updated);
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
         }
         return updated;
       })
@@ -1279,12 +1446,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         }
 
         affectedCount += 1;
-        return {
+        const updated: Order = {
           ...o,
           paymentStatus: paid ? 'paid' : 'pending',
           paymentConfirmedByUser: paid,
           paidAt: paid ? todayLocal : undefined,
         };
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
+        }
+        return updated;
       })
     );
 
@@ -1384,8 +1555,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return liveOrd;
           });
 
-          const nonPartnerOrders = prev.filter((o) => !liveIds.has(o.id) && o.source !== 'partner_excel');
-          return [...mergedLive, ...nonPartnerOrders];
+          // PRESERVA 100% de todas as encomendas que NÃO vieram do Excel (inclusive encomendas manuais com source='partner_excel'!)
+          const preservedOrders = prev.filter(
+            (o) => !liveIds.has(o.id) && !isExcelPartnerOrder(o)
+          );
+          return [...mergedLive, ...preservedOrders];
         });
 
         setLastSpreadsheetSync(new Date());
@@ -1410,7 +1584,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
   };
 
-  // Sincroniza pedidos do site/WhatsApp salvos no Supabase
+  // Sincroniza pedidos do site e manuais salvos no Supabase (`site_orders`)
   const syncSupabaseOrders = async () => {
     const remoteOrders = await fetchOrdersFromSupabase();
     if (!remoteOrders) return;
@@ -1423,41 +1597,66 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const deletedSet = new Set(currentDeleted);
 
     const activeRemote = remoteOrders.filter((o) => !deletedSet.has(o.id));
-    const remoteIds = new Set(activeRemote.map((o) => o.id));
+    const remoteMap = new Map(activeRemote.map((o) => [o.id, o]));
+
+    // Identifica encomendas reais criadas localmente que ainda não estão no Supabase (ex: criadas antes/offline)
+    const unsyncedLocalOrders: Order[] = [];
 
     setOrders((prev) => {
-      const localOnly = prev.filter((o) => !remoteIds.has(o.id));
-      return [...activeRemote, ...localOnly];
+      const prevMap = new Map(prev.map((o) => [o.id, o]));
+      const mergedRemote = activeRemote.map((remoteOrd) => {
+        const localOrd = prevMap.get(remoteOrd.id);
+        // Protege edições feitas nos últimos 8s contra sobrescrita por resposta atrasada
+        if (localOrd && !canHydrateOrder(remoteOrd.id)) {
+          return localOrd;
+        }
+        return remoteOrd;
+      });
+
+      const localOnly = prev.filter((o) => {
+        if (deletedSet.has(o.id)) return false;
+        if (remoteMap.has(o.id)) return false;
+        // Se for pedido real criado manualmente (não Excel e não mock inicial), sobe automaticamente pro Supabase!
+        if (!isExcelPartnerOrder(o) && !INITIAL_MOCK_ORDER_IDS.has(o.id)) {
+          unsyncedLocalOrders.push(o);
+        }
+        return true;
+      });
+
+      return [...mergedRemote, ...localOnly];
     });
+
+    if (unsyncedLocalOrders.length > 0) {
+      for (const ord of unsyncedLocalOrders) {
+        pendingOrderUpsertsRef.current.set(ord.id, ord);
+      }
+      void flushAllPendingWrites();
+    }
   };
 
-  // Auto-sync em segundo plano:
-  // - Na vitrine pública (/): puxa cardápio, sabores e configurações públicas do Supabase
-  // - No painel /admin autenticado: puxa TUDO (estoque, receitas, financeiro, tarefas, pedidos, parceiro)
+  // Motor principal de sincronização + Realtime — reage imediatamente a mudança de rota (`/admin`) e login (`authUserId`)!
   useEffect(() => {
     if (!isClient) return;
 
-    const isAdminArea = () =>
-      typeof window !== 'undefined' &&
-      window.location.pathname.startsWith('/admin') &&
-      window.location.pathname !== '/admin/login';
-
     const runSync = async () => {
-      if (isAdminArea()) {
+      if (isAdminRoute && authUserId) {
+        // Ordem estrita sem corrida:
+        // 1) envia pendentes locais -> 2) baixa nuvem (inclui partner_overrides) -> 3) baixa site_orders -> 4) planilha OneDrive
+        await flushAllPendingWrites();
         await pullFromCloud();
-        void syncSupabaseOrders();
+        await syncSupabaseOrders();
         void syncPartnerSpreadsheet();
-      } else {
+      } else if (!isAdminRoute) {
         await syncPublicCloudState();
       }
     };
 
     const initialTimer = setTimeout(() => {
       void runSync();
-    }, 400);
+    }, 150);
 
     const interval = setInterval(() => {
-      if (isAdminArea()) {
+      if (isAdminRoute && authUserId) {
         void runSync();
       }
     }, 30000);
@@ -1465,24 +1664,26 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const handleFocus = () => {
       void runSync();
     };
+    const handleOnline = () => {
+      void flushAllPendingWrites().then(() => runSync());
+    };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void runSync();
       } else {
-        // Garante envio imediato de qualquer alteração pendente ao minimizar/sair da aba
-        void flushCloudWrites();
+        void flushAllPendingWrites();
       }
     };
     const handlePageHide = () => {
-      void flushCloudWrites();
+      void flushAllPendingWrites();
     };
 
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('online', handleOnline);
     window.addEventListener('pagehide', handlePageHide);
     document.addEventListener('visibilitychange', handleVisibility);
 
-    // Sincronização em TEMPO REAL (Supabase Realtime):
-    // Qualquer alteração feita no PC aparece instantaneamente no celular (e vice-versa)
+    // Sincronização em TEMPO REAL (Supabase Realtime) — sempre recriada com o JWT autenticado correto!
     const applyRealtimeStateRow = (key: StoreStateKey, data: unknown) => {
       if (!canHydrateKey(key) || data === undefined || data === null) return;
       switch (key) {
@@ -1496,7 +1697,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           if (Array.isArray(data)) setCustomOptions(data as CustomOrderOption[]);
           break;
         case 'public_settings':
-          if (!isAdminArea() && typeof data === 'object') {
+          if (!isAdminRoute && typeof data === 'object') {
             const pub = data as Partial<PublicStoreSettings>;
             setSettings((prev) => ({
               ...prev,
@@ -1506,7 +1707,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           break;
         case 'settings':
-          if (isAdminArea() && typeof data === 'object') {
+          if (isAdminRoute && typeof data === 'object') {
             const remoteSettings = data as Partial<StoreSettings>;
             setSettings((prev) => ({
               ...initialSettings,
@@ -1517,22 +1718,22 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           }
           break;
         case 'ingredients':
-          if (isAdminArea() && Array.isArray(data)) setIngredients(data as Ingredient[]);
+          if (isAdminRoute && Array.isArray(data)) setIngredients(data as Ingredient[]);
           break;
         case 'recipes':
-          if (isAdminArea() && Array.isArray(data)) setRecipes(data as Recipe[]);
+          if (isAdminRoute && Array.isArray(data)) setRecipes(data as Recipe[]);
           break;
         case 'transactions':
-          if (isAdminArea() && Array.isArray(data)) setTransactions(data as FinancialTransaction[]);
+          if (isAdminRoute && Array.isArray(data)) setTransactions(data as FinancialTransaction[]);
           break;
         case 'production_tasks':
-          if (isAdminArea() && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
+          if (isAdminRoute && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
           break;
         case 'partner_events':
-          if (isAdminArea() && Array.isArray(data)) setPartnerEvents(data as PartnerCalendarEvent[]);
+          if (isAdminRoute && Array.isArray(data)) setPartnerEvents(data as PartnerCalendarEvent[]);
           break;
         case 'partner_overrides':
-          if (isAdminArea() && typeof data === 'object') {
+          if (isAdminRoute && typeof data === 'object') {
             const remotePayload = data as PartnerOverridesPayload;
             const remoteOverrides = remotePayload.overrides || {};
             const remoteDeleted = Array.isArray(remotePayload.deletedOrderIds)
@@ -1549,7 +1750,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
               prev
                 .filter((o) => !deletedSet.has(o.id))
                 .map((o) =>
-                  o.source === 'partner_excel' ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
+                  isExcelPartnerOrder(o) ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
                 )
             );
           }
@@ -1560,10 +1761,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
 
     const client = supabase;
+    const channelName = isAdminRoute && authUserId
+      ? `ana-melo-admin-sync-${authUserId.slice(0, 8)}`
+      : 'ana-melo-public-sync';
+
     const realtimeChannel =
       client && isSupabaseConfigured
         ? client
-            .channel('ana-melo-realtime-sync')
+            .channel(channelName)
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'store_state' },
@@ -1577,8 +1782,25 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .on(
               'postgres_changes',
               { event: '*', schema: 'public', table: 'site_orders' },
-              () => {
-                if (isAdminArea()) {
+              (payload) => {
+                if (!isAdminRoute || !authUserId) return;
+                if (payload.eventType === 'DELETE') {
+                  const deletedId = (payload.old as { id?: string } | undefined)?.id;
+                  if (deletedId && canHydrateOrder(deletedId)) {
+                    setOrders((prev) => prev.filter((o) => o.id !== deletedId));
+                  }
+                  return;
+                }
+                const row = payload.new as { id?: string; order_data?: Order } | undefined;
+                if (row?.order_data && row.order_data.id && canHydrateOrder(row.order_data.id)) {
+                  const incoming = row.order_data;
+                  setOrders((prev) => {
+                    const exists = prev.some((o) => o.id === incoming.id);
+                    return exists
+                      ? prev.map((o) => (o.id === incoming.id ? incoming : o))
+                      : [incoming, ...prev];
+                  });
+                } else {
                   void syncSupabaseOrders();
                 }
               }
@@ -1586,33 +1808,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             .subscribe()
         : null;
 
-    // Quando o admin faz login, dispara sincronização imediatamente
-    let authSub: { unsubscribe: () => void } | null = null;
-    if (client && isSupabaseConfigured) {
-      const { data } = client.auth.onAuthStateChange((event) => {
-        if (event === 'SIGNED_IN') {
-          setTimeout(() => {
-            if (isAdminArea()) {
-              void runSync();
-            }
-          }, 300);
-        }
-      });
-      authSub = data.subscription;
-    }
-
     return () => {
       clearTimeout(initialTimer);
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('online', handleOnline);
       window.removeEventListener('pagehide', handlePageHide);
       document.removeEventListener('visibilitychange', handleVisibility);
-      authSub?.unsubscribe();
       if (client && realtimeChannel) {
         void client.removeChannel(realtimeChannel);
       }
     };
-  }, [isClient, settings.partnerSpreadsheetUrl]);
+  }, [isClient, isAdminRoute, authUserId, settings.partnerSpreadsheetUrl]);
 
   // Funções de Transações Financeiras
   const addTransaction = (tx: Omit<FinancialTransaction, 'id'>) => {
