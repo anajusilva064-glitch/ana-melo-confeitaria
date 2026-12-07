@@ -321,7 +321,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     flushTimerRef.current = setTimeout(() => {
       flushTimerRef.current = null;
       void flushCloudWrites();
-    }, 300);
+    }, 120);
   };
 
   // Carregamento inicial do localStorage (cache rápido offline/instantâneo)
@@ -1468,16 +1468,128 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         void runSync();
+      } else {
+        // Garante envio imediato de qualquer alteração pendente ao minimizar/sair da aba
+        void flushCloudWrites();
       }
+    };
+    const handlePageHide = () => {
+      void flushCloudWrites();
     };
 
     window.addEventListener('focus', handleFocus);
+    window.addEventListener('pagehide', handlePageHide);
     document.addEventListener('visibilitychange', handleVisibility);
+
+    // Sincronização em TEMPO REAL (Supabase Realtime):
+    // Qualquer alteração feita no PC aparece instantaneamente no celular (e vice-versa)
+    const applyRealtimeStateRow = (key: StoreStateKey, data: unknown) => {
+      if (!canHydrateKey(key) || data === undefined || data === null) return;
+      switch (key) {
+        case 'categories':
+          if (Array.isArray(data)) setCategories(data as Category[]);
+          break;
+        case 'products':
+          if (Array.isArray(data)) setProducts(data as Product[]);
+          break;
+        case 'custom_options':
+          if (Array.isArray(data)) setCustomOptions(data as CustomOrderOption[]);
+          break;
+        case 'public_settings':
+          if (!isAdminArea() && typeof data === 'object') {
+            const pub = data as Partial<PublicStoreSettings>;
+            setSettings((prev) => ({
+              ...prev,
+              ...pub,
+              blockedDates: pub.blockedDates ?? prev.blockedDates,
+            }));
+          }
+          break;
+        case 'settings':
+          if (isAdminArea() && typeof data === 'object') {
+            const remoteSettings = data as Partial<StoreSettings>;
+            setSettings((prev) => ({
+              ...initialSettings,
+              ...prev,
+              ...remoteSettings,
+              blockedDates: remoteSettings.blockedDates ?? prev.blockedDates,
+            }));
+          }
+          break;
+        case 'ingredients':
+          if (isAdminArea() && Array.isArray(data)) setIngredients(data as Ingredient[]);
+          break;
+        case 'recipes':
+          if (isAdminArea() && Array.isArray(data)) setRecipes(data as Recipe[]);
+          break;
+        case 'transactions':
+          if (isAdminArea() && Array.isArray(data)) setTransactions(data as FinancialTransaction[]);
+          break;
+        case 'production_tasks':
+          if (isAdminArea() && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
+          break;
+        case 'partner_events':
+          if (isAdminArea() && Array.isArray(data)) setPartnerEvents(data as PartnerCalendarEvent[]);
+          break;
+        case 'partner_overrides':
+          if (isAdminArea() && typeof data === 'object') {
+            const remotePayload = data as PartnerOverridesPayload;
+            const remoteOverrides = remotePayload.overrides || {};
+            const remoteDeleted = Array.isArray(remotePayload.deletedOrderIds)
+              ? remotePayload.deletedOrderIds
+              : [];
+            partnerOverridesRef.current = remoteOverrides;
+            try {
+              localStorage.setItem('ana_melo_partner_overrides_v1', JSON.stringify(remoteOverrides));
+              localStorage.setItem('ana_melo_deleted_order_ids_v1', JSON.stringify(remoteDeleted));
+            } catch {}
+            setDeletedOrderIds(remoteDeleted);
+            const deletedSet = new Set(remoteDeleted);
+            setOrders((prev) =>
+              prev
+                .filter((o) => !deletedSet.has(o.id))
+                .map((o) =>
+                  o.source === 'partner_excel' ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
+                )
+            );
+          }
+          break;
+      }
+      setLastCloudSyncAt(new Date());
+      setCloudSyncState('synced');
+    };
+
+    const client = supabase;
+    const realtimeChannel =
+      client && isSupabaseConfigured
+        ? client
+            .channel('ana-melo-realtime-sync')
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'store_state' },
+              (payload) => {
+                const row = payload.new as { key?: StoreStateKey; data?: unknown } | undefined;
+                if (row?.key) {
+                  applyRealtimeStateRow(row.key, row.data);
+                }
+              }
+            )
+            .on(
+              'postgres_changes',
+              { event: '*', schema: 'public', table: 'site_orders' },
+              () => {
+                if (isAdminArea()) {
+                  void syncSupabaseOrders();
+                }
+              }
+            )
+            .subscribe()
+        : null;
 
     // Quando o admin faz login, dispara sincronização imediatamente
     let authSub: { unsubscribe: () => void } | null = null;
-    if (supabase && isSupabaseConfigured) {
-      const { data } = supabase.auth.onAuthStateChange((event) => {
+    if (client && isSupabaseConfigured) {
+      const { data } = client.auth.onAuthStateChange((event) => {
         if (event === 'SIGNED_IN') {
           setTimeout(() => {
             if (isAdminArea()) {
@@ -1493,8 +1605,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       clearTimeout(initialTimer);
       clearInterval(interval);
       window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('pagehide', handlePageHide);
       document.removeEventListener('visibilitychange', handleVisibility);
       authSub?.unsubscribe();
+      if (client && realtimeChannel) {
+        void client.removeChannel(realtimeChannel);
+      }
     };
   }, [isClient, settings.partnerSpreadsheetUrl]);
 

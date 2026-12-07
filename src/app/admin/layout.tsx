@@ -22,9 +22,6 @@ import {
   LogOut,
   Menu,
   X,
-  Cloud,
-  CloudOff,
-  RefreshCw,
 } from 'lucide-react';
 
 type NavItem = {
@@ -66,7 +63,7 @@ const allNavItems = navGroups.flatMap((g) => g.items);
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { settings, orders, ingredients, cloudSyncState } = useStore();
+  const { settings, orders, ingredients } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentUser, setCurrentUser] = useState<AdminUserProfile | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
@@ -404,34 +401,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
-            {cloudSyncState === 'synced' && (
-              <Link
-                href="/admin/configuracoes#sincronizacao-nuvem"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50/90 border border-emerald-200/70 text-[11px] font-medium text-emerald-800 hover:bg-emerald-100/80 transition-colors"
-                title="Dados sincronizados no Supabase"
-              >
-                <Cloud className="w-3 h-3 text-emerald-600" />
-                <span>Nuvem ativa</span>
-              </Link>
-            )}
-            {cloudSyncState === 'syncing' && (
-              <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.08] text-[11px] font-medium text-[#7A6353]">
-                <RefreshCw className="w-3 h-3 animate-spin text-[#C69255]" />
-                <span>Sincronizando...</span>
-              </span>
-            )}
-            {cloudSyncState === 'table_missing' && (
-              <Link
-                href="/admin/configuracoes#sincronizacao-nuvem"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition-colors"
-                title="Clique para ativar a sincronização em nuvem"
-              >
-                <CloudOff className="w-3 h-3 text-amber-600" />
-                <span>Ativar nuvem</span>
-              </Link>
-            )}
-
+          <div className="flex items-center gap-2.5 shrink-0">
             {currentUser && (
               <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.07] text-xs font-medium text-[#5A4435]">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />

@@ -74,3 +74,28 @@ create policy "Admins can delete store state"
   for delete
   to authenticated
   using (public.is_admin());
+
+-- 6. Ativa Supabase Realtime (atualização instantânea entre PC e celular sem recarregar)
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'store_state'
+  ) then
+    alter publication supabase_realtime add table public.store_state;
+  end if;
+
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'public' and table_name = 'site_orders'
+  ) and not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'site_orders'
+  ) then
+    alter publication supabase_realtime add table public.site_orders;
+  end if;
+end $$;

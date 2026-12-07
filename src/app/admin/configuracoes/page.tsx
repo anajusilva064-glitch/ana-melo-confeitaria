@@ -39,10 +39,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Cloud,
-  CloudOff,
-  Upload,
-  Download,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
@@ -50,43 +46,10 @@ import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
 
 export default function AdminConfiguracoesPage() {
-  const {
-    settings,
-    updateSettings,
-    addBlockedDate,
-    removeBlockedDate,
-    ingredients,
-    recipes,
-    products,
-    transactions,
-    productionTasks,
-    cloudSyncState,
-    lastCloudSyncAt,
-    cloudSyncError,
-    pullFromCloud,
-    pushAllLocalToCloud,
-  } = useStore();
+  const { settings, updateSettings, addBlockedDate, removeBlockedDate } = useStore();
 
   const [formData, setFormData] = useState(settings);
   const [savedSuccess, setSavedSuccess] = useState(false);
-  const [cloudActionMsg, setCloudActionMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [isRunningCloudAction, setIsRunningCloudAction] = useState(false);
-
-  const handleManualPushCloud = async () => {
-    setIsRunningCloudAction(true);
-    setCloudActionMsg(null);
-    const res = await pushAllLocalToCloud();
-    setIsRunningCloudAction(false);
-    setCloudActionMsg({ ok: res.success, text: res.message });
-  };
-
-  const handleManualPullCloud = async () => {
-    setIsRunningCloudAction(true);
-    setCloudActionMsg(null);
-    const res = await pullFromCloud();
-    setIsRunningCloudAction(false);
-    setCloudActionMsg({ ok: res.success, text: res.message });
-  };
 
   // Estado para gestão de usuários Supabase
   const [adminUsers, setAdminUsers] = useState<AdminUserProfile[]>([]);
@@ -368,141 +331,9 @@ export default function AdminConfiguracoesPage() {
           Configurações
         </h1>
         <p className="text-xs sm:text-[13px] text-[#7A6353] mt-0.5">
-          Dados da confeitaria, nuvem (Supabase), pagamentos (Pix e Cartão), sinal de 50%, WhatsApp e acessos do painel.
+          Dados da confeitaria, pagamentos (Pix e Cartão), sinal de 50%, WhatsApp e acessos do painel.
         </p>
       </div>
-
-      {/* SINCRONIZAÇÃO COMPLETA EM NUVEM (SUPABASE) */}
-      <section
-        id="sincronizacao-nuvem"
-        className="p-5 sm:p-6 rounded-[24px] apple-card space-y-4 scroll-mt-20"
-      >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#2E1609]/[0.06] pb-3.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {cloudSyncState === 'table_missing' || cloudSyncState === 'error' || cloudSyncState === 'offline' ? (
-              <CloudOff className="w-4 h-4 text-amber-600 shrink-0" />
-            ) : (
-              <Cloud className="w-4 h-4 text-[#C69255] shrink-0" />
-            )}
-            <div className="min-w-0">
-              <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-[#241208]">
-                Sincronização em Nuvem (Supabase)
-              </h2>
-              <p className="text-[11px] text-[#7A6353]">
-                Mantém Estoque, Ficha Técnica, Cardápio, Sabores, Financeiro, To-Do e Configurações iguais em qualquer PC ou celular.
-              </p>
-            </div>
-          </div>
-
-          <span
-            className={`px-3 py-1 rounded-full text-[11px] font-semibold self-start sm:self-auto whitespace-nowrap shrink-0 border ${
-              cloudSyncState === 'synced'
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                : cloudSyncState === 'syncing'
-                ? 'bg-[#FAF3EA] text-[#9B6B36] border-[#EED9BD]'
-                : cloudSyncState === 'table_missing'
-                ? 'bg-amber-50 text-amber-800 border-amber-200'
-                : cloudSyncState === 'error'
-                ? 'bg-rose-50 text-rose-700 border-rose-200'
-                : 'bg-stone-100 text-stone-600 border-stone-200'
-            }`}
-          >
-            {cloudSyncState === 'synced'
-              ? 'Sincronizado na nuvem'
-              : cloudSyncState === 'syncing'
-              ? 'Sincronizando...'
-              : cloudSyncState === 'table_missing'
-              ? 'Aguardando tabela no Supabase'
-              : cloudSyncState === 'error'
-              ? 'Erro na sincronização'
-              : 'Offline / Local'}
-          </span>
-        </div>
-
-        {/* Resumo dos módulos locais / sincronizados */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-center">
-          {[
-            { label: 'Insumos', value: ingredients.length },
-            { label: 'Receitas', value: recipes.length },
-            { label: 'Produtos', value: products.length },
-            { label: 'Financeiro', value: transactions.length },
-            { label: 'Produção', value: productionTasks.length },
-          ].map((stat) => (
-            <div
-              key={stat.label}
-              className="px-3 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.06]"
-            >
-              <span className="text-base font-semibold text-[#241208] tabular-nums block">
-                {stat.value}
-              </span>
-              <span className="text-[10px] font-medium text-[#8E7765]">{stat.label}</span>
-            </div>
-          ))}
-        </div>
-
-        {cloudSyncState === 'table_missing' && (
-          <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200/80 text-xs text-amber-900 space-y-1">
-            <p className="font-semibold">Falta rodar 1 script SQL no Supabase</p>
-            <p className="text-[11px] leading-relaxed">
-              Execute o arquivo <code>supabase_full_sync.sql</code> no <strong>SQL Editor</strong> do seu painel Supabase e depois clique em <strong>Enviar dados deste PC para a nuvem</strong> abaixo.
-            </p>
-          </div>
-        )}
-
-        {cloudSyncError && cloudSyncState === 'error' && (
-          <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
-            {cloudSyncError}
-          </div>
-        )}
-
-        {cloudActionMsg && (
-          <div
-            className={`p-3 rounded-2xl border text-xs font-medium ${
-              cloudActionMsg.ok
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-amber-50 border-amber-200 text-amber-900'
-            }`}
-          >
-            {cloudActionMsg.text}
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-          <span className="text-[11px] text-[#8E7765]">
-            {lastCloudSyncAt
-              ? `Última sincronização: ${lastCloudSyncAt.toLocaleTimeString('pt-BR', {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                  second: '2-digit',
-                })}`
-              : 'Use o botão ao lado no PC onde você cadastrou o estoque para subir tudo agora.'}
-          </span>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={isRunningCloudAction}
-              onClick={handleManualPullCloud}
-              className="px-4 py-2 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#2E1609]/[0.1] text-[#241208] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5 text-[#8A6D53]" />
-              <span>Baixar da nuvem</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={isRunningCloudAction}
-              onClick={handleManualPushCloud}
-              className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-[0_4px_14px_rgba(36,18,8,0.2)] transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 whitespace-nowrap"
-            >
-              <Upload className="w-3.5 h-3.5 text-[#DDA96D]" />
-              <span>
-                {isRunningCloudAction ? 'Sincronizando...' : 'Enviar dados deste PC para a nuvem'}
-              </span>
-            </button>
-          </div>
-        </div>
-      </section>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Identidade do Ateliê & Privacidade */}
