@@ -6,8 +6,17 @@ import {
   mpRequest,
   translateMpStatusDetail,
 } from '@/lib/mercadopago';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit({
+    req,
+    keyPrefix: 'mp-status',
+    limit: 60,
+    windowMs: 60 * 1000,
+  });
+  if (!rl.allowed) return rl.response;
+
   try {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {

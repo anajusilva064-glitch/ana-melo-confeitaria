@@ -8,8 +8,18 @@ import {
   translateMpStatusDetail,
 } from '@/lib/mercadopago';
 import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
+  // Proteção anti-card-testing e força bruta por IP
+  const rl = checkRateLimit({
+    req,
+    keyPrefix: 'mp-card',
+    limit: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rl.allowed) return rl.response;
+
   try {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {

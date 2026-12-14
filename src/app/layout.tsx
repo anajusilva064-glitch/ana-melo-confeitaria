@@ -2,7 +2,10 @@ import type { Metadata } from 'next';
 import { Geist, Geist_Mono, Playfair_Display } from 'next/font/google';
 import './globals.css';
 import { StoreProvider } from '@/context/StoreContext';
+import { CustomerAuthProvider } from '@/context/CustomerAuthContext';
 import { AuthRedirectHandler } from '@/components/AuthRedirectHandler';
+import CustomerAccountModal from '@/components/CustomerAccountModal';
+import CookieConsentBanner from '@/components/CookieConsentBanner';
 
 const geistSans = Geist({
   variable: '--font-geist-sans',
@@ -42,8 +45,12 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col font-sans bg-[#FAF7F2] text-[#241208] selection:bg-[#C69255]/25 selection:text-[#2E1609]">
         <StoreProvider>
-          <AuthRedirectHandler />
-          {children}
+          <CustomerAuthProvider>
+            <AuthRedirectHandler />
+            {children}
+            <CustomerAccountModal />
+            <CookieConsentBanner />
+          </CustomerAuthProvider>
         </StoreProvider>
       </body>
     </html>

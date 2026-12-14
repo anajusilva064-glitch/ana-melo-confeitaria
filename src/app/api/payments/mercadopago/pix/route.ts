@@ -2,8 +2,18 @@ import { NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { getMercadoPagoConfig, mpRequest } from '@/lib/mercadopago';
 import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
+  // Proteção contra flood de geração de cobranças Pix por IP
+  const rl = checkRateLimit({
+    req,
+    keyPrefix: 'mp-pix',
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rl.allowed) return rl.response;
+
   try {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {

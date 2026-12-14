@@ -1,8 +1,11 @@
 'use client';
 
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
+import { useCustomerAuth } from '@/context/CustomerAuthContext';
+import { CustomerEventType } from '@/types';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import MercadoPagoCardBrick, { MercadoPagoCardSubmitData } from '@/components/MercadoPagoCardBrick';
@@ -28,6 +31,8 @@ import {
   ArrowRight,
   RefreshCw,
   Lock,
+  User,
+  Heart,
 } from 'lucide-react';
 
 type CheckoutStep = 'cart' | 'details' | 'payment' | 'success';
@@ -80,6 +85,15 @@ export default function CartDrawer() {
     setCartCheckoutStep,
   } = useStore();
 
+  const {
+    customerAccount,
+    rememberedGuest,
+    saveRememberedGuest,
+    openAccountModal,
+    register: registerCustomerAccount,
+    refreshMyOrders,
+  } = useCustomerAuth();
+
   const [step, setStep] = useState<CheckoutStep>('cart');
   const stepDirRef = useRef(1);
 
@@ -100,6 +114,38 @@ export default function CartDrawer() {
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerEmail, setCustomerEmail] = useState('');
+
+  // Opção opcional de criar conta rápida durante o pedido
+  const [createQuickAccount, setCreateQuickAccount] = useState(false);
+  const [quickAccountPassword, setQuickAccountPassword] = useState('');
+  const [isCreatingQuickAccount, setIsCreatingQuickAccount] = useState(false);
+  const [quickAccountNotice, setQuickAccountNotice] = useState<string | null>(null);
+
+  // Ocasião / Evento comemorativo opcional (ex: "Aniversário do Miguel") para fidelidade
+  const [eventLabel, setEventLabel] = useState('');
+  const [eventType, setEventType] = useState<CustomerEventType>('birthday_kids');
+  const [marketingOptIn, setMarketingOptIn] = useState(true);
+
+  // Pré-preenche automaticamente quando o cliente está logado ou já informou dados antes
+  useEffect(() => {
+    if (customerAccount) {
+      if (customerAccount.fullName) setCustomerName(customerAccount.fullName);
+      if (customerAccount.phone) setCustomerPhone(customerAccount.phone);
+      if (customerAccount.email) setCustomerEmail(customerAccount.email);
+      setCreateQuickAccount(false);
+      setQuickAccountPassword('');
+    } else if (isCartOpen) {
+      if (!customerName && rememberedGuest.name) setCustomerName(rememberedGuest.name);
+      if (!customerPhone && rememberedGuest.phone) setCustomerPhone(rememberedGuest.phone);
+      if (!customerEmail && rememberedGuest.email) setCustomerEmail(rememberedGuest.email);
+    }
+  }, [
+    customerAccount,
+    isCartOpen,
+    rememberedGuest.name,
+    rememberedGuest.phone,
+    rememberedGuest.email,
+  ]);
 
   // Entrega vs Retirada (Pronta Entrega) e Agendamento
   const [deliveryType, setDeliveryType] = useState<'pickup' | 'delivery'>('pickup');
@@ -234,6 +280,7 @@ export default function CartDrawer() {
     isPreOrder: boolean;
     scheduledDate?: string;
     scheduledTime?: string;
+    eventLabel?: string;
     totalAmount: number;
     amountPaidNow: number;
     cardFeeAmount: number;
@@ -271,6 +318,10 @@ export default function CartDrawer() {
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
             customerEmail: customerEmail.trim(),
+            customerUserId: customerAccount?.id,
+            eventLabel: eventLabel.trim() || undefined,
+            eventType: eventLabel.trim() ? eventType : undefined,
+            marketingOptIn,
             isPreOrder: isPreOrderCart,
             deliveryType: isPreOrderCart ? 'pickup' : deliveryType,
             deliveryAddress: !isPreOrderCart && deliveryType === 'delivery' ? deliveryAddress.trim() : undefined,
@@ -299,6 +350,7 @@ export default function CartDrawer() {
           isPreOrder: isPreOrderCart,
           scheduledDate: isPreOrderCart ? scheduledDate : undefined,
           scheduledTime: isPreOrderCart ? scheduledTime : undefined,
+          eventLabel: eventLabel.trim() || undefined,
           totalAmount: confirmedOrder.totalAmount ?? grandTotal,
           amountPaidNow: data.paidAmount ?? params.chargedAmount,
           cardFeeAmount: confirmedOrder.cardFeeAmount ?? params.cardFeeAmount,
@@ -308,6 +360,10 @@ export default function CartDrawer() {
           paymentGatewayId: params.paymentId,
         });
 
+        if (customerAccount) {
+          void refreshMyOrders();
+        }
+        setEventLabel('');
         setPixSession(null);
         setPendingCardPaymentId(null);
         goToStep('success');
@@ -321,6 +377,7 @@ export default function CartDrawer() {
     [
       cart,
       clearCart,
+      customerAccount,
       customerEmail,
       customerName,
       customerPhone,
@@ -328,11 +385,15 @@ export default function CartDrawer() {
       deliveryFee,
       deliveryNeighborhood,
       deliveryType,
+      eventLabel,
+      eventType,
       goToStep,
       grandTotal,
       isHalfDeposit,
       isPreOrderCart,
+      marketingOptIn,
       notes,
+      refreshMyOrders,
       registerVerifiedOrder,
       remainingAmount,
       scheduledDate,
@@ -519,8 +580,9 @@ export default function CartDrawer() {
   };
 
   // Validação do passo 2 antes de ir para Pagamento
-  const handleContinueToPayment = () => {
+  const handleContinueToPayment = async () => {
     setValidationError(null);
+    setQuickAccountNotice(null);
 
     if (!customerName.trim()) {
       setValidationError('Informe seu nome completo.');
@@ -532,6 +594,11 @@ export default function CartDrawer() {
     }
     if (!customerEmail.trim() || !customerEmail.includes('@')) {
       setValidationError('Informe um e-mail válido para o comprovante de pagamento.');
+      return;
+    }
+
+    if (!customerAccount && createQuickAccount && quickAccountPassword.length < 6) {
+      setValidationError('Para criar sua conta, digite uma senha com pelo menos 6 caracteres (ou desmarque a opção).');
       return;
     }
 
@@ -563,6 +630,49 @@ export default function CartDrawer() {
         setValidationError('Informe seu bairro em Umuarama.');
         return;
       }
+    }
+
+    saveRememberedGuest({
+      name: customerName.trim(),
+      phone: customerPhone.trim(),
+      email: customerEmail.trim(),
+    });
+
+    // Se o cliente optou por criar conta rápida durante o pedido, registra sem travar o checkout
+    if (!customerAccount && createQuickAccount && quickAccountPassword.length >= 6) {
+      setIsCreatingQuickAccount(true);
+      const parsedDateParts = scheduledDate ? scheduledDate.split('-').map(Number) : null;
+      const initialEvent =
+        eventLabel.trim() && parsedDateParts && parsedDateParts.length === 3
+          ? {
+              label: eventLabel.trim(),
+              eventType,
+              eventDay: parsedDateParts[2] || 1,
+              eventMonth: parsedDateParts[1] || 1,
+              originYear: parsedDateParts[0] || new Date().getFullYear(),
+            }
+          : undefined;
+
+      const regRes = await registerCustomerAccount({
+        fullName: customerName.trim(),
+        phone: customerPhone.trim(),
+        email: customerEmail.trim(),
+        password: quickAccountPassword,
+        marketingOptIn,
+        initialEvent,
+      });
+      setIsCreatingQuickAccount(false);
+
+      if (!regRes.success) {
+        setValidationError(regRes.message || 'Não foi possível criar sua conta. Desmarque a opção ou clique em Entrar.');
+        return;
+      }
+
+      if (regRes.requiresEmailConfirmation && regRes.message) {
+        setQuickAccountNotice(regRes.message);
+      }
+      setQuickAccountPassword('');
+      setCreateQuickAccount(false);
     }
 
     setPaymentError(null);
@@ -753,10 +863,32 @@ export default function CartDrawer() {
                   <strong>{completedOrder.scheduledTime}</strong>
                 </div>
               )}
+              {completedOrder.eventLabel && (
+                <div className="p-2.5 rounded-xl bg-[#FFFBF4] border border-[#EED9BD] text-[11px] text-[#6E491F] flex items-center gap-2">
+                  <Heart className="w-3.5 h-3.5 text-[#C69255] shrink-0" />
+                  <span>
+                    Data especial anotada: <strong>{completedOrder.eventLabel}</strong> — vamos te lembrar com carinho no próximo ano!
+                  </span>
+                </div>
+              )}
               <div className="text-[10px] text-[#7A5A43]">
                 Comprovante Mercado Pago: #{completedOrder.paymentGatewayId}
               </div>
             </div>
+
+            {!customerAccount && (
+              <button
+                type="button"
+                onClick={() => {
+                  handleCloseDrawer();
+                  openAccountModal('register');
+                }}
+                className="w-full py-2.5 rounded-xl bg-[#FAF7F2] hover:bg-[#F3EDE4] border border-[#E8D5C4] text-[#2E1609] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <User className="w-3.5 h-3.5 text-[#9B6B36]" />
+                <span>Criar conta grátis para acompanhar meus pedidos</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -892,6 +1024,48 @@ export default function CartDrawer() {
               </div>
             )}
 
+            {/* Atalho de Conta Simples (Opcional) */}
+            {customerAccount ? (
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                    <User className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-emerald-950 truncate">
+                      Conectado como {customerAccount.fullName.split(' ')[0]}
+                    </div>
+                    <div className="text-[10px] text-emerald-800 truncate">
+                      Dados preenchidos automaticamente
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openAccountModal('profile')}
+                  className="text-[11px] font-semibold text-emerald-900 hover:underline shrink-0 cursor-pointer"
+                >
+                  Minha conta
+                </button>
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E8D5C4] flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <User className="w-4 h-4 text-[#9B6B36] shrink-0" />
+                  <span className="text-[11px] text-[#5A3821]">
+                    Já tem conta? Entre para preencher tudo em 1 clique.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openAccountModal('login')}
+                  className="px-3 py-1.5 rounded-full bg-[#2E1609] hover:bg-[#4A2810] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                >
+                  Entrar
+                </button>
+              </div>
+            )}
+
             {/* Dados do Cliente */}
             <div className="space-y-2.5">
               <span className="text-[11px] font-semibold text-[#7A5A43] uppercase tracking-wider block">
@@ -918,6 +1092,32 @@ export default function CartDrawer() {
                 onChange={(e) => setCustomerEmail(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
               />
+
+              {!customerAccount && (
+                <div className="p-3 rounded-xl bg-[#FAF7F3] border border-stone-200/90 space-y-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={createQuickAccount}
+                      onChange={(e) => setCreateQuickAccount(e.target.checked)}
+                      className="rounded accent-[#2E1609]"
+                    />
+                    <span className="text-[11px] font-medium text-[#5A3821]">
+                      Salvar meus dados com uma senha para próximos pedidos (opcional)
+                    </span>
+                  </label>
+                  {createQuickAccount && (
+                    <input
+                      type="password"
+                      minLength={6}
+                      placeholder="Crie uma senha (mín. 6 caracteres)"
+                      value={quickAccountPassword}
+                      onChange={(e) => setQuickAccountPassword(e.target.value)}
+                      className="w-full px-3.5 py-2 rounded-xl border border-stone-200 bg-white focus:outline-hidden focus:border-[#2E1609]"
+                    />
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Para pronta entrega: opção de hoje ou agendar */}
@@ -1002,6 +1202,58 @@ export default function CartDrawer() {
                     Data indisponível: {blockedDateInfo.reason || 'Agenda fechada'}.
                   </div>
                 )}
+
+                {/* Ocasião / Evento Comemorativo Opcional (Fidelidade) */}
+                <div className="pt-2.5 border-t border-[#E8D5C4] space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <Heart className="w-3.5 h-3.5 text-[#C69255] shrink-0" />
+                    <span className="font-semibold text-[#2E1609]">
+                      Qual é a ocasião? <span className="font-normal text-[#8E7765]">(opcional)</span>
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Ex: Aniversário do Miguel, Batizado da Clara..."
+                    value={eventLabel}
+                    onChange={(e) => setEventLabel(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white focus:outline-hidden focus:border-[#2E1609]"
+                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {(
+                      [
+                        { id: 'birthday_kids', short: 'Aniv. Infantil' },
+                        { id: 'birthday_adult', short: 'Aniversário' },
+                        { id: 'wedding', short: 'Casamento/Bodas' },
+                        { id: 'baptism', short: 'Batizado/Chá' },
+                        { id: 'other', short: 'Outro' },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setEventType(opt.id)}
+                        className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border transition-colors cursor-pointer ${
+                          eventType === opt.id
+                            ? 'bg-[#2E1609] text-white border-[#2E1609]'
+                            : 'bg-white text-[#7A5A43] border-stone-200 hover:bg-[#FAF7F3]'
+                        }`}
+                      >
+                        {opt.short}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="flex items-start gap-2 pt-1 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={marketingOptIn}
+                      onChange={(e) => setMarketingOptIn(e.target.checked)}
+                      className="mt-0.5 rounded accent-[#2E1609]"
+                    />
+                    <span className="text-[10.5px] text-[#6A5545] leading-snug">
+                      Autorizo receber um lembrete amigável pelo WhatsApp antes desta data no próximo ano (posso cancelar a qualquer momento).
+                    </span>
+                  </label>
+                </div>
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -1097,6 +1349,26 @@ export default function CartDrawer() {
               onChange={(e) => setNotes(e.target.value)}
               className="w-full px-3.5 py-2 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
             />
+
+            <p className="text-[10.5px] text-[#7A6353] leading-relaxed text-center pt-1">
+              Ao continuar, você concorda com nossa{' '}
+              <Link
+                href="/privacidade"
+                target="_blank"
+                className="underline font-medium text-[#9B6B36] hover:text-[#2E1609]"
+              >
+                Política de Privacidade (LGPD)
+              </Link>{' '}
+              e{' '}
+              <Link
+                href="/termos"
+                target="_blank"
+                className="underline font-medium text-[#9B6B36] hover:text-[#2E1609]"
+              >
+                Termos de Encomenda
+              </Link>
+              . Pagamento processado com segurança pelo Mercado Pago.
+            </p>
           </motion.div>
         ) : (
           /* ======================= ETAPA 3: PAGAMENTO DENTRO DO SITE (MERCADO PAGO) ======================= */
@@ -1106,6 +1378,13 @@ export default function CartDrawer() {
             className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs"
           >
             {checkoutStepsBar}
+
+            {quickAccountNotice && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] flex items-start gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <span>{quickAccountNotice}</span>
+              </div>
+            )}
 
             {/* Resumo compacto */}
             <div className="p-3.5 rounded-xl bg-[#FAF7F3] border border-stone-200 space-y-1.5">
@@ -1373,12 +1652,12 @@ export default function CartDrawer() {
                     </button>
                     <button
                       type="button"
-                      disabled={!!blockedDateInfo}
-                      onClick={handleContinueToPayment}
+                      disabled={!!blockedDateInfo || isCreatingQuickAccount}
+                      onClick={() => void handleContinueToPayment()}
                       className="flex-1 px-5 py-3 rounded-xl bg-[#2E1609] hover:bg-[#4A2810] disabled:opacity-40 text-white font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 active:scale-98 transition-all cursor-pointer"
                     >
                       <Lock className="w-4 h-4" />
-                      <span>Ir para Pagamento</span>
+                      <span>{isCreatingQuickAccount ? 'Criando conta...' : 'Ir para Pagamento'}</span>
                     </button>
                   </div>
                 )}

@@ -17,8 +17,24 @@ import {
   BlockedDate,
   PartnerCalendarEvent,
   ProductionTask,
+  CustomerProfile,
+  CustomerAnniversaryEvent,
+  CustomerEventStatus,
+  CustomerEventType,
 } from '@/types';
 import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
+import {
+  DEFAULT_LOYALTY_REMINDER_DAYS,
+  backfillCustomersFromOrders,
+  buildLoyaltyWhatsAppMessage,
+  getEventUpcomingInfo,
+  hasValidPhone,
+  isEligibleLoyaltyOrder,
+  mergeOrderIntoCustomers,
+  mergeRegisteredAccountsIntoCustomers,
+  normalizePhoneDigits,
+} from '@/lib/loyalty';
+import { fetchRegisteredCustomerAccountsForAdmin } from '@/lib/customer-auth';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import {
@@ -154,7 +170,10 @@ type StoreContextType = {
   // Pedidos & Kanban & Calendário
   orders: Order[];
   partnerEvents: PartnerCalendarEvent[];
-  addOrder: (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>) => Order;
+  addOrder: (
+    orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>,
+    loyaltyOptions?: { eventLabel?: string; eventType?: CustomerEventType }
+  ) => Order;
   registerVerifiedOrder: (order: Order) => void;
   updateOrder: (id: string, updates: Partial<Omit<Order, 'id'>>) => void;
   updateOrderStatus: (id: string, status: OrderStatus) => void;
@@ -191,6 +210,38 @@ type StoreContextType = {
   updateProductionTask: (id: string, updates: Partial<Omit<ProductionTask, 'id'>>) => void;
   deleteProductionTask: (id: string) => void;
   clearCompletedProductionTasks: (dates?: string[]) => void;
+
+  // Base de Clientes & Fidelidade (Datas Comemorativas)
+  customers: CustomerProfile[];
+  addCustomer: (data: {
+    name: string;
+    phone: string;
+    notes?: string;
+    initialEvent?: Omit<CustomerAnniversaryEvent, 'id'>;
+  }) => CustomerProfile;
+  updateCustomer: (id: string, updates: Partial<Omit<CustomerProfile, 'id'>>) => void;
+  deleteCustomer: (id: string) => void;
+  addCustomerEvent: (customerId: string, event: Omit<CustomerAnniversaryEvent, 'id'>) => void;
+  updateCustomerEvent: (
+    customerId: string,
+    eventId: string,
+    updates: Partial<Omit<CustomerAnniversaryEvent, 'id'>>
+  ) => void;
+  deleteCustomerEvent: (customerId: string, eventId: string) => void;
+  markCustomerEventStatus: (
+    customerId: string,
+    eventId: string,
+    status: CustomerEventStatus,
+    targetYear: number,
+    channel?: 'baileys' | 'whatsapp_manual'
+  ) => void;
+  importCustomersFromOrdersHistory: () => number;
+  sendLoyaltyReminderViaBaileys: (
+    customer: CustomerProfile,
+    event: CustomerAnniversaryEvent,
+    targetYear: number,
+    customMessage?: string
+  ) => Promise<{ success: boolean; error?: string }>;
 
   // Carrinho do Cliente
   cart: OrderItem[];
@@ -232,6 +283,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
   const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
+  const [customers, setCustomers] = useState<CustomerProfile[]>([]);
+  const autoSentLoyaltyIdsRef = useRef<Set<string>>(new Set());
 
   // Carrinho e Modais
   const [cart, setCart] = useState<OrderItem[]>([]);
@@ -305,6 +358,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     partnerEvents,
     transactions,
     productionTasks,
+    customers,
     deletedOrderIds,
     isAdminRoute,
   });
@@ -320,6 +374,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     partnerEvents,
     transactions,
     productionTasks,
+    customers,
     deletedOrderIds,
     isAdminRoute,
   };
@@ -694,6 +749,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         setProductionTasks(initialProductionTasks);
       }
 
+      const savedCustomers = localStorage.getItem('ana_melo_customers_v1');
+      if (savedCustomers) {
+        const parsedCust = JSON.parse(savedCustomers);
+        if (Array.isArray(parsedCust)) {
+          setCustomers(parsedCust);
+        }
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -830,6 +893,15 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       scheduleCloudWrite('production_tasks', productionTasks);
     }
   }, [productionTasks, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    localStorage.setItem('ana_melo_customers_v1', JSON.stringify(customers));
+    if (dirtyKeysRef.current.has('customers')) {
+      dirtyKeysRef.current.delete('customers');
+      scheduleCloudWrite('customers', customers);
+    }
+  }, [customers, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -994,6 +1066,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         keysToAutoSeed.push({ key: 'production_tasks', data: snapshot.productionTasks });
       }
 
+      if (privRows.customers?.data && Array.isArray(privRows.customers.data)) {
+        if (canHydrateKey('customers')) setCustomers(privRows.customers.data as CustomerProfile[]);
+      } else if (snapshot.customers.length > 0) {
+        keysToAutoSeed.push({ key: 'customers', data: snapshot.customers });
+      }
+
       if (privRows.partner_events?.data && Array.isArray(privRows.partner_events.data)) {
         if (canHydrateKey('partner_events')) setPartnerEvents(privRows.partner_events.data as PartnerCalendarEvent[]);
       } else if (snapshot.partnerEvents.length > 0) {
@@ -1092,6 +1170,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       { key: 'recipes', data: snap.recipes },
       { key: 'transactions', data: snap.transactions },
       { key: 'production_tasks', data: snap.productionTasks },
+      { key: 'customers', data: snap.customers },
       { key: 'partner_overrides', data: partnerPayload },
       { key: 'partner_events', data: snap.partnerEvents },
     ];
@@ -1276,7 +1355,10 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   };
 
   // Funções de Pedidos (Agenda, Pronta Entrega e Financeiro)
-  const addOrder = (orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>): Order => {
+  const addOrder = (
+    orderData: Omit<Order, 'id' | 'orderNumber' | 'createdAt'>,
+    loyaltyOptions?: { eventLabel?: string; eventType?: CustomerEventType }
+  ): Order => {
     const currentOrders = latestStateRef.current.orders;
     const nextNumber =
       currentOrders.length > 0
@@ -1294,6 +1376,19 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     setOrders((prev) => [newOrder, ...prev]);
     // Todo pedido criado manualmente (inclusive se marcado como Parceiro) salva direto em `site_orders` com retry garantido!
     queueOrderUpsert(newOrder);
+
+    // Captura automática para a Base de Clientes & Fidelidade (apenas diretos/site/indicação — ignora parceiro)
+    if (isEligibleLoyaltyOrder(newOrder)) {
+      markDirty('customers');
+      setCustomers((prev) =>
+        mergeOrderIntoCustomers(
+          prev,
+          newOrder,
+          loyaltyOptions?.eventLabel,
+          loyaltyOptions?.eventType || 'other'
+        )
+      );
+    }
 
     if (newOrder.paymentStatus === 'paid') {
       addTransaction({
@@ -1706,6 +1801,37 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       }
       void flushAllPendingWrites();
     }
+
+    // Auto-captura novos pedidos elegíveis vindos do site/nuvem + contas registradas na loja para Clientes & Fidelidade
+    if (latestStateRef.current.isAdminRoute) {
+      const currentCustomers = latestStateRef.current.customers;
+      let nextCustomers = currentCustomers;
+
+      if (activeRemote.length > 0) {
+        const knownOrderIds = new Set<string>();
+        for (const c of nextCustomers) {
+          for (const ev of c.events) {
+            if (ev.lastOrderId) knownOrderIds.add(ev.lastOrderId);
+          }
+        }
+        const newEligible = activeRemote.filter(
+          (o) => !INITIAL_MOCK_ORDER_IDS.has(o.id) && !knownOrderIds.has(o.id) && isEligibleLoyaltyOrder(o)
+        );
+        if (newEligible.length > 0) {
+          nextCustomers = backfillCustomersFromOrders(nextCustomers, newEligible);
+        }
+      }
+
+      const registeredAccounts = await fetchRegisteredCustomerAccountsForAdmin();
+      if (registeredAccounts.length > 0) {
+        nextCustomers = mergeRegisteredAccountsIntoCustomers(nextCustomers, registeredAccounts);
+      }
+
+      if (safeJsonDiff(nextCustomers, currentCustomers)) {
+        markDirty('customers');
+        setCustomers(nextCustomers);
+      }
+    }
   };
 
   // Motor principal de sincronização + Realtime — reage imediatamente a mudança de rota (`/admin`) e login (`authUserId`)!
@@ -1802,6 +1928,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
           break;
         case 'production_tasks':
           if (isAdminRoute && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
+          break;
+        case 'customers':
+          if (isAdminRoute && Array.isArray(data)) setCustomers(data as CustomerProfile[]);
           break;
         case 'partner_events':
           if (isAdminRoute && Array.isArray(data)) setPartnerEvents(data as PartnerCalendarEvent[]);
@@ -1983,6 +2112,267 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     );
   };
 
+  // ==================== BASE DE CLIENTES & FIDELIDADE ====================
+  const addCustomer = (data: {
+    name: string;
+    phone: string;
+    notes?: string;
+    initialEvent?: Omit<CustomerAnniversaryEvent, 'id'>;
+  }): CustomerProfile => {
+    const nowIso = new Date().toISOString();
+    const digits = normalizePhoneDigits(data.phone);
+    const events: CustomerAnniversaryEvent[] = data.initialEvent
+      ? [
+          {
+            ...data.initialEvent,
+            id: `cevt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+          },
+        ]
+      : [];
+
+    const newCustomer: CustomerProfile = {
+      id: `cust-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: data.name.trim(),
+      phone: data.phone.trim(),
+      phoneDigits: digits,
+      notes: data.notes?.trim() || undefined,
+      optOut: false,
+      totalOrdersCount: 0,
+      totalSpent: 0,
+      events,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    markDirty('customers');
+    setCustomers((prev) => [newCustomer, ...prev]);
+    return newCustomer;
+  };
+
+  const updateCustomer = (id: string, updates: Partial<Omit<CustomerProfile, 'id'>>) => {
+    markDirty('customers');
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== id) return c;
+        const nextPhone = updates.phone !== undefined ? updates.phone.trim() : c.phone;
+        return {
+          ...c,
+          ...updates,
+          phone: nextPhone,
+          phoneDigits: updates.phone !== undefined ? normalizePhoneDigits(nextPhone) : c.phoneDigits,
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+  };
+
+  const deleteCustomer = (id: string) => {
+    markDirty('customers');
+    setCustomers((prev) => prev.filter((c) => c.id !== id));
+  };
+
+  const addCustomerEvent = (customerId: string, event: Omit<CustomerAnniversaryEvent, 'id'>) => {
+    const newEvt: CustomerAnniversaryEvent = {
+      ...event,
+      id: `cevt-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    };
+    markDirty('customers');
+    setCustomers((prev) =>
+      prev.map((c) =>
+        c.id === customerId
+          ? { ...c, events: [...c.events, newEvt], updatedAt: new Date().toISOString() }
+          : c
+      )
+    );
+  };
+
+  const updateCustomerEvent = (
+    customerId: string,
+    eventId: string,
+    updates: Partial<Omit<CustomerAnniversaryEvent, 'id'>>
+  ) => {
+    markDirty('customers');
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== customerId) return c;
+        return {
+          ...c,
+          events: c.events.map((ev) => (ev.id === eventId ? { ...ev, ...updates } : ev)),
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+  };
+
+  const deleteCustomerEvent = (customerId: string, eventId: string) => {
+    markDirty('customers');
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== customerId) return c;
+        return {
+          ...c,
+          events: c.events.filter((ev) => ev.id !== eventId),
+          updatedAt: new Date().toISOString(),
+        };
+      })
+    );
+  };
+
+  const markCustomerEventStatus = (
+    customerId: string,
+    eventId: string,
+    status: CustomerEventStatus,
+    targetYear: number,
+    channel?: 'baileys' | 'whatsapp_manual'
+  ) => {
+    markDirty('customers');
+    const nowIso = new Date().toISOString();
+    setCustomers((prev) =>
+      prev.map((c) => {
+        if (c.id !== customerId) return c;
+        return {
+          ...c,
+          events: c.events.map((ev) => {
+            if (ev.id !== eventId) return ev;
+            return {
+              ...ev,
+              status,
+              statusYear: targetYear,
+              ...(status === 'contacted'
+                ? {
+                    lastContactedYear: targetYear,
+                    lastContactedAt: nowIso,
+                    lastContactChannel: channel || ev.lastContactChannel,
+                  }
+                : {}),
+            };
+          }),
+          updatedAt: nowIso,
+        };
+      })
+    );
+  };
+
+  const importCustomersFromOrdersHistory = (): number => {
+    const snap = latestStateRef.current;
+    const merged = backfillCustomersFromOrders(snap.customers, snap.orders);
+    if (safeJsonDiff(merged, snap.customers)) {
+      markDirty('customers');
+      setCustomers(merged);
+    }
+    return merged.length;
+  };
+
+  const sendLoyaltyReminderViaBaileys = async (
+    customer: CustomerProfile,
+    event: CustomerAnniversaryEvent,
+    targetYear: number,
+    customMessage?: string
+  ): Promise<{ success: boolean; error?: string }> => {
+    if (!hasValidPhone(customer.phone)) {
+      return { success: false, error: 'Este cliente não possui WhatsApp válido cadastrado.' };
+    }
+
+    const message =
+      customMessage?.trim() ||
+      buildLoyaltyWhatsAppMessage(customer, event, latestStateRef.current.settings);
+
+    try {
+      const authHeaders = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
+      const res = await fetch('/api/whatsapp/send-loyalty', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          phone: customer.phone,
+          message,
+          customerName: customer.name,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        return {
+          success: false,
+          error: data?.error || 'Não foi possível enviar pelo Baileys agora.',
+        };
+      }
+
+      markCustomerEventStatus(customer.id, event.id, 'contacted', targetYear, 'baileys');
+      return { success: true };
+    } catch {
+      return { success: false, error: 'Falha de conexão ao enviar via WhatsApp Baileys.' };
+    }
+  };
+
+  // Disparo automático via Baileys (apenas se habilitado nas configurações, em horário comercial 08h-20h)
+  useEffect(() => {
+    if (!isClient || !isAdminRoute || !authUserId) return;
+    if (!settings.loyaltyAutoSendBaileys) return;
+
+    let cancelled = false;
+
+    const runAutoLoyaltyDispatch = async () => {
+      const now = new Date();
+      const hour = now.getHours();
+      if (hour < 8 || hour >= 20) return; // Respeita horário comercial
+
+      const todayLocal = getLocalDateString(now);
+      const leadDays = settings.loyaltyReminderDaysBefore ?? DEFAULT_LOYALTY_REMINDER_DAYS;
+      const dueList: Array<{ customer: CustomerProfile; event: CustomerAnniversaryEvent; targetYear: number }> = [];
+
+      for (const customer of latestStateRef.current.customers) {
+        if (customer.optOut || !hasValidPhone(customer.phone)) continue;
+        for (const ev of customer.events) {
+          const info = getEventUpcomingInfo(ev, todayLocal, leadDays, Boolean(customer.optOut));
+          const key = `${customer.id}:${ev.id}:${info.targetYear}`;
+          if (info.isDueNow && !autoSentLoyaltyIdsRef.current.has(key)) {
+            dueList.push({ customer, event: ev, targetYear: info.targetYear });
+          }
+        }
+      }
+
+      if (dueList.length === 0) return;
+
+      // Confirma que o Baileys está conectado antes de tentar disparar
+      try {
+        const authHeaders = await getAdminAuthHeaders();
+        const statusRes = await fetch('/api/whatsapp/status', { headers: authHeaders, cache: 'no-store' });
+        const statusData = await statusRes.json();
+        if (!statusRes.ok || statusData?.status !== 'connected') return;
+      } catch {
+        return;
+      }
+
+      // Envia no máximo 2 lembretes por ciclo com pausa segura para evitar bloqueio de WhatsApp
+      for (const item of dueList.slice(0, 2)) {
+        if (cancelled) break;
+        const key = `${item.customer.id}:${item.event.id}:${item.targetYear}`;
+        autoSentLoyaltyIdsRef.current.add(key);
+        const res = await sendLoyaltyReminderViaBaileys(item.customer, item.event, item.targetYear);
+        if (!res.success) {
+          autoSentLoyaltyIdsRef.current.delete(key);
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 3500));
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void runAutoLoyaltyDispatch();
+    }, 4000);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    isClient,
+    isAdminRoute,
+    authUserId,
+    settings.loyaltyAutoSendBaileys,
+    settings.loyaltyReminderDaysBefore,
+    customers.length,
+  ]);
+
   // Registra em memória um pedido já validado e persistido no servidor (/api/orders/confirm)
   const registerVerifiedOrder = (order: Order) => {
     setOrders((prev) => {
@@ -2102,6 +2492,16 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         updateProductionTask,
         deleteProductionTask,
         clearCompletedProductionTasks,
+        customers,
+        addCustomer,
+        updateCustomer,
+        deleteCustomer,
+        addCustomerEvent,
+        updateCustomerEvent,
+        deleteCustomerEvent,
+        markCustomerEventStatus,
+        importCustomersFromOrdersHistory,
+        sendLoyaltyReminderViaBaileys,
         cart,
         addToCart,
         removeFromCart,

@@ -44,6 +44,8 @@ export default function AdminLoginPage() {
   const [isUnconfirmed, setIsUnconfirmed] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [failedAttempts, setFailedAttempts] = useState(0);
+  const [lockoutUntil, setLockoutUntil] = useState<number>(0);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -122,6 +124,13 @@ export default function AdminLoginPage() {
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const now = Date.now();
+    if (lockoutUntil > now) {
+      const waitSec = Math.ceil((lockoutUntil - now) / 1000);
+      setError(`Muitas tentativas incorretas. Aguarde ${waitSec}s antes de tentar novamente.`);
+      return;
+    }
+
     setIsLoading(true);
     resetFeedback();
 
@@ -129,12 +138,23 @@ export default function AdminLoginPage() {
     setIsLoading(false);
 
     if (res.success) {
+      setFailedAttempts(0);
+      setLockoutUntil(0);
       if (typeof window !== 'undefined') {
         sessionStorage.setItem('ana_melo_admin_auth', 'true');
         sessionStorage.setItem('ana_melo_admin_user', res.user?.email || email);
       }
       router.push('/admin');
     } else {
+      const nextFails = failedAttempts + 1;
+      setFailedAttempts(nextFails);
+      if (nextFails >= 5) {
+        setLockoutUntil(Date.now() + 60_000);
+        setFailedAttempts(0);
+        setError('Muitas tentativas incorretas seguidas. Acesso pausado por 60 segundos por segurança.');
+        return;
+      }
+
       if (res.isEmailUnconfirmed) {
         setIsUnconfirmed(true);
       } else if (res.isPendingApproval) {

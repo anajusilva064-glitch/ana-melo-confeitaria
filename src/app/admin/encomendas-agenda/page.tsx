@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { useStore } from '@/context/StoreContext';
-import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate } from '@/types';
+import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate, CustomerEventType } from '@/types';
+import { CUSTOMER_EVENT_TYPE_LABELS } from '@/lib/loyalty';
 import { formatCurrency, formatDateTime, getLocalDateString, getOrderSourceLabel, isScheduledOrder } from '@/lib/utils';
 import {
   Calendar as CalendarIcon,
@@ -326,6 +327,8 @@ export default function AdminEncomendasAgendaPage() {
     notes: '',
     source: 'direct_whatsapp' as OrderSource,
     paymentOption: 'half_paid' as 'pending' | 'half_paid' | 'full_paid',
+    eventLabel: '',
+    eventType: 'birthday_kids' as CustomerEventType,
   });
 
   // Seletor de Itens do Cardápio de Encomendas na Nova Encomenda Manual
@@ -630,29 +633,37 @@ export default function AdminEncomendasAgendaPage() {
     const isFullPaid = !isPartner && newOrderForm.paymentOption === 'full_paid';
     const isHalfPaid = !isPartner && newOrderForm.paymentOption === 'half_paid';
 
-    addOrder({
-      customerName: newOrderForm.customerName.trim(),
-      customerPhone: newOrderForm.customerPhone.trim() || 'Não informado',
-      isPreOrder: true,
-      scheduledDate: newOrderForm.scheduledDate,
-      scheduledTime: newOrderForm.scheduledTime,
-      deliveryType: 'pickup',
-      deliveryFee: 0,
-      totalAmount: total,
-      paymentMethod: 'pix',
-      paymentScheme: isPartner ? 'full' : isFullPaid ? 'full' : 'half_deposit',
-      depositAmount: isPartner ? undefined : isFullPaid ? undefined : half,
-      depositPaid: isPartner ? false : isFullPaid || isHalfPaid,
-      remainingAmount: isPartner ? undefined : isFullPaid ? undefined : rem,
-      remainingPaid: isPartner ? false : isFullPaid,
-      paymentStatus: isFullPaid ? 'paid' : 'pending',
-      paymentConfirmedByUser: isFullPaid || isHalfPaid,
-      paidAt: isFullPaid || isHalfPaid ? todayLocal : undefined,
-      orderStatus: 'received',
-      source: newOrderForm.source,
-      notes: newOrderForm.notes.trim() || undefined,
-      items: finalItems,
-    });
+    addOrder(
+      {
+        customerName: newOrderForm.customerName.trim(),
+        customerPhone: newOrderForm.customerPhone.trim() || 'Não informado',
+        isPreOrder: true,
+        scheduledDate: newOrderForm.scheduledDate,
+        scheduledTime: newOrderForm.scheduledTime,
+        deliveryType: 'pickup',
+        deliveryFee: 0,
+        totalAmount: total,
+        paymentMethod: 'pix',
+        paymentScheme: isPartner ? 'full' : isFullPaid ? 'full' : 'half_deposit',
+        depositAmount: isPartner ? undefined : isFullPaid ? undefined : half,
+        depositPaid: isPartner ? false : isFullPaid || isHalfPaid,
+        remainingAmount: isPartner ? undefined : isFullPaid ? undefined : rem,
+        remainingPaid: isPartner ? false : isFullPaid,
+        paymentStatus: isFullPaid ? 'paid' : 'pending',
+        paymentConfirmedByUser: isFullPaid || isHalfPaid,
+        paidAt: isFullPaid || isHalfPaid ? todayLocal : undefined,
+        orderStatus: 'received',
+        source: newOrderForm.source,
+        notes: newOrderForm.notes.trim() || undefined,
+        items: finalItems,
+      },
+      !isPartner && newOrderForm.eventLabel.trim()
+        ? {
+            eventLabel: newOrderForm.eventLabel.trim(),
+            eventType: newOrderForm.eventType,
+          }
+        : undefined
+    );
 
     const firstProd = customOrderMenuProducts[0];
     setNewOrderItems([]);
@@ -666,6 +677,7 @@ export default function AdminEncomendasAgendaPage() {
       customerName: '',
       customerPhone: '',
       notes: '',
+      eventLabel: '',
       totalAmount: firstProd ? firstProd.price : 0,
     }));
     setIsAddModalOpen(false);
@@ -2364,6 +2376,48 @@ export default function AdminEncomendasAgendaPage() {
                   )}
                 </div>
               </div>
+
+              {newOrderForm.source !== 'partner_excel' && (
+                <div className="p-3.5 rounded-2xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#2E1609]">
+                      Fidelidade · Lembrete para o próximo ano (opcional)
+                    </span>
+                    <span className="text-[10px] text-[#9B6B36] font-medium">
+                      Salva automático em Clientes
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                    <div className="sm:col-span-7">
+                      <input
+                        type="text"
+                        placeholder="Ex: Aniversário do Miguel, Bodas de Papel..."
+                        value={newOrderForm.eventLabel}
+                        onChange={(e) => setNewOrderForm({ ...newOrderForm, eventLabel: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
+                      />
+                    </div>
+                    <div className="sm:col-span-5">
+                      <select
+                        value={newOrderForm.eventType}
+                        onChange={(e) =>
+                          setNewOrderForm({
+                            ...newOrderForm,
+                            eventType: e.target.value as CustomerEventType,
+                          })
+                        }
+                        className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
+                      >
+                        {(Object.keys(CUSTOMER_EVENT_TYPE_LABELS) as CustomerEventType[]).map((key) => (
+                          <option key={key} value={key}>
+                            {CUSTOMER_EVENT_TYPE_LABELS[key]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="block font-semibold text-[#2E1609] mb-1">Observações (opcional)</label>

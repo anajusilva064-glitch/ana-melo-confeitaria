@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseAdmin } from '@/lib/supabase-server';
+import { getSupabaseAdmin, hasServiceRoleKey } from '@/lib/supabase-server';
 import {
   getMercadoPagoConfig,
   isMpOrderApproved,
@@ -7,8 +7,10 @@ import {
 } from '@/lib/mercadopago';
 import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
 import { enviarMensagemWhatsAppDireta } from '@/lib/whatsapp-baileys';
-import { Order, OrderItem } from '@/types';
+import { CustomerEventType, CustomerProfile, Order, OrderItem } from '@/types';
+import { mergeOrderIntoCustomers } from '@/lib/loyalty';
 import { formatCurrency } from '@/lib/utils';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
 
@@ -22,6 +24,14 @@ export const maxDuration = 60;
  * 5. Grava o pedido no Supabase pelo servidor (service_role) e dispara o WhatsApp.
  */
 export async function POST(req: Request) {
+  const rl = checkRateLimit({
+    req,
+    keyPrefix: 'orders-confirm',
+    limit: 15,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (!rl.allowed) return rl.response;
+
   try {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {
@@ -118,7 +128,23 @@ export async function POST(req: Request) {
     // 4. Monta o pedido oficial validado no servidor
     const customerName = String(body?.customerName || '').trim().slice(0, 120);
     const customerPhone = String(body?.customerPhone || '').trim().slice(0, 40);
-    const customerEmail = String(body?.customerEmail || '').trim().slice(0, 120);
+    const customerEmail = String(body?.customerEmail || '').trim().toLowerCase().slice(0, 120);
+    const rawUserId = String(body?.customerUserId || '').trim();
+    const customerUserId = /^[0-9a-f-]{36}$/i.test(rawUserId) ? rawUserId : undefined;
+    const eventLabel = String(body?.eventLabel || '').trim().slice(0, 80) || undefined;
+    const allowedEventTypes: CustomerEventType[] = [
+      'birthday_kids',
+      'birthday_adult',
+      'wedding',
+      'baptism',
+      'corporate',
+      'other',
+    ];
+    const rawEventType = String(body?.eventType || '') as CustomerEventType;
+    const eventType: CustomerEventType | undefined =
+      eventLabel && allowedEventTypes.includes(rawEventType) ? rawEventType : undefined;
+    // LGPD: só ativa lembretes de fidelidade se o cliente autorizou (padrão explícito enviado pelo checkout)
+    const marketingOptIn = body?.marketingOptIn !== false;
     const isPreOrder = Boolean(body?.isPreOrder);
     const deliveryType = isPreOrder ? 'pickup' : body?.deliveryType === 'delivery' ? 'delivery' : 'pickup';
     const deliveryAddress =
@@ -164,6 +190,11 @@ export async function POST(req: Request) {
       orderNumber,
       customerName,
       customerPhone,
+      customerEmail: customerEmail || undefined,
+      customerUserId,
+      eventLabel,
+      eventType,
+      marketingOptIn,
       isPreOrder,
       source: 'storefront',
       deliveryType,
@@ -210,11 +241,58 @@ export async function POST(req: Request) {
       if (dbErr) {
         console.warn('[Confirm Order] Erro ao salvar no Supabase:', dbErr.message);
       }
+
+      // 5b. Atualiza a base de Clientes & Fidelidade no servidor (quando service_role está configurada)
+      if (hasServiceRoleKey) {
+        try {
+          const { data: custRow } = await db
+            .from('store_state')
+            .select('data')
+            .eq('key', 'customers')
+            .maybeSingle();
+
+          const currentCustomers = Array.isArray(custRow?.data)
+            ? (custRow.data as CustomerProfile[])
+            : [];
+
+          const updatedCustomers = mergeOrderIntoCustomers(
+            currentCustomers,
+            confirmedOrder,
+            eventLabel,
+            eventType || 'other'
+          );
+
+          await db.from('store_state').upsert(
+            {
+              key: 'customers',
+              scope: 'private',
+              data: updatedCustomers,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'key' }
+          );
+        } catch (loyaltyErr) {
+          console.warn('[Confirm Order] Aviso ao atualizar fidelidade:', loyaltyErr);
+        }
+      }
     }
 
     // 6. Dispara notificação WhatsApp diretamente do servidor (loja + cliente) — somente após pagamento aprovado!
-    const storeName = String(body?.storeName || 'Ana Melo Confeitaria').slice(0, 80);
-    const storeWhatsapp = String(body?.storeWhatsapp || process.env.STORE_WHATSAPP_NUMBER || '44999739472').trim();
+    // SEGURANÇA: nunca confia em número de WhatsApp da loja enviado pelo navegador (evita desvio de alertas).
+    let storeName = 'Ana Melo Confeitaria';
+    let storeWhatsapp = (process.env.STORE_WHATSAPP_NUMBER || '44999739472').trim();
+    if (db) {
+      try {
+        const { data: pubSettingsRow } = await db
+          .from('store_state')
+          .select('data')
+          .eq('key', 'public_settings')
+          .maybeSingle();
+        const pubData = pubSettingsRow?.data as { storeName?: string; whatsapp?: string } | undefined;
+        if (pubData?.storeName) storeName = String(pubData.storeName).slice(0, 80);
+        if (pubData?.whatsapp) storeWhatsapp = String(pubData.whatsapp).trim();
+      } catch {}
+    }
 
     let storeMsg = isPreOrder
       ? `*NOVA ENCOMENDA PAGA ${orderNumber} - ${storeName.toUpperCase()}*\n\n`
@@ -223,6 +301,7 @@ export async function POST(req: Request) {
     storeMsg += `*Cliente:* ${customerName}\n`;
     storeMsg += `*Telefone:* ${customerPhone}\n`;
     if (customerEmail) storeMsg += `*E-mail:* ${customerEmail}\n`;
+    if (eventLabel) storeMsg += `*Ocasião / Evento:* ${eventLabel}\n`;
 
     if (isPreOrder) {
       storeMsg += `*Data de Retirada:* ${scheduledDate.split('-').reverse().join('/')} às ${scheduledTime}\n\n`;

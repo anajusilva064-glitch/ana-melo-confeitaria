@@ -106,6 +106,16 @@ export default function Footer() {
                   Acompanhar no Instagram
                 </a>
               </li>
+              <li>
+                <Link href="/privacidade" className="hover:text-white transition-colors">
+                  Política de Privacidade (LGPD)
+                </Link>
+              </li>
+              <li>
+                <Link href="/termos" className="hover:text-white transition-colors">
+                  Termos de Uso e Encomendas
+                </Link>
+              </li>
             </ul>
           </div>
         </div>
@@ -113,7 +123,15 @@ export default function Footer() {
         {/* Bottom Credits */}
         <div className="pt-8 flex flex-col sm:flex-row items-center justify-between text-xs text-[#7D6857] gap-3">
           <p>© 2026 {settings.storeName}. Todos os direitos reservados.</p>
-          <p>Retiradas com agendamento prévio em Umuarama - PR.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/privacidade" className="hover:text-[#D8C4B2] transition-colors">
+              Privacidade
+            </Link>
+            <Link href="/termos" className="hover:text-[#D8C4B2] transition-colors">
+              Termos
+            </Link>
+            <span>Retiradas com agendamento em Umuarama - PR.</span>
+          </div>
         </div>
       </div>
     </footer>

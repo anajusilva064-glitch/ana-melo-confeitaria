@@ -10,11 +10,16 @@ import {
   isImmediateOrder,
   isScheduledOrder,
 } from '@/lib/utils';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Heart } from 'lucide-react';
 import WeeklyProductionTodo from '@/components/admin/WeeklyProductionTodo';
+import {
+  DEFAULT_LOYALTY_REMINDER_DAYS,
+  formatDayMonthBR,
+  getEventUpcomingInfo,
+} from '@/lib/loyalty';
 
 export default function AdminDashboardPage() {
-  const { orders, ingredients, transactions, productionTasks } = useStore();
+  const { orders, ingredients, transactions, productionTasks, customers, settings } = useStore();
 
   const [today, setToday] = React.useState('2026-12-01');
   const [todayLabel, setTodayLabel] = React.useState('');
@@ -43,6 +48,20 @@ export default function AdminDashboardPage() {
   );
 
   const lowStockItems = ingredients.filter((i) => i.currentStock <= i.minStockAlert);
+
+  const loyaltyLeadDays = settings.loyaltyReminderDaysBefore ?? DEFAULT_LOYALTY_REMINDER_DAYS;
+  const dueLoyaltyReminders = customers
+    .filter((c) => !c.optOut)
+    .flatMap((c) =>
+      c.events
+        .map((ev) => ({
+          customer: c,
+          event: ev,
+          info: getEventUpcomingInfo(ev, today, loyaltyLeadDays, false),
+        }))
+        .filter((x) => x.info.isDueNow)
+    )
+    .sort((a, b) => a.info.daysUntil - b.info.daysUntil);
 
   const currentMonthPrefix = today.slice(0, 7);
   const existingOrderIds = new Set(orders.map((o) => o.id));
@@ -207,6 +226,44 @@ export default function AdminDashboardPage() {
           </span>
         </Link>
       </div>
+
+      {/* Alerta de Fidelidade (Datas comemorativas chegando nos próximos 30 dias) */}
+      {dueLoyaltyReminders.length > 0 && (
+        <Link
+          href="/admin/clientes"
+          className="group p-4 sm:p-5 rounded-[22px] bg-[#FFFBF4] border border-[#EED9BD] hover:border-[#C69255] transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[0_1px_3px_rgba(46,22,9,0.04)]"
+        >
+          <div className="flex items-start sm:items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-full bg-[#FAF2E6] border border-[#EED9BD] flex items-center justify-center text-[#A66F33] shrink-0">
+              <Heart className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[13px] sm:text-sm font-semibold text-[#241208]">
+                {dueLoyaltyReminders.length === 1
+                  ? '1 cliente tem data comemorativa chegando!'
+                  : `${dueLoyaltyReminders.length} clientes têm datas comemorativas chegando!`}
+              </div>
+              <p className="text-xs text-[#7A6353] truncate mt-0.5">
+                {dueLoyaltyReminders
+                  .slice(0, 3)
+                  .map(
+                    (r) =>
+                      `${r.customer.name.split(' ')[0]} (${formatDayMonthBR(
+                        r.event.eventDay,
+                        r.event.eventMonth
+                      )} · ${r.event.label})`
+                  )
+                  .join(' • ')}
+              </p>
+            </div>
+          </div>
+
+          <span className="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-[#241208] group-hover:bg-[#3A1E0E] text-white text-xs font-medium shrink-0 self-start sm:self-auto transition-colors">
+            <span>Contatar clientes</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </span>
+        </Link>
+      )}
 
       {/* Produção da Semana (To-Do) */}
       <div id="todo-semanal" className="scroll-mt-20">

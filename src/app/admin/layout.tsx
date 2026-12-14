@@ -6,7 +6,8 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useStore } from '@/context/StoreContext';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { logoutAdmin, AdminUserProfile } from '@/lib/supabase-auth';
-import { isImmediateOrder, isScheduledOrder } from '@/lib/utils';
+import { isImmediateOrder, isScheduledOrder, getLocalDateString } from '@/lib/utils';
+import { DEFAULT_LOYALTY_REMINDER_DAYS, getEventUpcomingInfo } from '@/lib/loyalty';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -22,13 +23,14 @@ import {
   LogOut,
   Menu,
   X,
+  Heart,
 } from 'lucide-react';
 
 type NavItem = {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  badgeCountKey?: 'readyDelivery' | 'scheduledPreOrder' | 'lowStock';
+  badgeCountKey?: 'readyDelivery' | 'scheduledPreOrder' | 'lowStock' | 'loyaltyDue';
 };
 
 const navGroups: { title: string; items: NavItem[] }[] = [
@@ -52,6 +54,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
   {
     title: 'Gestão',
     items: [
+      { label: 'Clientes', href: '/admin/clientes', icon: Heart, badgeCountKey: 'loyaltyDue' },
       { label: 'Financeiro', href: '/admin/financeiro', icon: DollarSign },
       { label: 'Configurações', href: '/admin/configuracoes', icon: Settings },
     ],
@@ -63,7 +66,7 @@ const allNavItems = navGroups.flatMap((g) => g.items);
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { settings, orders, ingredients, cloudSyncState, cloudSyncError } = useStore();
+  const { settings, orders, ingredients, customers, cloudSyncState, cloudSyncError } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentUser, setCurrentUser] = useState<AdminUserProfile | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
@@ -149,7 +152,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             router.push('/admin/login');
           }
         }
-      } else {
+      } else if (process.env.NODE_ENV !== 'production') {
+        // Fallback local permitido ESTRITAMENTE em ambiente de desenvolvimento sem Supabase
         const auth = sessionStorage.getItem('ana_melo_admin_auth');
         if (auth === 'true') {
           setIsAuthenticated(true);
@@ -165,6 +169,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             created_at: new Date().toISOString(),
           });
         } else {
+          setIsAuthenticated(false);
+          router.push('/admin/login');
+        }
+      } else {
+        // Em produção, nunca libera o painel sem Supabase Auth ativo
+        if (isMounted) {
           setIsAuthenticated(false);
           router.push('/admin/login');
         }
@@ -219,6 +229,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const readyOrdersCount = orders.filter((o) => isImmediateOrder(o) && o.orderStatus === 'received').length;
   const scheduledOrdersCount = orders.filter((o) => isScheduledOrder(o) && o.orderStatus === 'received').length;
   const lowStockCount = ingredients.filter((i) => i.currentStock <= i.minStockAlert).length;
+  const loyaltyTodayStr = getLocalDateString();
+  const loyaltyLeadDays = settings.loyaltyReminderDaysBefore ?? DEFAULT_LOYALTY_REMINDER_DAYS;
+  const dueLoyaltyCount = customers.reduce((acc, c) => {
+    if (c.optOut) return acc;
+    return (
+      acc +
+      c.events.filter((ev) => getEventUpcomingInfo(ev, loyaltyTodayStr, loyaltyLeadDays, false).isDueNow)
+        .length
+    );
+  }, 0);
 
   const currentSectionLabel = allNavItems.find((n) => n.href === pathname)?.label || 'Dashboard';
 
@@ -250,6 +270,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               badge = (
                 <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold bg-amber-500/20 text-amber-300 inline-flex items-center justify-center tabular-nums">
                   {lowStockCount}
+                </span>
+              );
+            } else if (item.badgeCountKey === 'loyaltyDue' && dueLoyaltyCount > 0) {
+              badge = (
+                <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold bg-[#C69255] text-[#1A0D06] inline-flex items-center justify-center tabular-nums">
+                  {dueLoyaltyCount}
                 </span>
               );
             }

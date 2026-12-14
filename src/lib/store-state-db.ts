@@ -27,7 +27,8 @@ export type PrivateStateKey =
   | 'transactions'
   | 'production_tasks'
   | 'partner_overrides'
-  | 'partner_events';
+  | 'partner_events'
+  | 'customers';
 
 export type StoreStateKey = PublicStateKey | PrivateStateKey;
 export type StoreStateScope = 'public' | 'private';
@@ -79,6 +80,7 @@ export const STATE_KEY_SCOPE: Record<StoreStateKey, StoreStateScope> = {
   production_tasks: 'private',
   partner_overrides: 'private',
   partner_events: 'private',
+  customers: 'private',
 };
 
 export interface PublicStoreSettings {

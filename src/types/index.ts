@@ -134,6 +134,11 @@ export type Order = {
   orderNumber: string;
   customerName: string;
   customerPhone: string;
+  customerEmail?: string;
+  customerUserId?: string;
+  eventLabel?: string; // ex: "Aniversário do Miguel"
+  eventType?: CustomerEventType;
+  marketingOptIn?: boolean; // consentimento LGPD para lembretes via WhatsApp
   isPreOrder?: boolean; // se é encomenda agendada ou pronta entrega imediata
   source?: OrderSource;
   deliveryType: DeliveryType;
@@ -243,4 +248,52 @@ export type StoreSettings = {
   whatsappApiKey?: string;
   whatsappInstanceName?: string;
   whatsappAutoNotify: boolean; // Disparar mensagem automaticamente ao mudar status
+
+  // Fidelidade & Lembretes Anuais de Clientes
+  loyaltyReminderDaysBefore?: number; // padrão: 30 dias antes
+  loyaltyAutoSendBaileys?: boolean; // disparo automático via Baileys em horário comercial
+  loyaltyMessageTemplate?: string; // mensagem editável com {nome}, {evento}, {data}, {pedido_anterior}
+};
+
+export type CustomerEventType =
+  | 'birthday_kids'
+  | 'birthday_adult'
+  | 'wedding'
+  | 'baptism'
+  | 'corporate'
+  | 'other';
+
+export type CustomerEventStatus = 'pending' | 'contacted' | 'booked' | 'skipped';
+
+export type CustomerAnniversaryEvent = {
+  id: string;
+  label: string; // ex: "Aniversário do Miguel"
+  eventType: CustomerEventType;
+  eventMonth: number; // 1..12
+  eventDay: number; // 1..31
+  originYear: number; // ano da encomenda original (lembrete começa no ano seguinte)
+  lastOrderId?: string;
+  lastOrderSummary?: string;
+  lastOrderAmount?: number;
+  lastContactedYear?: number;
+  lastContactedAt?: string;
+  lastContactChannel?: 'baileys' | 'whatsapp_manual';
+  status?: CustomerEventStatus;
+  statusYear?: number;
+  notes?: string;
+};
+
+export type CustomerProfile = {
+  id: string;
+  name: string;
+  phone: string;
+  phoneDigits: string; // apenas números para deduplicação
+  notes?: string; // preferências da cliente
+  optOut?: boolean; // respeita cliente que não deseja lembretes
+  totalOrdersCount: number;
+  totalSpent: number;
+  lastOrderDate?: string; // YYYY-MM-DD
+  events: CustomerAnniversaryEvent[];
+  createdAt: string;
+  updatedAt: string;
 };

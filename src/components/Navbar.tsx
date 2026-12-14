@@ -3,13 +3,16 @@
 import React from 'react';
 import Link from 'next/link';
 import { useStore } from '@/context/StoreContext';
+import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { formatCurrency } from '@/lib/utils';
-import { ShoppingBag, ArrowUpRight } from 'lucide-react';
+import { ShoppingBag, ArrowUpRight, User } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
 export default function Navbar() {
   const { settings, cart, cartTotal, setIsCartOpen, setCartCheckoutStep } = useStore();
+  const { customerAccount, openAccountModal } = useCustomerAuth();
   const totalItems = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const firstName = customerAccount?.fullName?.trim().split(/\s+/)[0] || '';
 
   return (
     <header className="sticky top-0 z-40 w-full apple-glass border-b border-[#2E1609]/[0.07]">
@@ -59,28 +62,43 @@ export default function Navbar() {
           </a>
         </nav>
 
-        {/* Botão Sacola (Pill estilo Apple) */}
-        <button
-          type="button"
-          onClick={() => {
-            setCartCheckoutStep('cart');
-            setIsCartOpen(true);
-          }}
-          className="relative flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1D0D] text-white font-medium text-xs transition-all active:scale-[0.97] shadow-[0_2px_10px_rgba(36,18,8,0.18)] cursor-pointer shrink-0 whitespace-nowrap"
-        >
-          <ShoppingBag className="w-3.5 h-3.5 text-[#D8A972]" />
-          <span>Sacola</span>
-          {totalItems > 0 && (
-            <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
-              {totalItems}
+        {/* Ações: Conta + Sacola (Pills estilo Apple) */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => openAccountModal(customerAccount ? 'orders' : 'login')}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-full bg-white/85 hover:bg-white border border-[#2E1609]/[0.1] text-[#241208] font-medium text-xs transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            title={customerAccount ? 'Meus pedidos e datas salvas' : 'Entrar ou criar conta'}
+          >
+            <User className="w-3.5 h-3.5 text-[#9B6B36]" />
+            <span className="max-w-[90px] truncate">
+              {customerAccount ? firstName || 'Conta' : 'Entrar'}
             </span>
-          )}
-          {cartTotal > 0 && (
-            <span className="hidden sm:inline text-[11px] text-[#E6D3BF] tabular-nums pl-2 border-l border-white/15">
-              {formatCurrency(cartTotal)}
-            </span>
-          )}
-        </button>
+            {customerAccount && <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCartCheckoutStep('cart');
+              setIsCartOpen(true);
+            }}
+            className="relative flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1D0D] text-white font-medium text-xs transition-all active:scale-[0.97] shadow-[0_2px_10px_rgba(36,18,8,0.18)] cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <ShoppingBag className="w-3.5 h-3.5 text-[#D8A972]" />
+            <span>Sacola</span>
+            {totalItems > 0 && (
+              <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+                {totalItems}
+              </span>
+            )}
+            {cartTotal > 0 && (
+              <span className="hidden sm:inline text-[11px] text-[#E6D3BF] tabular-nums pl-2 border-l border-white/15">
+                {formatCurrency(cartTotal)}
+              </span>
+            )}
+          </button>
+        </div>
       </div>
     </header>
   );
