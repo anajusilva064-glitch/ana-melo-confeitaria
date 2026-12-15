@@ -39,6 +39,8 @@ export interface PartnerOrderOverride {
   paymentStatus?: PaymentStatus;
   paymentConfirmedByUser?: boolean;
   paidAt?: string;
+  partnerPayoutId?: string;
+  partnerPayoutLabel?: string;
   paymentScheme?: Order['paymentScheme'];
   depositAmount?: number;
   remainingAmount?: number;
@@ -159,6 +161,8 @@ export function extractPartnerOverride(order: Order): PartnerOrderOverride {
       paymentStatus: order.paymentStatus,
       paymentConfirmedByUser: order.paymentConfirmedByUser,
       paidAt: order.paidAt,
+      partnerPayoutId: order.partnerPayoutId,
+      partnerPayoutLabel: order.partnerPayoutLabel,
       paymentScheme: order.paymentScheme,
       depositAmount: order.depositAmount,
       remainingAmount: order.remainingAmount,
@@ -173,6 +177,8 @@ export function extractPartnerOverride(order: Order): PartnerOrderOverride {
     paymentStatus: order.paymentStatus,
     paymentConfirmedByUser: order.paymentConfirmedByUser,
     paidAt: order.paidAt,
+    partnerPayoutId: order.partnerPayoutId,
+    partnerPayoutLabel: order.partnerPayoutLabel,
     paymentScheme: order.paymentScheme,
     depositAmount: order.depositAmount,
     remainingAmount: order.remainingAmount,

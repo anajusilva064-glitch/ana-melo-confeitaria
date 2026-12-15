@@ -180,8 +180,10 @@ export type Order = {
   depositPaid?: boolean;
   remainingAmount?: number;
   remainingPaid?: boolean;
-  paymentConfirmedByUser?: boolean; // confirmação manual (obrigatória para acerto quinzenal do parceiro)
+  paymentConfirmedByUser?: boolean; // confirmação manual (obrigatória para acerto/saque do parceiro)
   paidAt?: string; // data YYYY-MM-DD em que o pagamento entrou no caixa
+  partnerPayoutId?: string; // identificador do lote de saque do parceiro
+  partnerPayoutLabel?: string; // ex: "Saque 15/12"
   editedManually?: boolean; // preserva alterações feitas manualmente no calendário mesmo em encomendas do parceiro
 
   // Links e Códigos de Pagamento Direto / Gateway (Mercado Pago)
@@ -198,6 +200,7 @@ export type Order = {
 };
 
 export type TransactionType = 'income' | 'expense';
+export type TransactionPaymentMethod = 'pix' | 'debit' | 'credit' | 'cash' | 'boleto' | 'transfer';
 
 export type FinancialTransaction = {
   id: string;
@@ -206,6 +209,10 @@ export type FinancialTransaction = {
   description: string;
   amount: number;
   date: string;
+  supplier?: string; // loja / fornecedor (ex: Atacadão, Shopee, Casa das Embalagens)
+  paymentMethod?: TransactionPaymentMethod;
+  notes?: string; // observações ou número da nota fiscal
+  receiptImageUrl?: string; // foto comprimida da notinha / cupom fiscal
   relatedOrderId?: string;
 };
 
@@ -272,6 +279,11 @@ export type StoreSettings = {
   loyaltyReminderDaysBefore?: number; // padrão: 30 dias antes
   loyaltyAutoSendBaileys?: boolean; // disparo automático via Baileys em horário comercial
   loyaltyMessageTemplate?: string; // mensagem editável com {nome}, {evento}, {data}, {pedido_anterior}
+
+  // Marco Zero Financeiro (evita puxar pendências antigas do ano inteiro)
+  financialCashZeroDate?: string; // YYYY-MM-DD: data em que o saldo em caixa começa zerado (ex: 2026-12-15)
+  financialReceivableStartDate?: string; // YYYY-MM-DD: encomendas pendentes/saques só contam a partir desta data (ex: 2026-11-22)
+  financialOpeningBalance?: number; // saldo inicial na data do Marco Zero (padrão 0)
 };
 
 export type CustomerEventType =

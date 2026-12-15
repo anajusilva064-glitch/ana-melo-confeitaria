@@ -95,6 +95,8 @@ function applyPartnerOverrideToOrder(order: Order, override?: PartnerOrderOverri
     paymentStatus: override.paymentConfirmedByUser ? override.paymentStatus ?? order.paymentStatus : 'pending',
     paymentConfirmedByUser: override.paymentConfirmedByUser ?? order.paymentConfirmedByUser,
     paidAt: override.paidAt ?? order.paidAt,
+    partnerPayoutId: override.partnerPayoutId ?? order.partnerPayoutId,
+    partnerPayoutLabel: override.partnerPayoutLabel ?? order.partnerPayoutLabel,
   };
 }
 
@@ -183,6 +185,10 @@ type StoreContextType = {
   markOrderDepositPaid: (id: string, depositPaid: boolean) => void;
   markOrderRemainingPaid: (id: string, remainingPaid: boolean) => void;
   settlePartnerFortnight: (yearMonth: string, fortnight: 1 | 2 | 'all', paid: boolean) => number;
+  settlePartnerOrders: (
+    orderIds: string[],
+    options: { paid: boolean; paidAt?: string; payoutId?: string; payoutLabel?: string }
+  ) => number;
   syncPartnerSpreadsheet: () => Promise<{ success: boolean; count: number; message: string }>;
   isSyncingPartnerSpreadsheet: boolean;
   lastSpreadsheetSync: Date | null;
@@ -201,6 +207,7 @@ type StoreContextType = {
   // Financeiro
   transactions: FinancialTransaction[];
   addTransaction: (tx: Omit<FinancialTransaction, 'id'>) => void;
+  updateTransaction: (id: string, updates: Partial<Omit<FinancialTransaction, 'id'>>) => void;
   deleteTransaction: (id: string) => void;
 
   // To-Do Semanal de Produção
@@ -912,7 +919,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   useEffect(() => {
     if (!isClient) return;
-    localStorage.setItem('ana_melo_transactions_v5', JSON.stringify(transactions));
+    try {
+      localStorage.setItem('ana_melo_transactions_v5', JSON.stringify(transactions));
+    } catch {}
     if (dirtyKeysRef.current.has('transactions')) {
       dirtyKeysRef.current.delete('transactions');
       scheduleCloudWrite('transactions', transactions);
@@ -1592,6 +1601,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
                 paymentStatus: 'pending',
                 paymentConfirmedByUser: false,
                 paidAt: undefined,
+                partnerPayoutId: undefined,
+                partnerPayoutLabel: undefined,
                 depositPaid: false,
                 remainingPaid: false,
               };
@@ -1711,6 +1722,64 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     return affectedCount;
   };
 
+  /**
+   * Registra (ou desfaz) um saque sob demanda do parceiro selecionando exatamente
+   * quais encomendas pendentes entraram naquele saque.
+   */
+  const settlePartnerOrders = (
+    orderIds: string[],
+    options: { paid: boolean; paidAt?: string; payoutId?: string; payoutLabel?: string }
+  ): number => {
+    const idSet = new Set(orderIds);
+    if (idSet.size === 0) return 0;
+
+    const paidDate = options.paidAt || getLocalDateString();
+    const payoutId = options.paid
+      ? options.payoutId || `saque-${Date.now()}`
+      : undefined;
+    const payoutLabel = options.paid
+      ? options.payoutLabel?.trim() || `Saque ${paidDate.split('-').reverse().join('/')}`
+      : undefined;
+
+    let affectedCount = 0;
+    let hasExcelPartner = false;
+
+    for (const o of latestStateRef.current.orders) {
+      if (idSet.has(o.id) && isExcelPartnerOrder(o)) {
+        hasExcelPartner = true;
+        break;
+      }
+    }
+    if (hasExcelPartner) {
+      markDirty('partner_overrides');
+    }
+
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (!idSet.has(o.id) || o.orderStatus === 'cancelled') return o;
+        if ((options.paid && o.paymentStatus === 'paid') || (!options.paid && o.paymentStatus !== 'paid')) {
+          return o;
+        }
+
+        affectedCount += 1;
+        const updated: Order = {
+          ...o,
+          paymentStatus: options.paid ? 'paid' : 'pending',
+          paymentConfirmedByUser: options.paid,
+          paidAt: options.paid ? paidDate : undefined,
+          partnerPayoutId: payoutId,
+          partnerPayoutLabel: payoutLabel,
+        };
+        if (!isExcelPartnerOrder(updated)) {
+          queueOrderUpsert(updated);
+        }
+        return updated;
+      })
+    );
+
+    return affectedCount;
+  };
+
   const addBlockedDate = (date: string, reason?: string) => {
     const newBlocked: BlockedDate = {
       id: `blk-${Date.now()}`,
@@ -1798,6 +1867,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
                 paymentStatus: existing.paymentConfirmedByUser ? existing.paymentStatus : 'pending',
                 paymentConfirmedByUser: existing.paymentConfirmedByUser,
                 paidAt: existing.paidAt,
+                partnerPayoutId: existing.partnerPayoutId,
+                partnerPayoutLabel: existing.partnerPayoutLabel,
                 notes: liveOrd.notes || existing.notes,
               };
             }
@@ -2109,9 +2180,17 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   // Funções de Transações Financeiras
   const addTransaction = (tx: Omit<FinancialTransaction, 'id'>) => {
-    const newTx: FinancialTransaction = { ...tx, id: `tr-${Date.now()}` };
+    const newTx: FinancialTransaction = {
+      ...tx,
+      id: `tr-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    };
     markDirty('transactions');
     setTransactions((prev) => [newTx, ...prev]);
+  };
+
+  const updateTransaction = (id: string, updates: Partial<Omit<FinancialTransaction, 'id'>>) => {
+    markDirty('transactions');
+    setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
   };
 
   const deleteTransaction = (id: string) => {
@@ -2555,6 +2634,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         markOrderDepositPaid,
         markOrderRemainingPaid,
         settlePartnerFortnight,
+        settlePartnerOrders,
         syncPartnerSpreadsheet,
         isSyncingPartnerSpreadsheet,
         lastSpreadsheetSync,
@@ -2567,6 +2647,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         removeBlockedDate,
         transactions,
         addTransaction,
+        updateTransaction,
         deleteTransaction,
         productionTasks,
         addProductionTask,

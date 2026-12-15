@@ -65,14 +65,29 @@ export default function AdminDashboardPage() {
 
   const currentMonthPrefix = today.slice(0, 7);
   const existingOrderIds = new Set(orders.map((o) => o.id));
+  const cashZeroDate = settings.financialCashZeroDate || '2026-12-15';
+  const receivableStartDate = settings.financialReceivableStartDate || '2026-11-22';
+  const openingBalance = Number(settings.financialOpeningBalance) || 0;
 
   let monthlyOrdersForecast = 0;
   let monthlyOrdersRealized = 0;
   for (const ord of orders) {
     const b = getOrderFinancialBreakdown(ord);
-    if (b.status !== 'cancelled' && b.effectiveDate.startsWith(currentMonthPrefix)) {
-      monthlyOrdersForecast += b.totalExpected;
+    if (b.status === 'cancelled') continue;
+    const payDate = ord.paidAt || b.effectiveDate;
+    const countsRealized =
+      b.receivedAmount > 0 && payDate >= cashZeroDate && payDate.startsWith(currentMonthPrefix);
+    const countsPending =
+      b.pendingAmount > 0 &&
+      b.effectiveDate >= receivableStartDate &&
+      b.effectiveDate.startsWith(currentMonthPrefix);
+
+    if (countsRealized) {
       monthlyOrdersRealized += b.receivedAmount;
+      monthlyOrdersForecast += b.receivedAmount;
+    }
+    if (countsPending) {
+      monthlyOrdersForecast += b.pendingAmount;
     }
   }
 
@@ -82,7 +97,7 @@ export default function AdminDashboardPage() {
       if (t.relatedOrderId && existingOrderIds.has(t.relatedOrderId)) return false;
       const parsed = new Date(t.date);
       const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
-      return localDate.startsWith(currentMonthPrefix);
+      return localDate >= cashZeroDate && localDate.startsWith(currentMonthPrefix);
     })
     .reduce((sum, t) => sum + t.amount, 0);
 
@@ -91,13 +106,14 @@ export default function AdminDashboardPage() {
       if (t.type !== 'expense') return false;
       const parsed = new Date(t.date);
       const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
-      return localDate.startsWith(currentMonthPrefix);
+      return localDate >= cashZeroDate && localDate.startsWith(currentMonthPrefix);
     })
     .reduce((sum, t) => sum + t.amount, 0);
 
-  const totalMonthlyIncome = monthlyOrdersRealized + monthlyManualIncome;
-  const totalMonthlyForecast = monthlyOrdersForecast + monthlyManualIncome;
-  const netProfit = totalMonthlyIncome - totalMonthlyExpenses;
+  const totalMonthlyIncome = Math.round((monthlyOrdersRealized + monthlyManualIncome) * 100) / 100;
+  const totalMonthlyForecast = Math.round((monthlyOrdersForecast + monthlyManualIncome) * 100) / 100;
+  const effectiveOpening = currentMonthPrefix === cashZeroDate.slice(0, 7) ? openingBalance : 0;
+  const netProfit = Math.round((effectiveOpening + totalMonthlyIncome - totalMonthlyExpenses) * 100) / 100;
 
   const statusBadge = (status: string) => {
     switch (status) {

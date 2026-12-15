@@ -2345,7 +2345,7 @@ export default function AdminEncomendasAgendaPage() {
                 <div className="sm:col-span-8">
                   {newOrderForm.source === 'partner_excel' ? (
                     <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900">
-                      <strong>Acerto Quinzenal:</strong> entra na previsão e só vai pro caixa ao quitar a quinzena.
+                      <strong>Saque do Parceiro:</strong> entra na previsão e vai pro caixa quando você incluir esta encomenda em um saque no Financeiro.
                     </div>
                   ) : (
                     <div>

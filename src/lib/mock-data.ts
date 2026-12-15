@@ -51,6 +51,9 @@ export const initialSettings: StoreSettings = {
   whatsappAutoNotify: true,
   partnerSpreadsheetUrl: 'https://1drv.ms/x/c/1dcf1d98d91734e3/IQD6LZZ9z3GgRo6JIjmZgIO-Aa5LkiAyDBoEIi_pjRhzpfY?e=nMnlHm',
   partnerSyncEnabled: true,
+  financialCashZeroDate: '2026-12-15',
+  financialReceivableStartDate: '2026-11-22',
+  financialOpeningBalance: 0,
 };
 
 export const initialCategories: Category[] = [
