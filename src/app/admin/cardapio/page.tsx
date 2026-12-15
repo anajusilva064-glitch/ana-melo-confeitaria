@@ -1,10 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Product } from '@/types';
 import { formatCurrency } from '@/lib/utils';
-import { Plus, Pencil, Trash2, X, Search } from 'lucide-react';
+import { compressImageFiles, getProductImages } from '@/lib/image-upload';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  X,
+  Search,
+  Upload,
+  ChevronLeft,
+  ChevronRight,
+  Star,
+  Camera,
+} from 'lucide-react';
 
 export default function AdminCardapioPage() {
   const {
@@ -27,7 +39,10 @@ export default function AdminCardapioPage() {
   const [categoryId, setCategoryId] = useState('');
   const [description, setDescription] = useState('');
   const [price, setPrice] = useState('');
-  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrls, setImageUrls] = useState<string[]>([]);
+  const [newImageUrlInput, setNewImageUrlInput] = useState('');
+  const [isUploadingPhotos, setIsUploadingPhotos] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [isCustomOrder, setIsCustomOrder] = useState(false);
   const [stock, setStock] = useState('10');
   const [highlightBadge, setHighlightBadge] = useState('');
@@ -41,7 +56,8 @@ export default function AdminCardapioPage() {
     setCategoryId(categories[0]?.id || '');
     setDescription('');
     setPrice('');
-    setImageUrl('');
+    setImageUrls([]);
+    setNewImageUrlInput('');
     setIsCustomOrder(false);
     setStock('10');
     setHighlightBadge('');
@@ -54,11 +70,67 @@ export default function AdminCardapioPage() {
     setCategoryId(product.categoryId);
     setDescription(product.description);
     setPrice(product.price.toString());
-    setImageUrl(product.imageUrl);
+    setImageUrls(getProductImages(product));
+    setNewImageUrlInput('');
     setIsCustomOrder(product.isCustomOrder);
     setStock((product.stock ?? 10).toString());
     setHighlightBadge(product.highlightBadge || '');
     setIsProductModalOpen(true);
+  };
+
+  const handleUploadProductPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setIsUploadingPhotos(true);
+    try {
+      const compressed = await compressImageFiles(files, { maxWidth: 920, maxHeight: 920, quality: 0.78 });
+      if (compressed.length > 0) {
+        setImageUrls((prev) => {
+          const next = [...prev];
+          for (const item of compressed) {
+            if (!next.includes(item.dataUrl)) {
+              next.push(item.dataUrl);
+            }
+          }
+          return next.slice(0, 12);
+        });
+      }
+    } finally {
+      setIsUploadingPhotos(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const clean = newImageUrlInput.trim();
+    if (!clean) return;
+    setImageUrls((prev) => (prev.includes(clean) ? prev : [...prev, clean].slice(0, 12)));
+    setNewImageUrlInput('');
+  };
+
+  const handleMoveImage = (idx: number, dir: -1 | 1) => {
+    setImageUrls((prev) => {
+      const target = idx + dir;
+      if (target < 0 || target >= prev.length) return prev;
+      const next = [...prev];
+      const [moved] = next.splice(idx, 1);
+      next.splice(target, 0, moved);
+      return next;
+    });
+  };
+
+  const handleSetCoverImage = (idx: number) => {
+    if (idx === 0) return;
+    setImageUrls((prev) => {
+      const next = [...prev];
+      const [chosen] = next.splice(idx, 1);
+      next.unshift(chosen);
+      return next;
+    });
+  };
+
+  const handleRemoveImage = (idx: number) => {
+    setImageUrls((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const handleSaveProduct = (e: React.FormEvent) => {
@@ -71,9 +143,13 @@ export default function AdminCardapioPage() {
     const numericPrice = parseFloat(price.replace(',', '.')) || 0;
     const numericStock = parseInt(stock, 10) || 0;
 
+    const pendingUrl = newImageUrlInput.trim();
+    const cleanedImages = [...imageUrls, ...(pendingUrl ? [pendingUrl] : [])].filter(Boolean);
+
     const fallbackImage =
-      imageUrl.trim() ||
+      cleanedImages[0] ||
       'https://images.unsplash.com/photo-1578985545062-69928b1d9587?w=800&auto=format&fit=crop&q=80';
+    const finalImageUrls = cleanedImages.length > 0 ? cleanedImages : [fallbackImage];
 
     if (editingProduct) {
       updateProduct(editingProduct.id, {
@@ -82,6 +158,7 @@ export default function AdminCardapioPage() {
         description: description.trim(),
         price: numericPrice,
         imageUrl: fallbackImage,
+        imageUrls: finalImageUrls,
         isCustomOrder,
         stock: isCustomOrder ? undefined : numericStock,
         highlightBadge: highlightBadge.trim() || undefined,
@@ -93,6 +170,7 @@ export default function AdminCardapioPage() {
         description: description.trim(),
         price: numericPrice,
         imageUrl: fallbackImage,
+        imageUrls: finalImageUrls,
         isAvailable: true,
         isCustomOrder,
         stock: isCustomOrder ? undefined : numericStock,
@@ -201,11 +279,19 @@ export default function AdminCardapioPage() {
                 className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[#FAF7F2]/60 transition-colors"
               >
                 <div className="flex items-center gap-4 min-w-0">
-                  <img
-                    src={product.imageUrl}
-                    alt={product.name}
-                    className="w-16 h-16 rounded-2xl object-cover ring-1 ring-[#2E1609]/[0.08] shrink-0 bg-[#F4EEE6]"
-                  />
+                  <div className="relative shrink-0">
+                    <img
+                      src={product.imageUrl}
+                      alt={product.name}
+                      className="w-16 h-16 rounded-2xl object-cover ring-1 ring-[#2E1609]/[0.08] bg-[#F4EEE6]"
+                    />
+                    {getProductImages(product).length > 1 && (
+                      <span className="absolute -bottom-1 -right-1 px-1.5 py-0.5 rounded-full bg-[#241208] text-white text-[9px] font-semibold inline-flex items-center gap-0.5 shadow-xs tabular-nums">
+                        <Camera className="w-2.5 h-2.5 text-[#DDA96D]" />
+                        {getProductImages(product).length}
+                      </span>
+                    )}
+                  </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="font-serif text-[15px] sm:text-base font-semibold text-[#241208] leading-snug">
@@ -350,18 +436,120 @@ export default function AdminCardapioPage() {
                 />
               </div>
 
-              <div>
-                <label className="block font-medium text-[#5E4A3B] mb-1.5">URL da Imagem / Foto</label>
-                <input
-                  type="url"
-                  placeholder="https://exemplo.com/foto-doce.jpg"
-                  value={imageUrl}
-                  onChange={(e) => setImageUrl(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
-                />
-                <span className="text-[11px] text-[#9A8472] mt-1 block">
-                  Deixe em branco para usar uma imagem padrão do sistema.
-                </span>
+              <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <label className="block font-semibold text-[#241208]">
+                      Fotos da Vitrine (Carrossel)
+                    </label>
+                    <span className="text-[11px] text-[#7A6353]">
+                      Adicione 2 ou mais fotos para roletar automaticamente no cardápio (até 12 fotos).
+                    </span>
+                  </div>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={(e) => void handleUploadProductPhotos(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isUploadingPhotos}
+                    onClick={() => photoInputRef.current?.click()}
+                    className="px-3.5 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] disabled:opacity-50 text-white text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Upload className="w-3.5 h-3.5 text-[#DDA96D]" />
+                    <span>{isUploadingPhotos ? 'Processando...' : 'Enviar fotos'}</span>
+                  </button>
+                </div>
+
+                {/* Miniaturas da vitrine */}
+                {imageUrls.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                    {imageUrls.map((url, idx) => (
+                      <div
+                        key={`prod-photo-${idx}`}
+                        className="group relative aspect-square rounded-xl overflow-hidden bg-white ring-1 ring-[#2E1609]/[0.1]"
+                      >
+                        <img src={url} alt={`Foto ${idx + 1}`} className="w-full h-full object-cover" />
+                        {idx === 0 && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-[#241208]/85 text-white text-[9px] font-semibold inline-flex items-center gap-0.5">
+                            <Star className="w-2.5 h-2.5 text-[#DDA96D] fill-[#DDA96D]" />
+                            Capa
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(idx)}
+                          title="Remover foto"
+                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/65 hover:bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                        <div className="absolute inset-x-0 bottom-0 p-1 bg-gradient-to-t from-black/75 to-transparent flex items-center justify-between gap-0.5">
+                          <div className="flex items-center gap-0.5">
+                            {idx > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleMoveImage(idx, -1)}
+                                title="Mover para esquerda"
+                                className="w-5 h-5 rounded-full bg-white/85 hover:bg-white text-[#241208] flex items-center justify-center cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3 h-3" />
+                              </button>
+                            )}
+                            {idx < imageUrls.length - 1 && (
+                              <button
+                                type="button"
+                                onClick={() => handleMoveImage(idx, 1)}
+                                title="Mover para direita"
+                                className="w-5 h-5 rounded-full bg-white/85 hover:bg-white text-[#241208] flex items-center justify-center cursor-pointer"
+                              >
+                                <ChevronRight className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleSetCoverImage(idx)}
+                              title="Definir como capa"
+                              className="px-1.5 py-0.5 rounded-full bg-white/90 hover:bg-white text-[#241208] text-[9px] font-semibold cursor-pointer"
+                            >
+                              Capa
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Opção de colar URL manualmente */}
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    placeholder="Ou cole a URL de uma imagem (https://...)"
+                    value={newImageUrlInput}
+                    onChange={(e) => setNewImageUrlInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddImageUrl();
+                      }
+                    }}
+                    className="flex-1 px-3 py-2 rounded-xl apple-input text-xs text-[#241208]"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddImageUrl}
+                    className="px-3 py-2 rounded-xl bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.1] text-[#241208] font-medium shrink-0 cursor-pointer"
+                  >
+                    + URL
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3 pt-1">

@@ -18,7 +18,8 @@ export type PublicStateKey =
   | 'categories'
   | 'products'
   | 'custom_options'
-  | 'public_settings';
+  | 'public_settings'
+  | 'gallery';
 
 export type PrivateStateKey =
   | 'settings'
@@ -73,6 +74,7 @@ export const STATE_KEY_SCOPE: Record<StoreStateKey, StoreStateScope> = {
   products: 'public',
   custom_options: 'public',
   public_settings: 'public',
+  gallery: 'public',
   settings: 'private',
   ingredients: 'private',
   recipes: 'private',

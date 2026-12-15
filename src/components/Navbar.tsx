@@ -39,13 +39,19 @@ export default function Navbar() {
         {/* Navegação Desktop */}
         <nav className="hidden md:flex items-center gap-1 text-[13px] font-medium text-[#5E4A3B]">
           <Link
-            href="#cardapio"
+            href="/#cardapio"
             className="px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
           >
             Cardápio
           </Link>
           <Link
-            href="#como-pedir"
+            href="/galeria"
+            className="px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
+          >
+            Galeria
+          </Link>
+          <Link
+            href="/#como-pedir"
             className="px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"
           >
             Como pedir

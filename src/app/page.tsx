@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import ProductCard from '@/components/ProductCard';
@@ -8,13 +9,15 @@ import CartDrawer from '@/components/CartDrawer';
 import CustomOrderModal from '@/components/CustomOrderModal';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
-import { Cake, ChevronRight, MapPin, Phone, Candy } from 'lucide-react';
+import { GALLERY_CATEGORY_LABELS, getProductImages } from '@/lib/image-upload';
+import { Cake, ChevronRight, MapPin, Phone, Candy, Camera, ArrowUpRight } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
 export default function Home() {
   const {
     categories,
     products,
+    galleryPhotos,
     settings,
     openCustomizer,
     cart,
@@ -40,6 +43,44 @@ export default function Home() {
     products.find((p) => p.productType === 'cake' && p.isCustomOrder) ||
     products.find((p) => p.name.toLowerCase().includes('bolo')) ||
     products[1];
+
+  // Prévia da Galeria do Ateliê na Home (prioriza fotos em destaque da galeria e completa com fotos do cardápio)
+  const showcasePhotos = useMemo(() => {
+    const items: Array<{ id: string; title: string; badge: string; imageUrl: string }> = [];
+    const seen = new Set<string>();
+
+    const visibleGallery = galleryPhotos
+      .filter((g) => g.isVisible !== false && g.imageUrl)
+      .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
+
+    for (const g of visibleGallery) {
+      if (seen.has(g.imageUrl)) continue;
+      seen.add(g.imageUrl);
+      items.push({
+        id: g.id,
+        title: g.title,
+        badge: GALLERY_CATEGORY_LABELS[g.category] || 'Ateliê',
+        imageUrl: g.imageUrl,
+      });
+      if (items.length >= 6) return items;
+    }
+
+    for (const p of availableProducts) {
+      for (const img of getProductImages(p)) {
+        if (seen.has(img)) continue;
+        seen.add(img);
+        items.push({
+          id: `home-gal-${p.id}-${items.length}`,
+          title: p.name,
+          badge: p.productType === 'cake' ? 'Bolos' : 'Doces',
+          imageUrl: img,
+        });
+        if (items.length >= 6) return items;
+      }
+    }
+
+    return items;
+  }, [galleryPhotos, availableProducts]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#241208] selection:bg-[#C69255]/25 selection:text-[#2E1609]">
@@ -173,7 +214,7 @@ export default function Home() {
         {/* CARDÁPIO COM FILTRO FROSTED */}
         <section id="cardapio" className="py-10 sm:py-16">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6 sm:space-y-8">
-            <div className="flex items-end justify-between gap-4">
+            <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
                 <h2 className="font-serif text-2xl sm:text-[32px] font-semibold text-[#241208] tracking-[-0.02em] leading-tight">
                   Cardápio
@@ -182,9 +223,18 @@ export default function Home() {
                   Toque em qualquer item para montar ou adicionar à sacola.
                 </p>
               </div>
-              <span className="text-xs font-medium text-[#8C7360] tabular-nums shrink-0">
-                {filteredProducts.length} opç{filteredProducts.length === 1 ? 'ão' : 'ões'}
-              </span>
+              <div className="flex items-center gap-3 shrink-0">
+                <Link
+                  href="/galeria"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white hover:bg-[#FAF2E6] border border-[#2E1609]/[0.09] text-xs font-medium text-[#241208] transition-colors"
+                >
+                  <Camera className="w-3.5 h-3.5 text-[#B57D40]" />
+                  <span>Ver galeria</span>
+                </Link>
+                <span className="text-xs font-medium text-[#8C7360] tabular-nums">
+                  {filteredProducts.length} opç{filteredProducts.length === 1 ? 'ão' : 'ões'}
+                </span>
+              </div>
             </div>
 
             {/* Abas de categoria: sticky frosted no celular, estática e limpa no desktop (sem sobrepor cards) */}
@@ -233,6 +283,57 @@ export default function Home() {
             </div>
           </div>
         </section>
+
+        {/* PRÉVIA DA GALERIA DO ATELIÊ */}
+        {showcasePhotos.length > 0 && (
+          <section className="py-12 sm:py-16 border-t border-[#2E1609]/[0.06] bg-[#FCF9F4]">
+            <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="space-y-1">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#B57D40] block">
+                    Detalhes reais do ateliê
+                  </span>
+                  <h2 className="font-serif text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.02em]">
+                    Galeria de Doces & Bolos
+                  </h2>
+                </div>
+
+                <Link
+                  href="/galeria"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-medium transition-colors self-start sm:self-auto shrink-0"
+                >
+                  <span>Explorar galeria completa</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 text-[#DDA96D]" />
+                </Link>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+                {showcasePhotos.map((item) => (
+                  <Link
+                    key={item.id}
+                    href="/galeria"
+                    className="group relative aspect-square rounded-[20px] overflow-hidden bg-[#F4EEE6] ring-1 ring-[#2E1609]/[0.08] shadow-[0_2px_10px_rgba(46,22,9,0.05)]"
+                  >
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover group-hover:scale-[1.07] transition-transform duration-500 ease-out"
+                    />
+                    <div className="absolute inset-x-0 bottom-0 p-2.5 bg-gradient-to-t from-black/70 via-black/25 to-transparent">
+                      <span className="text-[10px] font-medium text-[#F3D3A6] block leading-none">
+                        {item.badge}
+                      </span>
+                      <span className="text-[11px] font-semibold text-white line-clamp-1 mt-0.5">
+                        {item.title}
+                      </span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          </section>
+        )}
 
         {/* COMO PEDIR (BENTO LIMPO) */}
         <section id="como-pedir" className="py-14 sm:py-20 bg-white border-t border-[#2E1609]/[0.06]">

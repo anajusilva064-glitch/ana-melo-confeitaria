@@ -24,6 +24,7 @@ import {
   Menu,
   X,
   Heart,
+  Camera,
 } from 'lucide-react';
 
 type NavItem = {
@@ -46,6 +47,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
     title: 'Catálogo',
     items: [
       { label: 'Cardápio', href: '/admin/cardapio', icon: UtensilsCrossed },
+      { label: 'Galeria', href: '/admin/galeria', icon: Camera },
       { label: 'Sabores', href: '/admin/encomendas', icon: Cake },
       { label: 'Estoque', href: '/admin/estoque', icon: Boxes, badgeCountKey: 'lowStock' },
       { label: 'Ficha Técnica', href: '/admin/ficha-tecnica', icon: Calculator },

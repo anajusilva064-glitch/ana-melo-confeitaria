@@ -87,12 +87,17 @@ export default function Footer() {
             </h3>
             <ul className="space-y-2.5 text-[13px] text-[#A89380]">
               <li>
-                <Link href="#cardapio" className="hover:text-white transition-colors">
+                <Link href="/#cardapio" className="hover:text-white transition-colors">
                   Cardápio
                 </Link>
               </li>
               <li>
-                <Link href="#como-pedir" className="hover:text-white transition-colors">
+                <Link href="/galeria" className="hover:text-white transition-colors">
+                  Galeria de Fotos
+                </Link>
+              </li>
+              <li>
+                <Link href="/#como-pedir" className="hover:text-white transition-colors">
                   Como pedir
                 </Link>
               </li>

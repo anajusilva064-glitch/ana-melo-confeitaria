@@ -16,12 +16,31 @@ export type Product = {
   description: string;
   price: number;
   imageUrl: string;
+  imageUrls?: string[]; // galeria de fotos para roletar como vitrine no card
   isAvailable: boolean;
   isCustomOrder: boolean;
   productType?: ProductType;
   prepTimeMinutes?: number;
   stock?: number;
   highlightBadge?: string;
+};
+
+export type GalleryCategory =
+  | 'sweets_gourmet'
+  | 'sweets_traditional'
+  | 'sweets_fine'
+  | 'cakes'
+  | 'events';
+
+export type GalleryPhoto = {
+  id: string;
+  title: string;
+  description?: string;
+  category: GalleryCategory;
+  imageUrl: string;
+  featured?: boolean; // aparece no mosaico da Home
+  isVisible?: boolean; // padrão true
+  createdAt: string;
 };
 
 export type CustomOptionType =

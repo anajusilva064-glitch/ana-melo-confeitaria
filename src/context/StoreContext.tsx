@@ -21,6 +21,7 @@ import {
   CustomerAnniversaryEvent,
   CustomerEventStatus,
   CustomerEventType,
+  GalleryPhoto,
 } from '@/types';
 import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
 import {
@@ -243,6 +244,13 @@ type StoreContextType = {
     customMessage?: string
   ) => Promise<{ success: boolean; error?: string }>;
 
+  // Galeria de Fotos do Ateliê (pública na loja)
+  galleryPhotos: GalleryPhoto[];
+  addGalleryPhoto: (photo: Omit<GalleryPhoto, 'id' | 'createdAt'>) => void;
+  addGalleryPhotosBulk: (photos: Array<Omit<GalleryPhoto, 'id' | 'createdAt'>>) => void;
+  updateGalleryPhoto: (id: string, updates: Partial<Omit<GalleryPhoto, 'id'>>) => void;
+  deleteGalleryPhoto: (id: string) => void;
+
   // Carrinho do Cliente
   cart: OrderItem[];
   addToCart: (item: Omit<OrderItem, 'id'>, options?: { startAt?: 'cart' | 'details' | 'payment' }) => void;
@@ -284,6 +292,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
   const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const autoSentLoyaltyIdsRef = useRef<Set<string>>(new Set());
 
   // Carrinho e Modais
@@ -359,6 +368,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     transactions,
     productionTasks,
     customers,
+    galleryPhotos,
     deletedOrderIds,
     isAdminRoute,
   });
@@ -375,6 +385,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     transactions,
     productionTasks,
     customers,
+    galleryPhotos,
     deletedOrderIds,
     isAdminRoute,
   };
@@ -757,6 +768,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedGallery = localStorage.getItem('ana_melo_gallery_v1');
+      if (savedGallery) {
+        const parsedGallery = JSON.parse(savedGallery);
+        if (Array.isArray(parsedGallery)) {
+          setGalleryPhotos(parsedGallery);
+        }
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -819,12 +838,27 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   useEffect(() => {
     if (!isClient) return;
-    localStorage.setItem('ana_melo_products_v6', JSON.stringify(products));
+    try {
+      localStorage.setItem('ana_melo_products_v6', JSON.stringify(products));
+    } catch {
+      // Evita erro caso muitas fotos em base64 ultrapassem o limite do localStorage; nuvem continua intacta
+    }
     if (dirtyKeysRef.current.has('products')) {
       dirtyKeysRef.current.delete('products');
       scheduleCloudWrite('products', products);
     }
   }, [products, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_gallery_v1', JSON.stringify(galleryPhotos));
+    } catch {}
+    if (dirtyKeysRef.current.has('gallery')) {
+      dirtyKeysRef.current.delete('gallery');
+      scheduleCloudWrite('gallery', galleryPhotos);
+    }
+  }, [galleryPhotos, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -942,6 +976,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     if (rows.products?.data && Array.isArray(rows.products.data) && canHydrateKey('products')) {
       setProducts(rows.products.data as Product[]);
     }
+    if (rows.gallery?.data && Array.isArray(rows.gallery.data) && canHydrateKey('gallery')) {
+      setGalleryPhotos(rows.gallery.data as GalleryPhoto[]);
+    }
     if (
       rows.custom_options?.data &&
       Array.isArray(rows.custom_options.data) &&
@@ -1019,6 +1056,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         if (canHydrateKey('products')) setProducts(pubRows.products.data as Product[]);
       } else if (safeJsonDiff(snapshot.products, initialProducts)) {
         keysToAutoSeed.push({ key: 'products', data: snapshot.products });
+      }
+
+      if (pubRows.gallery?.data && Array.isArray(pubRows.gallery.data)) {
+        if (canHydrateKey('gallery')) setGalleryPhotos(pubRows.gallery.data as GalleryPhoto[]);
+      } else if (snapshot.galleryPhotos.length > 0) {
+        keysToAutoSeed.push({ key: 'gallery', data: snapshot.galleryPhotos });
       }
 
       if (pubRows.custom_options?.data && Array.isArray(pubRows.custom_options.data)) {
@@ -1163,6 +1206,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     const batch: Array<{ key: StoreStateKey; data: unknown }> = [
       { key: 'categories', data: snap.categories },
       { key: 'products', data: snap.products },
+      { key: 'gallery', data: snap.galleryPhotos },
       { key: 'custom_options', data: snap.customOptions },
       { key: 'settings', data: snap.settings },
       { key: 'public_settings', data: buildPublicSettings(snap.settings) },
@@ -1246,6 +1290,42 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   const deleteProduct = (id: string) => {
     markDirty('products');
     setProducts((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  // Funções da Galeria de Fotos
+  const addGalleryPhoto = (photo: Omit<GalleryPhoto, 'id' | 'createdAt'>) => {
+    const newPhoto: GalleryPhoto = {
+      ...photo,
+      isVisible: photo.isVisible ?? true,
+      id: `gal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+    };
+    markDirty('gallery');
+    setGalleryPhotos((prev) => [newPhoto, ...prev]);
+  };
+
+  const addGalleryPhotosBulk = (photos: Array<Omit<GalleryPhoto, 'id' | 'createdAt'>>) => {
+    if (!photos.length) return;
+    const now = Date.now();
+    const nowIso = new Date().toISOString();
+    const created: GalleryPhoto[] = photos.map((p, idx) => ({
+      ...p,
+      isVisible: p.isVisible ?? true,
+      id: `gal-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+      createdAt: nowIso,
+    }));
+    markDirty('gallery');
+    setGalleryPhotos((prev) => [...created, ...prev]);
+  };
+
+  const updateGalleryPhoto = (id: string, updates: Partial<Omit<GalleryPhoto, 'id'>>) => {
+    markDirty('gallery');
+    setGalleryPhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...updates } : p)));
+  };
+
+  const deleteGalleryPhoto = (id: string) => {
+    markDirty('gallery');
+    setGalleryPhotos((prev) => prev.filter((p) => p.id !== id));
   };
 
   // Funções de Opções de Encomenda
@@ -1893,6 +1973,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         case 'products':
           if (Array.isArray(data)) setProducts(data as Product[]);
           break;
+        case 'gallery':
+          if (Array.isArray(data)) setGalleryPhotos(data as GalleryPhoto[]);
+          break;
         case 'custom_options':
           if (Array.isArray(data)) setCustomOptions(data as CustomOrderOption[]);
           break;
@@ -2502,6 +2585,11 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         markCustomerEventStatus,
         importCustomersFromOrdersHistory,
         sendLoyaltyReminderViaBaileys,
+        galleryPhotos,
+        addGalleryPhoto,
+        addGalleryPhotosBulk,
+        updateGalleryPhoto,
+        deleteGalleryPhoto,
         cart,
         addToCart,
         removeFromCart,

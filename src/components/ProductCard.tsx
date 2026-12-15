@@ -1,14 +1,63 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Product } from '@/types';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
-import { Plus, Check, SlidersHorizontal } from 'lucide-react';
+import { getProductImages } from '@/lib/image-upload';
+import { Plus, Check, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
 
 export default function ProductCard({ product }: { product: Product }) {
   const { addToCart, openCustomizer } = useStore();
   const [justAdded, setJustAdded] = useState(false);
+
+  const images = useMemo(
+    () => getProductImages(product),
+    [product.imageUrl, product.imageUrls]
+  );
+  const hasCarousel = images.length > 1;
+
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [isPaused, setIsPaused] = useState(false);
+
+  // Garante índice válido caso o número de fotos diminua em tempo real
+  useEffect(() => {
+    if (activeIndex >= images.length) {
+      setActiveIndex(0);
+    }
+  }, [images.length, activeIndex]);
+
+  // Roleta automática suave com pequeno delay escalonado por produto (vitrine natural)
+  useEffect(() => {
+    if (!hasCarousel || isPaused) return;
+
+    let hash = 0;
+    for (let i = 0; i < product.id.length; i++) {
+      hash = (hash * 31 + product.id.charCodeAt(i)) % 1500;
+    }
+
+    let intervalId: ReturnType<typeof setInterval> | null = null;
+    const startTimer = setTimeout(() => {
+      intervalId = setInterval(() => {
+        setActiveIndex((prev) => (prev + 1) % images.length);
+      }, 3800);
+    }, 600 + hash);
+
+    return () => {
+      clearTimeout(startTimer);
+      if (intervalId) clearInterval(intervalId);
+    };
+  }, [hasCarousel, isPaused, images.length, product.id]);
+
+  const handlePrevImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setActiveIndex((prev) => (prev - 1 + images.length) % images.length);
+  };
+
+  const handleNextImage = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setActiveIndex((prev) => (prev + 1) % images.length);
+  };
 
   const handleAdd = () => {
     if (product.isCustomOrder) {
@@ -29,21 +78,101 @@ export default function ProductCard({ product }: { product: Product }) {
   return (
     <div
       onClick={handleAdd}
+      onMouseEnter={() => setIsPaused(true)}
+      onMouseLeave={() => setIsPaused(false)}
       className="group h-full apple-card apple-card-hover rounded-[22px] overflow-hidden flex flex-row sm:flex-col justify-between cursor-pointer active:scale-[0.99]"
     >
-      {/* Imagem: compacta à esquerda no celular, destaque limpo no desktop */}
-      <div className="relative w-24 sm:w-full sm:aspect-4/3 shrink-0 overflow-hidden bg-[#F4EEE6]">
-        <img
-          src={product.imageUrl}
-          alt={product.name}
-          className="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-500 ease-out"
-          loading="lazy"
-        />
+      {/* Vitrine de Imagens (Carrossel suave quando há 2+ fotos) */}
+      <div className="relative w-28 sm:w-full sm:aspect-4/3 shrink-0 overflow-hidden bg-[#F4EEE6]">
+        {images.map((src, idx) => {
+          const isCurrent = idx === activeIndex;
+          return (
+            <img
+              key={`${product.id}-img-${idx}`}
+              src={src}
+              alt={images.length > 1 ? `${product.name} — foto ${idx + 1}` : product.name}
+              className={`absolute inset-0 w-full h-full object-cover transition-all duration-700 ease-out ${
+                isCurrent
+                  ? 'opacity-100 scale-100 group-hover:scale-[1.04] z-[1]'
+                  : 'opacity-0 scale-[1.03] z-0 pointer-events-none'
+              }`}
+              loading={idx === 0 ? 'lazy' : 'eager'}
+            />
+          );
+        })}
+
+        {/* Gradiente sutil na base quando há indicadores */}
+        {hasCarousel && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-black/45 via-black/10 to-transparent z-[2]"
+          />
+        )}
 
         {product.highlightBadge && (
-          <span className="hidden sm:inline-flex items-center absolute top-3 left-3 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/90 backdrop-blur-md text-[#241208] ring-1 ring-black/[0.06] shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
+          <span className="hidden sm:inline-flex items-center absolute top-3 left-3 z-[3] px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/90 backdrop-blur-md text-[#241208] ring-1 ring-black/[0.06] shadow-[0_2px_8px_rgba(0,0,0,0.08)]">
             {product.highlightBadge}
           </span>
+        )}
+
+        {/* Contador discreto no canto superior direito (desktop) */}
+        {hasCarousel && (
+          <span className="hidden sm:inline-flex items-center absolute top-3 right-3 z-[3] px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums bg-black/45 backdrop-blur-md text-white/95">
+            {activeIndex + 1}/{images.length}
+          </span>
+        )}
+
+        {/* Setas discretas no hover (desktop) */}
+        {hasCarousel && (
+          <>
+            <button
+              type="button"
+              onClick={handlePrevImage}
+              aria-label="Foto anterior"
+              className="hidden sm:flex items-center justify-center absolute left-2.5 top-1/2 -translate-y-1/2 z-[3] w-7 h-7 rounded-full bg-white/85 hover:bg-white text-[#241208] shadow-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={handleNextImage}
+              aria-label="Próxima foto"
+              className="hidden sm:flex items-center justify-center absolute right-2.5 top-1/2 -translate-y-1/2 z-[3] w-7 h-7 rounded-full bg-white/85 hover:bg-white text-[#241208] shadow-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </>
+        )}
+
+        {/* Indicadores elegantes (bolinhas estilo vitrine) */}
+        {hasCarousel && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="absolute bottom-2 inset-x-0 z-[3] flex items-center justify-center gap-1 px-2"
+          >
+            {images.slice(0, 7).map((_, idx) => {
+              const isCurrent = idx === activeIndex;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  aria-label={`Ver foto ${idx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setActiveIndex(idx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                    isCurrent ? 'w-4 bg-white shadow-xs' : 'w-1.5 bg-white/55 hover:bg-white/85'
+                  }`}
+                />
+              );
+            })}
+            {images.length > 7 && (
+              <span className="text-[9px] font-semibold text-white/90 ml-0.5">
+                +{images.length - 7}
+              </span>
+            )}
+          </div>
         )}
       </div>
 
