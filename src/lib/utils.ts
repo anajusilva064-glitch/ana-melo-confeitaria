@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { Order } from '@/types';
+import { BlockedDate, Order } from '@/types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -205,6 +205,37 @@ export function isNonOrderCalendarEvent(rawText: string): boolean {
   ];
 
   return nonOrderPatterns.some((pattern) => pattern.test(normalized));
+}
+
+/**
+ * Indica se uma data bloqueada deve ocultar/ignorar encomendas da planilha do parceiro
+ * (ex: período de Férias ou Recesso).
+ */
+export function shouldIgnorePartnerOrdersOnBlockedDate(blocked?: BlockedDate | null): boolean {
+  if (!blocked) return false;
+  if (typeof blocked.ignorePartnerOrders === 'boolean') {
+    return blocked.ignorePartnerOrders;
+  }
+  const reason = (blocked.reason || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+  return /\b(?:ferias|recesso|fechado|folga)\b/.test(reason);
+}
+
+/**
+ * Retorna o conjunto de datas (YYYY-MM-DD) em que encomendas da planilha do parceiro
+ * devem ser ignoradas (ex: Férias / Recesso do Ateliê).
+ */
+export function getPartnerIgnoredDatesSet(blockedDates?: BlockedDate[]): Set<string> {
+  const set = new Set<string>();
+  if (!Array.isArray(blockedDates)) return set;
+  for (const b of blockedDates) {
+    if (b?.date && shouldIgnorePartnerOrdersOnBlockedDate(b)) {
+      set.add(b.date);
+    }
+  }
+  return set;
 }
 
 export type OrderFinancialBreakdown = {

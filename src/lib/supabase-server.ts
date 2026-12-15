@@ -76,7 +76,9 @@ export async function verifyAdminRequest(req: Request): Promise<AdminAuthVerific
     const email = userData.user.email || '';
 
     // Verifica aprovação real na tabela admin_users
-    const dbClient = getSupabaseAdmin() || userClient;
+    // Só usa getSupabaseAdmin() quando SUPABASE_SERVICE_ROLE_KEY existe de fato;
+    // sem ela, usa userClient (autenticado com o JWT do admin) para satisfazer a RLS (auth.uid() = id).
+    const dbClient = hasServiceRoleKey ? getSupabaseAdmin() || userClient : userClient;
     const { data: profile, error: profileError } = await dbClient
       .from('admin_users')
       .select('id, email, role, is_approved')

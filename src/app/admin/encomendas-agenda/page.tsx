@@ -4,7 +4,14 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate, CustomerEventType } from '@/types';
 import { CUSTOMER_EVENT_TYPE_LABELS } from '@/lib/loyalty';
-import { formatCurrency, formatDateTime, getLocalDateString, getOrderSourceLabel, isScheduledOrder } from '@/lib/utils';
+import {
+  formatCurrency,
+  formatDateTime,
+  getLocalDateString,
+  getOrderSourceLabel,
+  isScheduledOrder,
+  shouldIgnorePartnerOrdersOnBlockedDate,
+} from '@/lib/utils';
 import {
   Calendar as CalendarIcon,
   Clock,
@@ -74,6 +81,8 @@ export default function AdminEncomendasAgendaPage() {
     syncPartnerSpreadsheet,
     isSyncingPartnerSpreadsheet,
     lastSpreadsheetSync,
+    hiddenPartnerOrdersCount,
+    restoreHiddenPartnerOrders,
     settings,
     markOrderPaymentStatus,
     markOrderDepositPaid,
@@ -189,11 +198,25 @@ export default function AdminEncomendasAgendaPage() {
     setTimeout(() => setSyncToast(null), 3000);
   };
 
-  // Estados de Bloqueio de Período / Fechamento de Agenda (do Dia X ao Dia Y)
+  // Estados de Bloqueio de Período / Férias / Fechamento de Agenda (do Dia X ao Dia Y)
   const [isBlockModalOpen, setIsBlockModalOpen] = useState<boolean>(false);
   const [blockStartDate, setBlockStartDate] = useState<string>('');
   const [blockEndDate, setBlockEndDate] = useState<string>('');
-  const [blockReason, setBlockReason] = useState<string>('Capacidade Esgotada');
+  const [blockReason, setBlockReason] = useState<string>('Férias do Ateliê');
+  const [blockIgnorePartnerOrders, setBlockIgnorePartnerOrders] = useState<boolean>(true);
+
+  const handleSelectBlockReason = (nextReason: string) => {
+    setBlockReason(nextReason);
+    const normalized = nextReason
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    if (/\b(?:ferias|recesso|fechado|folga)\b/.test(normalized)) {
+      setBlockIgnorePartnerOrders(true);
+    } else if (/capacidade/.test(normalized)) {
+      setBlockIgnorePartnerOrders(false);
+    }
+  };
 
   const handleBlockPeriod = (e: React.FormEvent) => {
     e.preventDefault();
@@ -210,33 +233,47 @@ export default function AdminEncomendasAgendaPage() {
       return;
     }
 
-    const existing = new Set((settings.blockedDates || []).map((b) => b.date));
-    const toAdd: BlockedDate[] = [];
+    const normalizedReason = blockReason.trim() || 'Capacidade Esgotada / Fechado';
+    const byDate = new Map<string, BlockedDate>(
+      (settings.blockedDates || []).map((b) => [b.date, b])
+    );
+
+    let addedCount = 0;
+    let updatedCount = 0;
     const curr = new Date(start);
 
     while (curr <= end) {
       const dStr = getLocalDateString(curr);
-      if (!existing.has(dStr)) {
-        toAdd.push({
+      const existingItem = byDate.get(dStr);
+      if (existingItem) {
+        byDate.set(dStr, {
+          ...existingItem,
+          reason: normalizedReason,
+          ignorePartnerOrders: blockIgnorePartnerOrders,
+        });
+        updatedCount += 1;
+      } else {
+        byDate.set(dStr, {
           id: `blk-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
           date: dStr,
-          reason: blockReason.trim() || 'Capacidade Esgotada / Fechado',
+          reason: normalizedReason,
+          ignorePartnerOrders: blockIgnorePartnerOrders,
         });
-        existing.add(dStr);
+        addedCount += 1;
       }
       curr.setDate(curr.getDate() + 1);
     }
 
-    if (toAdd.length > 0) {
-      updateSettings({
-        blockedDates: [...(settings.blockedDates || []), ...toAdd],
-      });
-      setSyncToast(`${toAdd.length} dia(s) bloqueado(s) na agenda com sucesso!`);
-      setTimeout(() => setSyncToast(null), 3000);
-    } else {
-      setSyncToast('As datas selecionadas já estavam bloqueadas.');
-      setTimeout(() => setSyncToast(null), 3000);
-    }
+    const nextBlocked = Array.from(byDate.values()).sort((a, b) => a.date.localeCompare(b.date));
+    updateSettings({ blockedDates: nextBlocked });
+
+    const totalTouched = addedCount + updatedCount;
+    setSyncToast(
+      blockIgnorePartnerOrders
+        ? `${totalTouched} dia(s) bloqueado(s) (${normalizedReason}) — encomendas da planilha ocultas nesse período!`
+        : `${totalTouched} dia(s) bloqueado(s) na agenda com sucesso!`
+    );
+    setTimeout(() => setSyncToast(null), 4000);
 
     setBlockStartDate('');
     setBlockEndDate('');
@@ -761,6 +798,20 @@ export default function AdminEncomendasAgendaPage() {
             <span>Sincronizar</span>
           </button>
 
+          {hiddenPartnerOrdersCount > 0 && (
+            <button
+              onClick={async () => {
+                await restoreHiddenPartnerOrders();
+                setSyncToast('Encomendas ocultas da planilha restauradas!');
+                setTimeout(() => setSyncToast(null), 4000);
+              }}
+              className="px-3 py-2 rounded-full bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              title="Restaurar encomendas da planilha que foram ocultadas manualmente"
+            >
+              <span>{hiddenPartnerOrdersCount} oculta(s) · Restaurar</span>
+            </button>
+          )}
+
           {settings.partnerSpreadsheetUrl && (
             <a
               href={settings.partnerSpreadsheetUrl}
@@ -778,7 +829,7 @@ export default function AdminEncomendasAgendaPage() {
             className="px-3.5 py-2 rounded-full bg-white hover:bg-rose-50 text-[#241208] hover:text-rose-700 border border-[#2E1609]/[0.1] hover:border-rose-200 font-medium text-xs flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Ban className="w-3.5 h-3.5 text-rose-500" />
-            <span>Bloquear datas</span>
+            <span>Férias / Bloquear</span>
             {(settings.blockedDates?.length || 0) > 0 && (
               <span className="px-1.5 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-semibold leading-none">
                 {settings.blockedDates?.length}
@@ -982,9 +1033,23 @@ export default function AdminEncomendasAgendaPage() {
 
                   {/* Blocked Date Badge */}
                   {isBlocked && (
-                    <div className="px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-200 text-rose-900 text-[9px] font-semibold flex items-center gap-1 min-w-0">
-                      <Ban className="w-2.5 h-2.5 text-rose-600 shrink-0" />
-                      <span className="truncate">{isBlocked.reason || 'Agenda Fechada'}</span>
+                    <div
+                      className="px-2 py-0.5 rounded-lg bg-rose-100 border border-rose-200 text-rose-900 text-[9px] font-semibold flex items-center justify-between gap-1 min-w-0"
+                      title={
+                        shouldIgnorePartnerOrdersOnBlockedDate(isBlocked)
+                          ? `${isBlocked.reason || 'Férias / Recesso'} — encomendas da planilha do parceiro ocultas nesta data`
+                          : isBlocked.reason || 'Agenda Fechada'
+                      }
+                    >
+                      <div className="flex items-center gap-1 min-w-0">
+                        <Ban className="w-2.5 h-2.5 text-rose-600 shrink-0" />
+                        <span className="truncate">{isBlocked.reason || 'Agenda Fechada'}</span>
+                      </div>
+                      {shouldIgnorePartnerOrdersOnBlockedDate(isBlocked) && (
+                        <span className="text-[8px] font-bold uppercase px-1 rounded bg-white/80 text-rose-700 shrink-0">
+                          S/ Planilha
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -2462,10 +2527,10 @@ export default function AdminEncomendasAgendaPage() {
                 </div>
                 <div>
                   <h2 className="font-serif text-lg font-bold text-[#2E1609]">
-                    Fechar Agenda / Bloquear Período
+                    Férias e Fechamento de Agenda
                   </h2>
                   <p className="text-xs text-[#7A5A43]">
-                    Selecione do dia X ao dia Y para fechar a agenda de encomendas.
+                    Defina um período de férias/recesso ou feche datas pontuais — bloqueia novos pedidos no site e opcionalmente oculta a planilha do parceiro.
                   </p>
                 </div>
               </div>
@@ -2518,22 +2583,22 @@ export default function AdminEncomendasAgendaPage() {
 
                 <div>
                   <label className="block text-[11px] font-semibold text-[#7A5A43] mb-1">
-                    Motivo do Fechamento
+                    Motivo do Fechamento / Férias
                   </label>
                   <input
                     type="text"
                     value={blockReason}
-                    onChange={(e) => setBlockReason(e.target.value)}
-                    placeholder="Ex: Capacidade Esgotada, Férias do Ateliê, Feriado"
+                    onChange={(e) => handleSelectBlockReason(e.target.value)}
+                    placeholder="Ex: Férias do Ateliê, Capacidade Esgotada, Feriado"
                     className="w-full px-3 py-2.5 rounded-xl border border-[#D5BFA8] text-xs bg-white text-[#2E1609] focus:outline-hidden focus:border-red-500"
                   />
                   {/* Atalhos Rápidos */}
                   <div className="flex flex-wrap gap-1.5 mt-2">
-                    {['Capacidade Esgotada', 'Férias do Ateliê', 'Feriado / Recesso', 'Evento Exclusivo', 'Manutenção'].map((reason) => (
+                    {['Férias do Ateliê', 'Feriado / Recesso', 'Capacidade Esgotada', 'Evento Exclusivo', 'Manutenção'].map((reason) => (
                       <button
                         key={reason}
                         type="button"
-                        onClick={() => setBlockReason(reason)}
+                        onClick={() => handleSelectBlockReason(reason)}
                         className={`px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
                           blockReason === reason
                             ? 'bg-red-100 text-red-900 border-red-300'
@@ -2546,13 +2611,35 @@ export default function AdminEncomendasAgendaPage() {
                   </div>
                 </div>
 
+                {/* Toggle: Ocultar encomendas da planilha do parceiro no período */}
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-amber-50/80 border border-amber-200/90 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={blockIgnorePartnerOrders}
+                    onChange={(e) => setBlockIgnorePartnerOrders(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-amber-400 accent-amber-700 cursor-pointer shrink-0"
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <span className="block text-xs font-semibold text-amber-950">
+                      Ocultar encomendas da planilha do parceiro neste período
+                    </span>
+                    <span className="block text-[11px] text-amber-900/80 leading-snug">
+                      Ideal para <strong>Férias / Recesso</strong>: festas lançadas na planilha do parceiro nessas datas não aparecem no calendário nem entram no financeiro. Se reabrir a data depois, elas voltam automaticamente.
+                    </span>
+                  </div>
+                </label>
+
                 <div className="pt-1">
                   <button
                     type="submit"
                     className="w-full py-3 bg-red-700 hover:bg-red-800 text-white rounded-xl text-xs font-semibold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
                   >
                     <Ban className="w-4 h-4" />
-                    <span>Fechar Agenda no Período Selecionado</span>
+                    <span>
+                      {blockIgnorePartnerOrders
+                        ? 'Salvar Período de Férias / Fechar Agenda'
+                        : 'Fechar Agenda no Período Selecionado'}
+                    </span>
                   </button>
                 </div>
               </div>
@@ -2591,13 +2678,18 @@ export default function AdminEncomendasAgendaPage() {
                         key={item.id}
                         className="flex items-center justify-between p-2.5 px-3 rounded-xl border border-red-200 bg-red-50/70 text-xs"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="flex items-center gap-2 min-w-0 flex-wrap">
                           <span className="font-mono font-bold text-red-900 bg-red-100 px-2 py-0.5 rounded-md text-[11px] shrink-0">
                             {item.date.split('-').reverse().join('/')}
                           </span>
                           <span className="text-red-800 font-medium text-[11px] truncate">
                             {item.reason || 'Capacidade Esgotada'}
                           </span>
+                          {shouldIgnorePartnerOrdersOnBlockedDate(item) && (
+                            <span className="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200 text-[10px] font-semibold shrink-0">
+                              Planilha oculta
+                            </span>
+                          )}
                         </div>
 
                         <button

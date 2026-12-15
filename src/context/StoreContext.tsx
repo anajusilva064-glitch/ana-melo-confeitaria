@@ -23,7 +23,7 @@ import {
   CustomerEventType,
   GalleryPhoto,
 } from '@/types';
-import { getLocalDateString, isNonOrderCalendarEvent } from '@/lib/utils';
+import { getLocalDateString, getPartnerIgnoredDatesSet, isNonOrderCalendarEvent } from '@/lib/utils';
 import {
   DEFAULT_LOYALTY_REMINDER_DAYS,
   backfillCustomersFromOrders,
@@ -70,7 +70,20 @@ const INITIAL_MOCK_ORDER_IDS = new Set(initialOrders.map((o) => o.id));
 
 /** Identifica pedidos importados automaticamente da planilha do parceiro (OneDrive) */
 function isExcelPartnerOrder(order: { id: string }): boolean {
-  return order.id.startsWith('partner-');
+  return order.id.startsWith('ord-partner-') || order.id.startsWith('partner-');
+}
+
+/** Gera assinatura normalizada do conteúdo da célula do Excel para distinguir mudança de evento na mesma data */
+function getPartnerOrderSignature(
+  order: Pick<Order, 'partnerInfo' | 'notes' | 'customerName'>
+): string {
+  const raw = order.partnerInfo?.rawText || order.notes || order.customerName || '';
+  return raw
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function applyPartnerOverrideToOrder(order: Order, override?: PartnerOrderOverride): Order {
@@ -113,7 +126,8 @@ function isPartnerOrderModified(order: Order): boolean {
 function collectPartnerOverrides(
   ordersList: Order[],
   existingOverrides: Record<string, PartnerOrderOverride>,
-  deletedIds: string[]
+  deletedIds: string[],
+  deletedSignatures: Record<string, string> = {}
 ): PartnerOverridesPayload {
   const nextOverrides: Record<string, PartnerOrderOverride> = { ...existingOverrides };
   for (const ord of ordersList) {
@@ -124,9 +138,17 @@ function collectPartnerOverrides(
       nextOverrides[ord.id] = extractPartnerOverride(ord);
     }
   }
+  const uniqueDeleted = Array.from(new Set(deletedIds));
+  const cleanSignatures: Record<string, string> = {};
+  for (const id of uniqueDeleted) {
+    if (deletedSignatures[id]) {
+      cleanSignatures[id] = deletedSignatures[id];
+    }
+  }
   return {
     overrides: nextOverrides,
-    deletedOrderIds: Array.from(new Set(deletedIds)),
+    deletedOrderIds: uniqueDeleted,
+    deletedPartnerSignatures: cleanSignatures,
   };
 }
 
@@ -192,6 +214,8 @@ type StoreContextType = {
   syncPartnerSpreadsheet: () => Promise<{ success: boolean; count: number; message: string }>;
   isSyncingPartnerSpreadsheet: boolean;
   lastSpreadsheetSync: Date | null;
+  hiddenPartnerOrdersCount: number;
+  restoreHiddenPartnerOrders: () => Promise<void>;
 
   // Sincronização em Nuvem (Supabase)
   cloudSyncState: CloudSyncState;
@@ -201,7 +225,7 @@ type StoreContextType = {
   pushAllLocalToCloud: () => Promise<{ success: boolean; message: string }>;
 
   // Prazos e Bloqueios de Calendário
-  addBlockedDate: (date: string, reason?: string) => void;
+  addBlockedDate: (date: string, reason?: string, ignorePartnerOrders?: boolean) => void;
   removeBlockedDate: (id: string) => void;
 
   // Financeiro
@@ -311,9 +335,11 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Sincronização Planilha Parceiro (OneDrive)
   const [deletedOrderIds, setDeletedOrderIds] = useState<string[]>([]);
+  const [hiddenPartnerOrdersCount, setHiddenPartnerOrdersCount] = useState<number>(0);
   const [isSyncingPartnerSpreadsheet, setIsSyncingPartnerSpreadsheet] = useState<boolean>(false);
   const [lastSpreadsheetSync, setLastSpreadsheetSync] = useState<Date | null>(null);
   const isSyncingRef = useRef<boolean>(false);
+  const deletedPartnerSignaturesRef = useRef<Record<string, string>>({});
 
   // Sincronização Completa em Nuvem (Supabase `store_state` + `site_orders`)
   const [cloudSyncState, setCloudSyncState] = useState<CloudSyncState>(
@@ -797,6 +823,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedPartnerSigs = localStorage.getItem('ana_melo_deleted_partner_sigs_v1');
+      if (savedPartnerSigs) {
+        const parsedSigs = JSON.parse(savedPartnerSigs);
+        if (parsedSigs && typeof parsedSigs === 'object') {
+          deletedPartnerSignaturesRef.current = parsedSigs;
+        }
+      }
+
       // Recupera eventuais gravações locais que ainda não tinham confirmado no Supabase antes de um F5 / fechamento de aba
       const persistedDirtyKeys = readStorageStringArray(DIRTY_KEYS_STORAGE) as StoreStateKey[];
       for (const k of persistedDirtyKeys) {
@@ -899,10 +933,20 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     localStorage.setItem('ana_melo_orders_v5', JSON.stringify(orders));
     if (dirtyKeysRef.current.has('partner_overrides')) {
       dirtyKeysRef.current.delete('partner_overrides');
-      const payload = collectPartnerOverrides(orders, partnerOverridesRef.current, deletedOrderIds);
+      const payload = collectPartnerOverrides(
+        orders,
+        partnerOverridesRef.current,
+        deletedOrderIds,
+        deletedPartnerSignaturesRef.current
+      );
       partnerOverridesRef.current = payload.overrides;
+      deletedPartnerSignaturesRef.current = payload.deletedPartnerSignatures || {};
       try {
         localStorage.setItem('ana_melo_partner_overrides_v1', JSON.stringify(payload.overrides));
+        localStorage.setItem(
+          'ana_melo_deleted_partner_sigs_v1',
+          JSON.stringify(deletedPartnerSignaturesRef.current)
+        );
       } catch {}
       scheduleCloudWrite('partner_overrides', payload);
     }
@@ -1137,18 +1181,32 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
           const remoteDeleted = Array.isArray(remotePayload.deletedOrderIds)
             ? remotePayload.deletedOrderIds
             : [];
+          const remoteSigs =
+            remotePayload.deletedPartnerSignatures && typeof remotePayload.deletedPartnerSignatures === 'object'
+              ? remotePayload.deletedPartnerSignatures
+              : {};
 
           partnerOverridesRef.current = remoteOverrides;
+          deletedPartnerSignaturesRef.current = remoteSigs;
           try {
             localStorage.setItem('ana_melo_partner_overrides_v1', JSON.stringify(remoteOverrides));
             localStorage.setItem('ana_melo_deleted_order_ids_v1', JSON.stringify(remoteDeleted));
+            localStorage.setItem('ana_melo_deleted_partner_sigs_v1', JSON.stringify(remoteSigs));
           } catch {}
 
           setDeletedOrderIds(remoteDeleted);
           const deletedSet = new Set(remoteDeleted);
           setOrders((prev) =>
             prev
-              .filter((o) => !deletedSet.has(o.id))
+              .filter((o) => {
+                if (!deletedSet.has(o.id)) return true;
+                // Para pedidos da planilha, só mantém oculto se tiver assinatura correspondente
+                if (isExcelPartnerOrder(o)) {
+                  const sig = remoteSigs[o.id];
+                  return !(sig && sig === getPartnerOrderSignature(o));
+                }
+                return false;
+              })
               .map((o) =>
                 isExcelPartnerOrder(o) ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
               )
@@ -1158,7 +1216,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         const localPayload = collectPartnerOverrides(
           snapshot.orders,
           partnerOverridesRef.current,
-          snapshot.deletedOrderIds
+          snapshot.deletedOrderIds,
+          deletedPartnerSignaturesRef.current
         );
         if (
           Object.keys(localPayload.overrides).length > 0 ||
@@ -1208,7 +1267,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     const partnerPayload = collectPartnerOverrides(
       snap.orders,
       partnerOverridesRef.current,
-      snap.deletedOrderIds
+      snap.deletedOrderIds,
+      deletedPartnerSignaturesRef.current
     );
     partnerOverridesRef.current = partnerPayload.overrides;
 
@@ -1495,7 +1555,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const updateOrder = (id: string, updates: Partial<Omit<Order, 'id'>>) => {
     const existing = latestStateRef.current.orders.find((o) => o.id === id);
-    const excelOrder = existing ? isExcelPartnerOrder(existing) : id.startsWith('partner-');
+    const excelOrder = existing ? isExcelPartnerOrder(existing) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
     }
@@ -1518,7 +1578,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const updateOrderStatus = (id: string, status: OrderStatus) => {
     const targetOrder = latestStateRef.current.orders.find((o) => o.id === id);
-    const excelOrder = targetOrder ? isExcelPartnerOrder(targetOrder) : id.startsWith('partner-');
+    const excelOrder = targetOrder ? isExcelPartnerOrder(targetOrder) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
     }
@@ -1560,11 +1620,29 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   };
 
   const deleteOrder = (id: string) => {
+    const target = latestStateRef.current.orders.find((o) => o.id === id);
     markDirty('partner_overrides');
     setOrders((prev) => prev.filter((o) => o.id !== id));
-    if (!id.startsWith('partner-')) {
-      queueOrderDelete(id);
+
+    if (target && isExcelPartnerOrder(target)) {
+      const sig = getPartnerOrderSignature(target);
+      if (sig) {
+        deletedPartnerSignaturesRef.current = {
+          ...deletedPartnerSignaturesRef.current,
+          [id]: sig,
+        };
+        try {
+          localStorage.setItem(
+            'ana_melo_deleted_partner_sigs_v1',
+            JSON.stringify(deletedPartnerSignaturesRef.current)
+          );
+        } catch {}
+      }
     }
+
+    // Remove também eventual cópia em site_orders (inclui legados)
+    queueOrderDelete(id);
+
     setDeletedOrderIds((prev) => {
       if (prev.includes(id)) return prev;
       const next = [...prev, id];
@@ -1577,7 +1655,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const markOrderPaymentStatus = (id: string, paymentStatus: PaymentStatus) => {
     const target = latestStateRef.current.orders.find((o) => o.id === id);
-    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    const excelOrder = target ? isExcelPartnerOrder(target) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
     }
@@ -1616,7 +1694,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const markOrderDepositPaid = (id: string, depositPaid: boolean) => {
     const target = latestStateRef.current.orders.find((o) => o.id === id);
-    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    const excelOrder = target ? isExcelPartnerOrder(target) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
     }
@@ -1649,7 +1727,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const markOrderRemainingPaid = (id: string, remainingPaid: boolean) => {
     const target = latestStateRef.current.orders.find((o) => o.id === id);
-    const excelOrder = target ? isExcelPartnerOrder(target) : id.startsWith('partner-');
+    const excelOrder = target ? isExcelPartnerOrder(target) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
     }
@@ -1780,11 +1858,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     return affectedCount;
   };
 
-  const addBlockedDate = (date: string, reason?: string) => {
+  const addBlockedDate = (date: string, reason?: string, ignorePartnerOrders?: boolean) => {
     const newBlocked: BlockedDate = {
       id: `blk-${Date.now()}`,
       date,
       reason: reason?.trim() || 'Capacidade Esgotada',
+      ...(typeof ignorePartnerOrders === 'boolean' ? { ignorePartnerOrders } : {}),
     };
     markDirty('settings', 'public_settings');
     setSettings((prev) => ({
@@ -1800,6 +1879,39 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       blockedDates: (prev.blockedDates || []).filter((b) => b.id !== id),
     }));
   };
+
+  // Mantém a agenda e o financeiro livres de encomendas da planilha em períodos de férias/recesso bloqueados
+  const prevPartnerIgnoredDatesRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!isClient) return;
+    const ignoredDates = getPartnerIgnoredDatesSet(settings.blockedDates);
+
+    if (ignoredDates.size > 0) {
+      setOrders((prev) => {
+        const hasAnyToHide = prev.some(
+          (o) => isExcelPartnerOrder(o) && o.scheduledDate && ignoredDates.has(o.scheduledDate)
+        );
+        if (!hasAnyToHide) return prev;
+        return prev.filter(
+          (o) => !(isExcelPartnerOrder(o) && o.scheduledDate && ignoredDates.has(o.scheduledDate))
+        );
+      });
+    }
+
+    // Se o usuário removeu alguma data de férias anteriormente bloqueada, re-sincroniza a planilha automaticamente
+    let removedAnyIgnoredDate = false;
+    for (const prevDate of prevPartnerIgnoredDatesRef.current) {
+      if (!ignoredDates.has(prevDate)) {
+        removedAnyIgnoredDate = true;
+        break;
+      }
+    }
+    prevPartnerIgnoredDatesRef.current = ignoredDates;
+
+    if (removedAnyIgnoredDate && isAdminRoute && authUserId) {
+      void syncPartnerSpreadsheet();
+    }
+  }, [settings.blockedDates, isClient, isAdminRoute, authUserId]);
 
   const syncPartnerSpreadsheet = async (): Promise<{ success: boolean; count: number; message: string }> => {
     if (isSyncingRef.current) {
@@ -1835,11 +1947,69 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
           if (s) currentDeleted = JSON.parse(s);
         } catch {}
         const deletedSet = new Set(currentDeleted);
+        const deletedSigs = deletedPartnerSignaturesRef.current;
         const cloudOverrides = partnerOverridesRef.current;
 
-        setOrders((prev) => {
-          const activeLive = liveOrders.filter((o) => !deletedSet.has(o.id));
+        // Só mantém oculta uma encomenda da planilha se ela foi excluída COM A MESMA assinatura de texto
+        // OU se cair em uma data de férias/recesso configurada para ignorar a planilha.
+        const autoRestoredIds: string[] = [];
+        let hiddenCount = 0;
+        let vacationSkippedCount = 0;
+        const vacationIgnoredDates = getPartnerIgnoredDatesSet(
+          latestStateRef.current.settings.blockedDates
+        );
 
+        const activeLive = liveOrders.filter((liveOrd) => {
+          if (liveOrd.scheduledDate && vacationIgnoredDates.has(liveOrd.scheduledDate)) {
+            vacationSkippedCount += 1;
+            return false;
+          }
+          if (!deletedSet.has(liveOrd.id)) return true;
+          const savedSig = deletedSigs[liveOrd.id];
+          const liveSig = getPartnerOrderSignature(liveOrd);
+          if (savedSig && savedSig === liveSig) {
+            hiddenCount += 1;
+            return false;
+          }
+          autoRestoredIds.push(liveOrd.id);
+          return true;
+        });
+
+        setHiddenPartnerOrdersCount(hiddenCount);
+
+        if (autoRestoredIds.length > 0) {
+          const restoredSet = new Set(autoRestoredIds);
+          const cleanedDeleted = currentDeleted.filter((id) => !restoredSet.has(id));
+          for (const id of autoRestoredIds) {
+            delete deletedPartnerSignaturesRef.current[id];
+          }
+          try {
+            localStorage.setItem('ana_melo_deleted_order_ids_v1', JSON.stringify(cleanedDeleted));
+            localStorage.setItem(
+              'ana_melo_deleted_partner_sigs_v1',
+              JSON.stringify(deletedPartnerSignaturesRef.current)
+            );
+          } catch {}
+          markDirty('partner_overrides');
+          setDeletedOrderIds(cleanedDeleted);
+        }
+
+        const hasLegacyExcelStateToMigrate = activeLive.some((liveOrd) => {
+          if (cloudOverrides[liveOrd.id]) return false;
+          const existing = latestStateRef.current.orders.find((p) => p.id === liveOrd.id);
+          if (!existing) return false;
+          return Boolean(
+            existing.editedManually ||
+              existing.paymentConfirmedByUser ||
+              existing.orderStatus !== liveOrd.orderStatus ||
+              existing.partnerPayoutId
+          );
+        });
+        if (hasLegacyExcelStateToMigrate) {
+          markDirty('partner_overrides');
+        }
+
+        setOrders((prev) => {
           const mergedLive = activeLive.map((liveOrd) => {
             const existing = prev.find((p) => p.id === liveOrd.id);
             const override = cloudOverrides[liveOrd.id];
@@ -1884,10 +2054,30 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
         setLastSpreadsheetSync(new Date());
 
+        const details: string[] = [];
+        if (autoRestoredIds.length > 0) {
+          details.push(`${autoRestoredIds.length} restaurada(s)`);
+        }
+        if (vacationSkippedCount > 0) {
+          details.push(`${vacationSkippedCount} oculta(s) por férias/recesso`);
+        }
+
         return {
           success: true,
-          count: liveOrders.length,
-          message: `${liveOrders.length} encomendas sincronizadas diretamente da planilha do OneDrive!`,
+          count: activeLive.length,
+          message:
+            details.length > 0
+              ? `${activeLive.length} encomendas sincronizadas (${details.join(' · ')})!`
+              : `${activeLive.length} encomendas sincronizadas diretamente da planilha do OneDrive!`,
+        };
+      }
+
+      if (data?.error) {
+        console.warn('[syncPartnerSpreadsheet] API retornou erro:', res.status, data.error);
+        return {
+          success: false,
+          count: 0,
+          message: String(data.error),
         };
       }
     } catch (e) {
@@ -1904,6 +2094,21 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     };
   };
 
+  const restoreHiddenPartnerOrders = async (): Promise<void> => {
+    const cleaned = latestStateRef.current.deletedOrderIds.filter(
+      (id) => !isExcelPartnerOrder({ id })
+    );
+    deletedPartnerSignaturesRef.current = {};
+    try {
+      localStorage.setItem('ana_melo_deleted_order_ids_v1', JSON.stringify(cleaned));
+      localStorage.removeItem('ana_melo_deleted_partner_sigs_v1');
+    } catch {}
+    markDirty('partner_overrides');
+    setDeletedOrderIds(cleaned);
+    setHiddenPartnerOrdersCount(0);
+    await syncPartnerSpreadsheet();
+  };
+
   // Sincroniza pedidos do site e manuais salvos no Supabase (`site_orders`)
   const syncSupabaseOrders = async () => {
     const remoteOrders = await fetchOrdersFromSupabase();
@@ -1916,7 +2121,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     } catch {}
     const deletedSet = new Set(currentDeleted);
 
-    const activeRemote = remoteOrders.filter((o) => !deletedSet.has(o.id));
+    const vacationIgnoredDates = getPartnerIgnoredDatesSet(
+      latestStateRef.current.settings.blockedDates
+    );
+    const activeRemote = remoteOrders.filter(
+      (o) =>
+        !deletedSet.has(o.id) &&
+        !(isExcelPartnerOrder(o) && o.scheduledDate && vacationIgnoredDates.has(o.scheduledDate))
+    );
     const remoteMap = new Map(activeRemote.map((o) => [o.id, o]));
 
     // Identifica encomendas reais criadas localmente que ainda não estão no Supabase (ex: criadas antes/offline)
@@ -1924,8 +2136,17 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
     setOrders((prev) => {
       const prevMap = new Map(prev.map((o) => [o.id, o]));
+      const cloudOverrides = partnerOverridesRef.current;
       const mergedRemote = activeRemote.map((remoteOrd) => {
         const localOrd = prevMap.get(remoteOrd.id);
+        // Para pedidos legados da planilha salvos anteriormente em site_orders, nunca sobrescreve dados frescos do Excel nem partner_overrides
+        if (isExcelPartnerOrder(remoteOrd)) {
+          const override = cloudOverrides[remoteOrd.id];
+          if (localOrd) {
+            return override ? applyPartnerOverrideToOrder(localOrd, override) : localOrd;
+          }
+          return override ? applyPartnerOverrideToOrder(remoteOrd, override) : remoteOrd;
+        }
         // Protege edições feitas nos últimos 8s contra sobrescrita por resposta atrasada
         if (localOrd && !canHydrateOrder(remoteOrd.id)) {
           return localOrd;
@@ -2096,16 +2317,29 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
             const remoteDeleted = Array.isArray(remotePayload.deletedOrderIds)
               ? remotePayload.deletedOrderIds
               : [];
+            const remoteSigs =
+              remotePayload.deletedPartnerSignatures && typeof remotePayload.deletedPartnerSignatures === 'object'
+                ? remotePayload.deletedPartnerSignatures
+                : {};
             partnerOverridesRef.current = remoteOverrides;
+            deletedPartnerSignaturesRef.current = remoteSigs;
             try {
               localStorage.setItem('ana_melo_partner_overrides_v1', JSON.stringify(remoteOverrides));
               localStorage.setItem('ana_melo_deleted_order_ids_v1', JSON.stringify(remoteDeleted));
+              localStorage.setItem('ana_melo_deleted_partner_sigs_v1', JSON.stringify(remoteSigs));
             } catch {}
             setDeletedOrderIds(remoteDeleted);
             const deletedSet = new Set(remoteDeleted);
             setOrders((prev) =>
               prev
-                .filter((o) => !deletedSet.has(o.id))
+                .filter((o) => {
+                  if (!deletedSet.has(o.id)) return true;
+                  if (isExcelPartnerOrder(o)) {
+                    const sig = remoteSigs[o.id];
+                    return !(sig && sig === getPartnerOrderSignature(o));
+                  }
+                  return false;
+                })
                 .map((o) =>
                   isExcelPartnerOrder(o) ? applyPartnerOverrideToOrder(o, remoteOverrides[o.id]) : o
                 )
@@ -2638,6 +2872,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         syncPartnerSpreadsheet,
         isSyncingPartnerSpreadsheet,
         lastSpreadsheetSync,
+        hiddenPartnerOrdersCount,
+        restoreHiddenPartnerOrders,
         cloudSyncState,
         lastCloudSyncAt,
         cloudSyncError,

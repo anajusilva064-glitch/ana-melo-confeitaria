@@ -14,7 +14,10 @@ const ALLOWED_ONEDRIVE_HOST_SUFFIXES = [
   'sharepoint.com',
   'livefilestore.com',
   'storage.live.com',
+  'live.com',
   'microsoft.com',
+  'microsoftpersonalcontent.com',
+  'svc.ms',
 ];
 
 function assertSafeOneDriveUrl(rawUrl: string): URL {
@@ -175,8 +178,8 @@ function extractPartnerTime(text: string): string {
 
 function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents: PartnerCalendarEvent[] } {
   const wb = XLSX.read(buffer, { type: 'buffer' });
-  const extractedOrders: Order[] = [];
-  const extractedEvents: PartnerCalendarEvent[] = [];
+  const extractedOrdersMap = new Map<string, Order>();
+  const extractedEventsMap = new Map<string, PartnerCalendarEvent>();
 
   wb.SheetNames.forEach((sheetName) => {
     const sheet = wb.Sheets[sheetName];
@@ -184,12 +187,15 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
 
     const data: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1 });
 
-    // Nas matrizes de calendário do modelo:
-    // Linhas de texto: r = 1, 4, 7, 10, 13 (linhas 2, 5, 8, 11, 14 no Excel)
-    // Linhas de datas: r + 1 = 2, 5, 8, 11, 14 (linhas 3, 6, 9, 12, 15 no Excel)
-    for (let r = 1; r < data.length; r += 3) {
-      const textRow = data[r] || [];
-      const dateRow = data[r + 1] || [];
+    // Detecta dinamicamente TODAS as linhas de datas do calendário (inclui semanas 1..5 e também a 6ª semana na linha 18!)
+    for (let dateRowIdx = 1; dateRowIdx < data.length; dateRowIdx++) {
+      const dateRow = data[dateRowIdx] || [];
+      const hasExcelDates = dateRow.some(
+        (cell, colIdx) => colIdx >= 1 && colIdx <= 7 && typeof cell === 'number' && cell > 40000 && cell < 65000
+      );
+      if (!hasExcelDates) continue;
+
+      const textRow = data[dateRowIdx - 1] || [];
 
       // Colunas de domingo a sábado (índices 1 a 7)
       for (let c = 1; c <= 7; c++) {
@@ -201,7 +207,7 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
           const cleanText = text.replace(/\r?\n+/g, ' ').replace(/\s+/g, ' ').trim();
 
           let scheduledDate: string | null = null;
-          if (typeof dateCell === 'number') {
+          if (typeof dateCell === 'number' && dateCell > 40000 && dateCell < 65000) {
             scheduledDate = excelSerialToDate(dateCell);
           }
 
@@ -210,8 +216,8 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
             // guarda em calendarEvents para aparecer como lembrete no calendário sem virar encomenda nem entrar no financeiro
             if (isNonOrderCalendarEvent(cleanText)) {
               const eventId = `evt-partner-${scheduledDate}-${c}`;
-              if (!extractedEvents.some((e) => e.id === eventId)) {
-                extractedEvents.push({
+              if (!extractedEventsMap.has(eventId)) {
+                extractedEventsMap.set(eventId, {
                   id: eventId,
                   date: scheduledDate,
                   title: cleanText,
@@ -282,7 +288,7 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
             const isPast = scheduledDate < todayStr;
             const isToday = scheduledDate === todayStr;
 
-            extractedOrders.push({
+            const candidateOrder: Order = {
               id: orderId,
               orderNumber: `#EX-${orderDay}`,
               customerName,
@@ -305,7 +311,7 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
               ],
               totalAmount,
               paymentMethod: 'pix',
-              // Parceiro paga quinzenalmente: entregar a encomenda NÃO contabiliza no caixa, só quando o acerto for registrado
+              // Parceiro paga por saque: entregar a encomenda NÃO contabiliza no caixa, só quando o saque for registrado
               paymentStatus: 'pending',
               paymentConfirmedByUser: false,
               orderStatus: isPast ? 'finished' : isToday ? 'ready' : 'received',
@@ -316,14 +322,23 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
                 packageType: productName,
                 rawText: text,
               },
-            });
+            };
+
+            // Deduplica dias de fronteira entre abas (ex: 30/11 aparecendo em NOV e DEZ), mantendo o texto mais completo
+            const existing = extractedOrdersMap.get(orderId);
+            if (!existing || (candidateOrder.notes?.length || 0) >= (existing.notes?.length || 0)) {
+              extractedOrdersMap.set(orderId, candidateOrder);
+            }
           }
         }
       }
     }
   });
 
-  return { orders: extractedOrders, calendarEvents: extractedEvents };
+  return {
+    orders: Array.from(extractedOrdersMap.values()),
+    calendarEvents: Array.from(extractedEventsMap.values()),
+  };
 }
 
 export async function POST(req: Request) {

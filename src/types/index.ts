@@ -136,7 +136,8 @@ export type OrderItem = {
 export type BlockedDate = {
   id: string;
   date: string; // formato YYYY-MM-DD
-  reason?: string; // ex: 'Capacidade Esgotada', 'Férias Ateliê'
+  reason?: string; // ex: 'Capacidade Esgotada', 'Férias do Ateliê'
+  ignorePartnerOrders?: boolean; // Quando true (ex: Férias/Recesso), oculta encomendas da planilha do parceiro nesta data
 };
 
 export type PartnerCalendarEvent = {

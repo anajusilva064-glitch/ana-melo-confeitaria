@@ -54,7 +54,13 @@ export function normalizeCustomerNameKey(name?: string): string {
  */
 export function isEligibleLoyaltyOrder(order: Order): boolean {
   if (!order) return false;
-  if (order.source === 'partner_excel' || order.id.startsWith('partner-')) return false;
+  if (
+    order.source === 'partner_excel' ||
+    order.id.startsWith('ord-partner-') ||
+    order.id.startsWith('partner-')
+  ) {
+    return false;
+  }
   if (order.orderStatus === 'cancelled') return false;
   if (!order.customerName || normalizeCustomerNameKey(order.customerName).length < 2) return false;
   if (!order.scheduledDate || !/^\d{4}-\d{2}-\d{2}$/.test(order.scheduledDate)) return false;

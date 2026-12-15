@@ -54,6 +54,8 @@ export interface PartnerOrderOverride {
 export interface PartnerOverridesPayload {
   overrides: Record<string, PartnerOrderOverride>;
   deletedOrderIds: string[];
+  /** Mapeia orderId -> texto normalizado da célula quando foi excluída (se o parceiro mudar o texto na planilha, volta automaticamente!) */
+  deletedPartnerSignatures?: Record<string, string>;
 }
 
 export interface StoreStateRow<T = unknown> {
