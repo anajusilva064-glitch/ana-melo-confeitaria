@@ -44,12 +44,26 @@ import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
+import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 
 export default function AdminConfiguracoesPage() {
   const { settings, updateSettings, addBlockedDate, removeBlockedDate } = useStore();
 
   const [formData, setFormData] = useState(settings);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    variant: ConfirmDialogVariant;
+    confirmLabel: string;
+    onConfirm: () => void | Promise<void>;
+  } | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 4000);
+  };
 
   // Estado para gestão de usuários Supabase
   const [adminUsers, setAdminUsers] = useState<AdminUserProfile[]>([]);
@@ -148,37 +162,47 @@ export default function AdminConfiguracoesPage() {
         setConnectedPhone(data.numeroConectado);
       } else if (data.ultimoErro || data.status === 'ERRO') {
         isConnectingRef.current = false;
-        alert(data.ultimoErro || 'Erro ao gerar QR Code do WhatsApp. Tente novamente.');
+        showToast(data.ultimoErro || 'Erro ao gerar QR Code do WhatsApp. Tente novamente.');
         setConnectionStatus('disconnected');
       }
     } catch (err: unknown) {
       isConnectingRef.current = false;
       const msg = err instanceof Error ? err.message : 'Erro na requisição';
-      alert(msg);
+      showToast(msg);
       setConnectionStatus('disconnected');
     } finally {
       setIsLoadingQr(false);
     }
   };
 
-  const handleDisconnectWhatsApp = async () => {
-    if (!confirm('Deseja realmente desconectar o WhatsApp do ateliê?')) return;
-    try {
-      isConnectingRef.current = false;
-      const headers = await getAdminAuthHeaders();
-      await fetch('/api/whatsapp/disconnect', { method: 'POST', headers });
-      setConnectionStatus('disconnected');
-      setQrCodeImage(null);
-      setConnectedPhone(null);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erro ao desconectar';
-      alert(msg);
-    }
+  const handleDisconnectWhatsApp = () => {
+    setConfirmDialog({
+      title: 'Desconectar WhatsApp do ateliê?',
+      description:
+        'As notificações automáticas ficarão pausadas até você escanear o QR Code novamente.',
+      variant: 'warning',
+      confirmLabel: 'Desconectar',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        try {
+          isConnectingRef.current = false;
+          const headers = await getAdminAuthHeaders();
+          await fetch('/api/whatsapp/disconnect', { method: 'POST', headers });
+          setConnectionStatus('disconnected');
+          setQrCodeImage(null);
+          setConnectedPhone(null);
+          showToast('WhatsApp desconectado.');
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : 'Erro ao desconectar';
+          showToast(msg);
+        }
+      },
+    });
   };
 
   const handleSendTestMessage = async () => {
     if (!testPhoneNumber.trim()) {
-      alert('Informe um número de WhatsApp com DDD para testar (ex: 44999739472).');
+      showToast('Informe um número de WhatsApp com DDD para testar (ex: 44999739472).');
       return;
     }
     setIsSendingTest(true);
@@ -247,19 +271,25 @@ export default function AdminConfiguracoesPage() {
     setTimeout(() => setUserActionMessage(null), 3500);
   };
 
-  const handleDeleteUser = async (userId: string) => {
-    if (!confirm('Deseja realmente remover o registro deste usuário da lista de autorizações?')) {
-      return;
-    }
-    setUserActionMessage(null);
-    const ok = await deleteUserAccess(userId);
-    if (ok) {
-      setUserActionMessage('Usuário removido da lista.');
-      await fetchUsers();
-    } else {
-      setUserActionMessage('Erro ao excluir usuário.');
-    }
-    setTimeout(() => setUserActionMessage(null), 3500);
+  const handleDeleteUser = (userId: string) => {
+    setConfirmDialog({
+      title: 'Remover usuário da lista?',
+      description: 'O registro deste usuário será removido da lista de autorizações administrativas.',
+      variant: 'danger',
+      confirmLabel: 'Remover usuário',
+      onConfirm: async () => {
+        setConfirmDialog(null);
+        setUserActionMessage(null);
+        const ok = await deleteUserAccess(userId);
+        if (ok) {
+          setUserActionMessage('Usuário removido da lista.');
+          await fetchUsers();
+        } else {
+          setUserActionMessage('Erro ao excluir usuário.');
+        }
+        setTimeout(() => setUserActionMessage(null), 3500);
+      },
+    });
   };
 
   React.useEffect(() => {
@@ -1380,6 +1410,25 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
           </button>
         </div>
       </form>
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        variant={confirmDialog?.variant || 'danger'}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description}
+        confirmLabel={confirmDialog?.confirmLabel || 'Confirmar'}
+        onConfirm={() => {
+          void confirmDialog?.onConfirm();
+        }}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
+      {toastMsg && (
+        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
+          <span className="leading-snug">{toastMsg}</span>
+        </div>
+      )}
     </div>
   );
 }

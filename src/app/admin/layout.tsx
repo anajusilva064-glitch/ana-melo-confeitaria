@@ -8,6 +8,7 @@ import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { logoutAdmin, AdminUserProfile } from '@/lib/supabase-auth';
 import { isImmediateOrder, isScheduledOrder, getLocalDateString } from '@/lib/utils';
 import { DEFAULT_LOYALTY_REMINDER_DAYS, getEventUpcomingInfo } from '@/lib/loyalty';
+import AdminNotificationCenter from '@/components/AdminNotificationCenter';
 import {
   LayoutDashboard,
   ClipboardList,
@@ -441,6 +442,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </span>
             </div>
 
+            <AdminNotificationCenter />
+
             {currentUser && (
               <div className="hidden md:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.07] text-xs font-medium text-[#5A4435]">
                 <span className="max-w-[160px] truncate">
@@ -452,18 +455,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </header>
 
         {currentUser && currentUser.role !== 'admin' && (
-          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+          <div className="mx-3.5 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
             Atenção: o usuário <strong>{currentUser.email}</strong> está com perfil <code>{currentUser.role}</code> no Supabase. Para salvar alterações na nuvem, atualize <code>role = &apos;admin&apos;</code> em <code>admin_users</code>.
           </div>
         )}
 
         {cloudSyncState === 'error' && cloudSyncError && (
-          <div className="mx-4 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-2">
+          <div className="mx-3.5 sm:mx-6 lg:mx-8 mt-4 px-4 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-2">
             <span>Atenção: falha temporária ao salvar na nuvem ({cloudSyncError}). Tentando novamente automaticamente...</span>
           </div>
         )}
 
-        <div className="p-4 sm:p-6 lg:p-8 pb-24 md:pb-10 max-w-7xl mx-auto">{children}</div>
+        <div className="px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 pb-28 md:pb-12 max-w-7xl mx-auto">{children}</div>
       </main>
 
       {/* Tab Bar iOS Fixa no Celular */}

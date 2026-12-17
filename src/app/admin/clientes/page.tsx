@@ -23,6 +23,7 @@ import {
 } from '@/lib/loyalty';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -110,6 +111,12 @@ export default function AdminClientesPage() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToast({ text, type });
     setTimeout(() => {
@@ -570,18 +577,28 @@ export default function AdminClientesPage() {
       {/* Toast Flutuante */}
       {toast && (
         <div
-          className={`fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-xl text-xs font-medium flex items-center gap-2.5 border ${
+          className={`fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-xs font-medium flex items-center justify-between gap-3 ${
             toast.type === 'error'
-              ? 'bg-rose-950 text-rose-50 border-rose-800'
-              : 'bg-[#241208] text-[#FAF7F2] border-white/10'
+              ? 'bg-rose-950/95 backdrop-blur-xl text-rose-50 border border-rose-700/60 shadow-2xl'
+              : 'apple-toast text-[#FAF7F2]'
           }`}
         >
-          {toast.type === 'error' ? (
-            <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
-          ) : (
-            <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
-          )}
-          <span>{toast.text}</span>
+          <div className="flex items-center gap-2.5 min-w-0">
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-rose-300 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
+            )}
+            <span className="leading-snug">{toast.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -1136,16 +1153,19 @@ export default function AdminClientesPage() {
                         <button
                           type="button"
                           title="Excluir cliente"
-                          onClick={() => {
-                            if (
-                              confirm(
-                                `Deseja remover "${customer.name}" e todas as datas comemorativas vinculadas?`
-                              )
-                            ) {
-                              deleteCustomer(customer.id);
-                              showToast(`Cliente ${customer.name} removido.`);
-                            }
-                          }}
+                          onClick={() =>
+                            setConfirmDialog({
+                              title: `Excluir "${customer.name}"?`,
+                              description:
+                                'O cadastro e todas as datas comemorativas vinculadas serão removidos.',
+                              confirmLabel: 'Excluir cliente',
+                              onConfirm: () => {
+                                deleteCustomer(customer.id);
+                                setConfirmDialog(null);
+                                showToast(`Cliente ${customer.name} removido.`);
+                              },
+                            })
+                          }
                           className="p-1.5 rounded-full hover:bg-rose-50 text-[#9A8472] hover:text-rose-600 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1224,12 +1244,18 @@ export default function AdminClientesPage() {
                                   <button
                                     type="button"
                                     title="Remover data"
-                                    onClick={() => {
-                                      if (confirm(`Remover a data "${ev.label}"?`)) {
-                                        deleteCustomerEvent(customer.id, ev.id);
-                                        showToast('Data removida.');
-                                      }
-                                    }}
+                                    onClick={() =>
+                                      setConfirmDialog({
+                                        title: `Remover "${ev.label}"?`,
+                                        description: 'Esta data comemorativa será removida da lista de lembretes.',
+                                        confirmLabel: 'Remover data',
+                                        onConfirm: () => {
+                                          deleteCustomerEvent(customer.id, ev.id);
+                                          setConfirmDialog(null);
+                                          showToast('Data removida.');
+                                        },
+                                      })
+                                    }
                                     className="p-1 rounded-full hover:bg-rose-50 text-[#9A8472] hover:text-rose-600 cursor-pointer"
                                   >
                                     <X className="w-3.5 h-3.5" />
@@ -1786,6 +1812,16 @@ export default function AdminClientesPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        variant="danger"
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description}
+        confirmLabel={confirmDialog?.confirmLabel || 'Excluir'}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

@@ -23,8 +23,27 @@ import {
   CustomerEventStatus,
   CustomerEventType,
   GalleryPhoto,
+  OrderStockDeductionItem,
+  StockMovement,
+  StockMovementType,
+  WasteReason,
+  InventorySession,
+  InventorySessionItem,
 } from '@/types';
-import { getLocalDateString, getPartnerIgnoredDatesSet, isNonOrderCalendarEvent } from '@/lib/utils';
+import {
+  getLocalDateString,
+  getPartnerIgnoredDatesSet,
+  isImmediateOrder,
+  isNonOrderCalendarEvent,
+  isScheduledOrder,
+} from '@/lib/utils';
+import {
+  WASTE_REASON_LABELS,
+  calculateIngredientsForRecipeDemands,
+  calculateIngredientsForSingleRecipe,
+  extractRecipeDemandsFromOrder,
+  findRecipeForProduct,
+} from '@/lib/stock-engine';
 import {
   DEFAULT_LOYALTY_REMINDER_DAYS,
   backfillCustomersFromOrders,
@@ -111,6 +130,10 @@ function applyPartnerOverrideToOrder(order: Order, override?: PartnerOrderOverri
     paidAt: override.paidAt ?? order.paidAt,
     partnerPayoutId: override.partnerPayoutId ?? order.partnerPayoutId,
     partnerPayoutLabel: override.partnerPayoutLabel ?? order.partnerPayoutLabel,
+    stockDeducted: override.stockDeducted ?? order.stockDeducted,
+    stockDeductedAt: override.stockDeductedAt ?? order.stockDeductedAt,
+    stockDeductedItems: override.stockDeductedItems ?? order.stockDeductedItems,
+    stockMissingRecipes: override.stockMissingRecipes ?? order.stockMissingRecipes,
   };
 }
 
@@ -120,7 +143,8 @@ function isPartnerOrderModified(order: Order): boolean {
       order.paymentConfirmedByUser ||
       order.orderStatus !== 'received' ||
       order.depositPaid ||
-      order.remainingPaid
+      order.remainingPaid ||
+      order.stockDeducted
   );
 }
 
@@ -182,13 +206,49 @@ type StoreContextType = {
 
   // Estoque & Insumos
   ingredients: Ingredient[];
+  stockMovements: StockMovement[];
+  inventorySessions: InventorySession[];
   addIngredient: (ing: Omit<Ingredient, 'id' | 'costPerUnit'>) => void;
   updateIngredient: (id: string, updates: Partial<Ingredient>) => void;
   deleteIngredient: (id: string) => void;
   adjustStock: (id: string, deltaQuantity: number, reason: string) => void;
-  consumeStockBatch: (items: Array<{ ingredientId: string; quantity: number }>) => void;
+  consumeStockBatch: (
+    items: Array<{ ingredientId: string; quantity: number }>,
+    reason?: string
+  ) => void;
   applyPurchaseToStock: (items: TransactionStockItem[]) => TransactionStockItem[];
+  reconcilePurchaseStockEdit: (
+    previousItems: TransactionStockItem[],
+    nextItems: TransactionStockItem[]
+  ) => TransactionStockItem[];
   revertPurchaseFromStock: (items: TransactionStockItem[]) => void;
+  registerReadyProductionBatch: (
+    productId: string,
+    producedQuantity: number,
+    options?: { recipeId?: string; deductIngredients?: boolean; notes?: string }
+  ) => {
+    newProductStock: number;
+    deductedItems: OrderStockDeductionItem[];
+    totalEstimatedCost: number;
+  };
+  registerStockWaste: (params: {
+    mode: 'ingredient' | 'recipe' | 'ready_product';
+    ingredientId?: string;
+    recipeId?: string;
+    productId?: string;
+    quantity: number;
+    wasteReason: WasteReason;
+    notes?: string;
+    alsoDeductReadyStock?: boolean;
+  }) => {
+    affectedIngredientsCount: number;
+    totalEstimatedCost: number;
+  };
+  revertStockMovement: (movementId: string) => boolean;
+  applyInventoryCount: (
+    countedByIngredientId: Record<string, number>,
+    notes?: string
+  ) => InventorySession | null;
 
   // Receitas & Fichas Técnicas por Sabor / Produto
   recipes: Recipe[];
@@ -204,7 +264,15 @@ type StoreContextType = {
   ) => Order;
   registerVerifiedOrder: (order: Order) => void;
   updateOrder: (id: string, updates: Partial<Omit<Order, 'id'>>) => void;
-  updateOrderStatus: (id: string, status: OrderStatus) => void;
+  updateOrderStatus: (
+    id: string,
+    status: OrderStatus
+  ) => {
+    stockDeductedCount: number;
+    stockRevertedCount: number;
+    missingRecipes: string[];
+    estimatedCost: number;
+  };
   deleteOrder: (id: string) => void;
   markOrderPaymentStatus: (id: string, paymentStatus: PaymentStatus) => void;
   markOrderDepositPaid: (id: string, depositPaid: boolean) => void;
@@ -323,6 +391,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
   const [customOptions, setCustomOptions] = useState<CustomOrderOption[]>(initialCustomOptions);
   const [ingredients, setIngredients] = useState<Ingredient[]>(initialIngredients);
+  const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
+  const [inventorySessions, setInventorySessions] = useState<InventorySession[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
@@ -401,6 +471,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     products,
     customOptions,
     ingredients,
+    stockMovements,
+    inventorySessions,
     recipes,
     orders,
     partnerEvents,
@@ -418,6 +490,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     products,
     customOptions,
     ingredients,
+    stockMovements,
+    inventorySessions,
     recipes,
     orders,
     partnerEvents,
@@ -815,6 +889,22 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedStockMovements = localStorage.getItem('ana_melo_stock_movements_v1');
+      if (savedStockMovements) {
+        const parsedMov = JSON.parse(savedStockMovements);
+        if (Array.isArray(parsedMov)) {
+          setStockMovements(parsedMov);
+        }
+      }
+
+      const savedInventorySessions = localStorage.getItem('ana_melo_inventory_sessions_v1');
+      if (savedInventorySessions) {
+        const parsedInv = JSON.parse(savedInventorySessions);
+        if (Array.isArray(parsedInv)) {
+          setInventorySessions(parsedInv);
+        }
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -924,6 +1014,28 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       scheduleCloudWrite('ingredients', ingredients);
     }
   }, [ingredients, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_stock_movements_v1', JSON.stringify(stockMovements));
+    } catch {}
+    if (dirtyKeysRef.current.has('stock_movements')) {
+      dirtyKeysRef.current.delete('stock_movements');
+      scheduleCloudWrite('stock_movements', stockMovements);
+    }
+  }, [stockMovements, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_inventory_sessions_v1', JSON.stringify(inventorySessions));
+    } catch {}
+    if (dirtyKeysRef.current.has('inventory_sessions')) {
+      dirtyKeysRef.current.delete('inventory_sessions');
+      scheduleCloudWrite('inventory_sessions', inventorySessions);
+    }
+  }, [inventorySessions, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -1150,6 +1262,22 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         keysToAutoSeed.push({ key: 'ingredients', data: snapshot.ingredients });
       }
 
+      if (privRows.stock_movements?.data && Array.isArray(privRows.stock_movements.data)) {
+        if (canHydrateKey('stock_movements')) {
+          setStockMovements(privRows.stock_movements.data as StockMovement[]);
+        }
+      } else if (snapshot.stockMovements.length > 0) {
+        keysToAutoSeed.push({ key: 'stock_movements', data: snapshot.stockMovements });
+      }
+
+      if (privRows.inventory_sessions?.data && Array.isArray(privRows.inventory_sessions.data)) {
+        if (canHydrateKey('inventory_sessions')) {
+          setInventorySessions(privRows.inventory_sessions.data as InventorySession[]);
+        }
+      } else if (snapshot.inventorySessions.length > 0) {
+        keysToAutoSeed.push({ key: 'inventory_sessions', data: snapshot.inventorySessions });
+      }
+
       if (privRows.recipes?.data && Array.isArray(privRows.recipes.data)) {
         if (canHydrateKey('recipes')) setRecipes(privRows.recipes.data as Recipe[]);
       } else if (snapshot.recipes.length > 0) {
@@ -1286,6 +1414,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       { key: 'settings', data: snap.settings },
       { key: 'public_settings', data: buildPublicSettings(snap.settings) },
       { key: 'ingredients', data: snap.ingredients },
+      { key: 'stock_movements', data: snap.stockMovements },
+      { key: 'inventory_sessions', data: snap.inventorySessions },
       { key: 'recipes', data: snap.recipes },
       { key: 'transactions', data: snap.transactions },
       { key: 'production_tasks', data: snap.productionTasks },
@@ -1445,32 +1575,57 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     setIngredients((prev) => prev.filter((i) => i.id !== id));
   };
 
+  const recordStockMovements = (entries: Array<Omit<StockMovement, 'id'>>) => {
+    if (!entries || entries.length === 0) return;
+    const now = Date.now();
+    const created: StockMovement[] = entries.map((e, idx) => ({
+      ...e,
+      id: `mov-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    }));
+    markDirty('stock_movements');
+    setStockMovements((prev) => [...created, ...prev].slice(0, 1000));
+  };
+
   const adjustStock = (id: string, deltaQuantity: number, reason: string) => {
+    const ing = latestStateRef.current.ingredients.find((i) => i.id === id);
+    if (!ing || !Number.isFinite(deltaQuantity) || deltaQuantity === 0) return;
+    const nextStock = Math.max(0, Math.round((ing.currentStock + deltaQuantity) * 100) / 100);
+    const estimatedCost = Math.round(Math.abs(deltaQuantity) * (Number(ing.costPerUnit) || 0) * 100) / 100;
+
     markDirty('ingredients');
     setIngredients((prev) =>
-      prev.map((i) => {
-        if (i.id !== id) return i;
-        const newStock = Math.max(0, i.currentStock + deltaQuantity);
-        return { ...i, currentStock: newStock };
-      })
+      prev.map((i) => (i.id === id ? { ...i, currentStock: nextStock } : i))
     );
 
+    recordStockMovements([
+      {
+        date: new Date().toISOString(),
+        type: deltaQuantity > 0 ? 'manual_in' : 'manual_out',
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        unit: ing.unit,
+        deltaQuantity: Math.round(deltaQuantity * 100) / 100,
+        balanceAfter: nextStock,
+        estimatedCost,
+        reason: reason || (deltaQuantity > 0 ? 'Entrada manual' : 'Baixa manual'),
+      },
+    ]);
+
     if (deltaQuantity > 0) {
-      const ing = ingredients.find((i) => i.id === id);
-      if (ing) {
-        const cost = deltaQuantity * ing.costPerUnit;
-        addTransaction({
-          type: 'expense',
-          category: 'Insumos & Reposição',
-          description: `Reposição de ${deltaQuantity}${ing.unit} de ${ing.name} (${reason})`,
-          amount: cost,
-          date: new Date().toISOString(),
-        });
-      }
+      addTransaction({
+        type: 'expense',
+        category: 'Insumos & Reposição',
+        description: `Reposição de ${deltaQuantity}${ing.unit} de ${ing.name} (${reason})`,
+        amount: estimatedCost,
+        date: new Date().toISOString(),
+      });
     }
   };
 
-  const consumeStockBatch = (items: Array<{ ingredientId: string; quantity: number }>) => {
+  const consumeStockBatch = (
+    items: Array<{ ingredientId: string; quantity: number }>,
+    reason = 'Baixa em lote (Simulador / Produção)'
+  ) => {
     const totals = new Map<string, number>();
     for (const item of items) {
       if (!item.ingredientId || item.quantity <= 0) continue;
@@ -1478,15 +1633,32 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     }
     if (totals.size === 0) return;
 
+    const nowIso = new Date().toISOString();
+    const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+    const currentIngredients = latestStateRef.current.ingredients;
+
+    const updatedIngredients = currentIngredients.map((ing) => {
+      const toConsume = totals.get(ing.id);
+      if (!toConsume) return ing;
+      const roundedConsume = Math.round(toConsume * 100) / 100;
+      const nextStock = Math.max(0, Math.round((ing.currentStock - roundedConsume) * 100) / 100);
+      movementsToLog.push({
+        date: nowIso,
+        type: 'manual_out',
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        unit: ing.unit,
+        deltaQuantity: -roundedConsume,
+        balanceAfter: nextStock,
+        estimatedCost: Math.round(roundedConsume * (Number(ing.costPerUnit) || 0) * 100) / 100,
+        reason,
+      });
+      return { ...ing, currentStock: nextStock };
+    });
+
     markDirty('ingredients');
-    setIngredients((prev) =>
-      prev.map((ing) => {
-        const toConsume = totals.get(ing.id);
-        if (!toConsume) return ing;
-        const nextStock = Math.max(0, Math.round((ing.currentStock - toConsume) * 100) / 100);
-        return { ...ing, currentStock: nextStock };
-      })
-    );
+    setIngredients(updatedIngredients);
+    recordStockMovements(movementsToLog);
   };
 
   /**
@@ -1592,6 +1764,152 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     if (resolvedItems.length > 0) {
       markDirty('ingredients');
       setIngredients(baseList);
+
+      const nowIso = new Date().toISOString();
+      const byId = new Map(baseList.map((b) => [b.id, b]));
+      recordStockMovements(
+        resolvedItems
+          .filter((r) => r.ingredientId && r.totalQuantity > 0)
+          .map((r) => {
+            const ing = byId.get(r.ingredientId!);
+            return {
+              date: nowIso,
+              type: 'purchase' as StockMovementType,
+              ingredientId: r.ingredientId!,
+              ingredientName: r.name,
+              unit: r.unit,
+              deltaQuantity: Math.round(r.totalQuantity * 100) / 100,
+              balanceAfter: ing ? ing.currentStock : r.totalQuantity,
+              estimatedCost: Math.round((Number(r.totalCost) || 0) * 100) / 100,
+              reason: `Compra lançada no Financeiro (${r.packagesCount}x ${r.packageQuantity}${r.unit})`,
+            };
+          })
+      );
+    }
+
+    return resolvedItems;
+  };
+
+  /**
+   * Reconcilia o Estoque ao EDITAR os itens/quantidades de uma compra no Financeiro:
+   * - Estorna exatamente as quantidades anteriores e aplica as novas (somente o delta real!),
+   * - Cadastra automaticamente qualquer novo insumo incluído durante a edição,
+   * - Atualiza custo unitário na Ficha Técnica se o preço/embalagem foi corrigido.
+   */
+  const reconcilePurchaseStockEdit = (
+    previousItems: TransactionStockItem[],
+    nextItems: TransactionStockItem[]
+  ): TransactionStockItem[] => {
+    const normalizeName = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const baseList = latestStateRef.current.ingredients.map((ing) => ({ ...ing }));
+
+    // 1. Subtrai exatamente as quantidades que haviam entrado antes nessa compra
+    for (const prev of previousItems || []) {
+      const prevQty = Math.round((Number(prev.totalQuantity) || 0) * 100) / 100;
+      if (prevQty <= 0) continue;
+      let idx = prev.ingredientId ? baseList.findIndex((i) => i.id === prev.ingredientId) : -1;
+      if (idx < 0 && prev.name) {
+        const norm = normalizeName(prev.name);
+        idx = baseList.findIndex((i) => normalizeName(i.name) === norm);
+      }
+      if (idx >= 0) {
+        baseList[idx] = {
+          ...baseList[idx],
+          currentStock: Math.max(0, Math.round((baseList[idx].currentStock - prevQty) * 100) / 100),
+        };
+      }
+    }
+
+    // 2. Aplica as novas quantidades, preços e eventuais insumos novos adicionados na edição
+    const resolvedItems: TransactionStockItem[] = [];
+    const now = Date.now();
+    let createdIdx = 0;
+
+    for (const raw of nextItems || []) {
+      const cleanName = (raw.name || '').trim();
+      const totalQty = Math.round((Number(raw.totalQuantity) || 0) * 100) / 100;
+      const pkgQty = Math.max(0.001, Number(raw.packageQuantity) || 1);
+      const pkgCost = Math.max(0, Math.round((Number(raw.packageCost) || 0) * 100) / 100);
+      const totalCost = Math.max(0, Math.round((Number(raw.totalCost) || 0) * 100) / 100);
+      if (!cleanName || totalQty <= 0) continue;
+
+      let idx = raw.ingredientId ? baseList.findIndex((ing) => ing.id === raw.ingredientId) : -1;
+      if (idx < 0) {
+        const normTarget = normalizeName(cleanName);
+        idx = baseList.findIndex((ing) => normalizeName(ing.name) === normTarget);
+      }
+
+      if (idx >= 0) {
+        const existing = baseList[idx];
+        const nextStock = Math.round((existing.currentStock + totalQty) * 100) / 100;
+        const nextPkgQty = raw.packageQuantity > 0 ? pkgQty : existing.packageQuantity;
+        const nextPkgCost = pkgCost > 0 ? pkgCost : existing.packageCost;
+        const nextCostPerUnit = nextPkgQty > 0 ? nextPkgCost / nextPkgQty : existing.costPerUnit;
+
+        baseList[idx] = {
+          ...existing,
+          currentStock: nextStock,
+          packageQuantity: nextPkgQty,
+          packageCost: nextPkgCost,
+          costPerUnit: nextCostPerUnit,
+        };
+
+        resolvedItems.push({
+          ...raw,
+          ingredientId: existing.id,
+          name: existing.name,
+          unit: existing.unit,
+          packageQuantity: nextPkgQty,
+          packageCost: nextPkgCost,
+          totalQuantity: totalQty,
+          totalCost,
+          createdNewIngredient: false,
+        });
+      } else {
+        const newId = `ing-${now}-${createdIdx++}-${Math.random().toString(36).slice(2, 5)}`;
+        const costPerUnit = pkgQty > 0 ? pkgCost / pkgQty : 0;
+        const defaultMinAlert =
+          typeof raw.minStockAlert === 'number' && raw.minStockAlert >= 0
+            ? raw.minStockAlert
+            : Math.round(pkgQty * 100) / 100;
+
+        const newIngredient: Ingredient = {
+          id: newId,
+          name: cleanName,
+          unit: raw.unit || 'un',
+          packageQuantity: pkgQty,
+          packageCost: pkgCost,
+          currentStock: totalQty,
+          minStockAlert: defaultMinAlert,
+          costPerUnit,
+        };
+
+        baseList.push(newIngredient);
+        resolvedItems.push({
+          ...raw,
+          ingredientId: newId,
+          name: cleanName,
+          unit: newIngredient.unit,
+          packageQuantity: pkgQty,
+          packageCost: pkgCost,
+          totalQuantity: totalQty,
+          totalCost,
+          minStockAlert: defaultMinAlert,
+          createdNewIngredient: true,
+        });
+      }
+    }
+
+    if ((previousItems && previousItems.length > 0) || resolvedItems.length > 0) {
+      markDirty('ingredients');
+      setIngredients(baseList);
     }
 
     return resolvedItems;
@@ -1609,17 +1927,389 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     }
     if (totals.size === 0) return;
 
+    const nowIso = new Date().toISOString();
+    const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+    const nextIngredients = latestStateRef.current.ingredients.map((ing) => {
+      const delta = totals.get(ing.id);
+      if (!delta) return ing;
+      const roundedDelta = Math.round(delta * 100) / 100;
+      const nextStock = Math.max(0, Math.round((ing.currentStock - roundedDelta) * 100) / 100);
+      movementsToLog.push({
+        date: nowIso,
+        type: 'order_reversal',
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        unit: ing.unit,
+        deltaQuantity: -roundedDelta,
+        balanceAfter: nextStock,
+        estimatedCost: Math.round(roundedDelta * (Number(ing.costPerUnit) || 0) * 100) / 100,
+        reason: 'Estorno de compra excluída no Financeiro',
+      });
+      return { ...ing, currentStock: nextStock };
+    });
+
     markDirty('ingredients');
-    setIngredients((prev) =>
-      prev.map((ing) => {
-        const delta = totals.get(ing.id);
-        if (!delta) return ing;
-        return {
-          ...ing,
-          currentStock: Math.max(0, Math.round((ing.currentStock - delta) * 100) / 100),
-        };
-      })
+    setIngredients(nextIngredients);
+    recordStockMovements(movementsToLog);
+  };
+
+  /**
+   * Cenário B — Mini-Estoque de Pronta Entrega:
+   * Registra um lote produzido para venda imediata (ex: 50 Pães de Mel),
+   * soma na vitrine (product.stock) e dá baixa proporcional dos insumos da receita no Estoque!
+   */
+  const registerReadyProductionBatch = (
+    productId: string,
+    producedQuantity: number,
+    options?: { recipeId?: string; deductIngredients?: boolean; notes?: string }
+  ) => {
+    const qty = Math.max(1, Math.round(Number(producedQuantity) || 0));
+    const snap = latestStateRef.current;
+    const product = snap.products.find((p) => p.id === productId);
+    if (!product || qty <= 0) {
+      return { newProductStock: product?.stock || 0, deductedItems: [], totalEstimatedCost: 0 };
+    }
+
+    const newProductStock = (Number(product.stock) || 0) + qty;
+    markDirty('products');
+    setProducts((prev) =>
+      prev.map((p) => (p.id === productId ? { ...p, stock: newProductStock, isAvailable: true } : p))
     );
+
+    let deductedItems: OrderStockDeductionItem[] = [];
+    let totalEstimatedCost = 0;
+
+    if (options?.deductIngredients !== false) {
+      const recipe = options?.recipeId
+        ? snap.recipes.find((r) => r.id === options.recipeId)
+        : findRecipeForProduct(product, snap.recipes, snap.customOptions);
+
+      if (recipe) {
+        const calc = calculateIngredientsForSingleRecipe(recipe, qty, snap.ingredients);
+        deductedItems = calc.deductions;
+        totalEstimatedCost = calc.totalEstimatedCost;
+
+        if (deductedItems.length > 0) {
+          const deductMap = new Map(deductedItems.map((d) => [d.ingredientId, d]));
+          const nowIso = new Date().toISOString();
+          const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+
+          const nextIngredients = snap.ingredients.map((ing) => {
+            const d = deductMap.get(ing.id);
+            if (!d) return ing;
+            const nextStock = Math.max(0, Math.round((ing.currentStock - d.quantity) * 100) / 100);
+            movementsToLog.push({
+              date: nowIso,
+              type: 'ready_production',
+              ingredientId: ing.id,
+              ingredientName: ing.name,
+              unit: ing.unit,
+              deltaQuantity: -d.quantity,
+              balanceAfter: nextStock,
+              estimatedCost: d.estimatedCost,
+              reason: `Produção pronta entrega: ${qty}x ${product.name}${options?.notes ? ` (${options.notes})` : ''}`,
+              relatedProductId: product.id,
+              relatedProductName: product.name,
+              relatedRecipeId: recipe.id,
+            });
+            return { ...ing, currentStock: nextStock };
+          });
+
+          markDirty('ingredients');
+          setIngredients(nextIngredients);
+          recordStockMovements(movementsToLog);
+        }
+      }
+    }
+
+    return { newProductStock, deductedItems, totalEstimatedCost };
+  };
+
+  /**
+   * Registro estruturado de Desperdícios / Perdas (Insumo direto, Receita perdida ou Produto de Pronta Entrega).
+   */
+  const registerStockWaste = (params: {
+    mode: 'ingredient' | 'recipe' | 'ready_product';
+    ingredientId?: string;
+    recipeId?: string;
+    productId?: string;
+    quantity: number;
+    wasteReason: WasteReason;
+    notes?: string;
+    alsoDeductReadyStock?: boolean;
+  }) => {
+    const qty = Math.max(0, Number(params.quantity) || 0);
+    if (qty <= 0) return { affectedIngredientsCount: 0, totalEstimatedCost: 0 };
+
+    const snap = latestStateRef.current;
+    const nowIso = new Date().toISOString();
+    const reasonLabel = WASTE_REASON_LABELS[params.wasteReason] || 'Desperdício';
+    const noteSuffix = params.notes?.trim() ? ` — ${params.notes.trim()}` : '';
+
+    if (params.mode === 'ingredient' && params.ingredientId) {
+      const ing = snap.ingredients.find((i) => i.id === params.ingredientId);
+      if (!ing) return { affectedIngredientsCount: 0, totalEstimatedCost: 0 };
+      const roundedQty = Math.round(qty * 100) / 100;
+      const nextStock = Math.max(0, Math.round((ing.currentStock - roundedQty) * 100) / 100);
+      const estimatedCost = Math.round(roundedQty * (Number(ing.costPerUnit) || 0) * 100) / 100;
+
+      markDirty('ingredients');
+      setIngredients((prev) =>
+        prev.map((i) => (i.id === ing.id ? { ...i, currentStock: nextStock } : i))
+      );
+
+      recordStockMovements([
+        {
+          date: nowIso,
+          type: 'waste',
+          ingredientId: ing.id,
+          ingredientName: ing.name,
+          unit: ing.unit,
+          deltaQuantity: -roundedQty,
+          balanceAfter: nextStock,
+          estimatedCost,
+          reason: `${reasonLabel}${noteSuffix}`,
+          wasteReason: params.wasteReason,
+        },
+      ]);
+
+      return { affectedIngredientsCount: 1, totalEstimatedCost: estimatedCost };
+    }
+
+    // Modo Receita ou Produto Pronta Entrega
+    let targetRecipe: Recipe | undefined;
+    let targetProduct: Product | undefined;
+
+    if (params.mode === 'ready_product' && params.productId) {
+      targetProduct = snap.products.find((p) => p.id === params.productId);
+      if (targetProduct) {
+        if (params.alsoDeductReadyStock !== false) {
+          const nextProdStock = Math.max(0, (Number(targetProduct.stock) || 0) - Math.round(qty));
+          markDirty('products');
+          setProducts((prev) =>
+            prev.map((p) => (p.id === targetProduct!.id ? { ...p, stock: nextProdStock } : p))
+          );
+        }
+        targetRecipe = params.recipeId
+          ? snap.recipes.find((r) => r.id === params.recipeId)
+          : findRecipeForProduct(targetProduct, snap.recipes, snap.customOptions);
+      }
+    } else if (params.recipeId) {
+      targetRecipe = snap.recipes.find((r) => r.id === params.recipeId);
+    }
+
+    if (!targetRecipe) {
+      // Produto pronto sem receita vinculada — registra perda simbólica no histórico se houver produto
+      if (targetProduct) {
+        recordStockMovements([
+          {
+            date: nowIso,
+            type: 'waste',
+            ingredientId: `product:${targetProduct.id}`,
+            ingredientName: `${targetProduct.name} (vitrine)`,
+            unit: 'un',
+            deltaQuantity: -Math.round(qty),
+            balanceAfter: Math.max(0, (Number(targetProduct.stock) || 0) - Math.round(qty)),
+            estimatedCost: Math.round(Math.round(qty) * (Number(targetProduct.price) || 0) * 100) / 100,
+            reason: `${reasonLabel} (${Math.round(qty)}x vitrine)${noteSuffix}`,
+            wasteReason: params.wasteReason,
+            relatedProductId: targetProduct.id,
+            relatedProductName: targetProduct.name,
+          },
+        ]);
+        return {
+          affectedIngredientsCount: 1,
+          totalEstimatedCost: Math.round(Math.round(qty) * (Number(targetProduct.price) || 0) * 100) / 100,
+        };
+      }
+      return { affectedIngredientsCount: 0, totalEstimatedCost: 0 };
+    }
+
+    const calc = calculateIngredientsForSingleRecipe(targetRecipe, qty, snap.ingredients);
+    if (calc.deductions.length === 0) {
+      return { affectedIngredientsCount: 0, totalEstimatedCost: 0 };
+    }
+
+    // Se foi perda da vitrine pronta entrega, os insumos crus JÁ saíram quando o lote foi produzido!
+    // Portanto, para `ready_product` com `alsoDeductReadyStock`, não baixamos os insumos crus duas vezes —
+    // apenas registramos o desperdício do produto pronto (com o custo real da receita!).
+    if (params.mode === 'ready_product' && targetProduct && params.alsoDeductReadyStock !== false) {
+      recordStockMovements([
+        {
+          date: nowIso,
+          type: 'waste',
+          ingredientId: `product:${targetProduct.id}`,
+          ingredientName: `${targetProduct.name} (pronta entrega)`,
+          unit: 'un',
+          deltaQuantity: -Math.round(qty),
+          balanceAfter: Math.max(0, (Number(targetProduct.stock) || 0) - Math.round(qty)),
+          estimatedCost: calc.totalEstimatedCost,
+          reason: `${reasonLabel} — ${Math.round(qty)}x da vitrine${noteSuffix}`,
+          wasteReason: params.wasteReason,
+          relatedProductId: targetProduct.id,
+          relatedProductName: targetProduct.name,
+          relatedRecipeId: targetRecipe.id,
+        },
+      ]);
+      return {
+        affectedIngredientsCount: 1,
+        totalEstimatedCost: calc.totalEstimatedCost,
+      };
+    }
+
+    // Desperdício durante preparo de receita (ex: massa queimou, lote de doces perdeu ponto): desconta os insumos crus!
+    const deductMap = new Map(calc.deductions.map((d) => [d.ingredientId, d]));
+    const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+
+    const nextIngredients = snap.ingredients.map((ing) => {
+      const d = deductMap.get(ing.id);
+      if (!d) return ing;
+      const nextStock = Math.max(0, Math.round((ing.currentStock - d.quantity) * 100) / 100);
+      movementsToLog.push({
+        date: nowIso,
+        type: 'waste',
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        unit: ing.unit,
+        deltaQuantity: -d.quantity,
+        balanceAfter: nextStock,
+        estimatedCost: d.estimatedCost,
+        reason: `${reasonLabel} (${qty} ${targetRecipe!.yieldUnit} de ${targetRecipe!.name})${noteSuffix}`,
+        wasteReason: params.wasteReason,
+        relatedRecipeId: targetRecipe!.id,
+      });
+      return { ...ing, currentStock: nextStock };
+    });
+
+    markDirty('ingredients');
+    setIngredients(nextIngredients);
+    recordStockMovements(movementsToLog);
+
+    return {
+      affectedIngredientsCount: calc.deductions.length,
+      totalEstimatedCost: calc.totalEstimatedCost,
+    };
+  };
+
+  /**
+   * Estorna uma movimentação (ex: desperdício ou ajuste lançado por engano).
+   */
+  const revertStockMovement = (movementId: string): boolean => {
+    const snap = latestStateRef.current;
+    const mov = snap.stockMovements.find((m) => m.id === movementId);
+    if (!mov || mov.reverted) return false;
+
+    const reverseDelta = Math.round(-mov.deltaQuantity * 100) / 100;
+
+    if (mov.ingredientId.startsWith('product:') && mov.relatedProductId) {
+      markDirty('products');
+      setProducts((prev) =>
+        prev.map((p) =>
+          p.id === mov.relatedProductId
+            ? { ...p, stock: Math.max(0, Math.round((Number(p.stock) || 0) + reverseDelta)) }
+            : p
+        )
+      );
+    } else {
+      const targetIng = snap.ingredients.find((i) => i.id === mov.ingredientId);
+      if (targetIng) {
+        const nextStock = Math.max(0, Math.round((targetIng.currentStock + reverseDelta) * 100) / 100);
+        markDirty('ingredients');
+        setIngredients((prev) =>
+          prev.map((i) => (i.id === targetIng.id ? { ...i, currentStock: nextStock } : i))
+        );
+      }
+    }
+
+    markDirty('stock_movements');
+    setStockMovements((prev) =>
+      prev.map((m) => (m.id === movementId ? { ...m, reverted: true } : m))
+    );
+    return true;
+  };
+
+  /**
+   * Inventário / Balanço Físico:
+   * Aplica a contagem real de vários insumos de uma só vez, gera movimentações para divergências
+   * e grava o histórico da sessão de inventário na nuvem.
+   */
+  const applyInventoryCount = (
+    countedByIngredientId: Record<string, number>,
+    notes?: string
+  ): InventorySession | null => {
+    const snap = latestStateRef.current;
+    const entries = Object.entries(countedByIngredientId);
+    if (entries.length === 0) return null;
+
+    const nowIso = new Date().toISOString();
+    const sessionId = `inv-${Date.now()}`;
+    const sessionItems: InventorySessionItem[] = [];
+    const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+    let divergentCount = 0;
+    let netCostImpact = 0;
+
+    const nextIngredients = snap.ingredients.map((ing) => {
+      if (!(ing.id in countedByIngredientId)) return ing;
+      const counted = Math.max(0, Math.round((Number(countedByIngredientId[ing.id]) || 0) * 100) / 100);
+      const systemQty = Math.round((Number(ing.currentStock) || 0) * 100) / 100;
+      const delta = Math.round((counted - systemQty) * 100) / 100;
+      const costImpact = Math.round(delta * (Number(ing.costPerUnit) || 0) * 100) / 100;
+
+      sessionItems.push({
+        ingredientId: ing.id,
+        ingredientName: ing.name,
+        unit: ing.unit,
+        systemQuantity: systemQty,
+        countedQuantity: counted,
+        deltaQuantity: delta,
+        costImpact,
+      });
+
+      if (Math.abs(delta) >= 0.01) {
+        divergentCount += 1;
+        netCostImpact = Math.round((netCostImpact + costImpact) * 100) / 100;
+        movementsToLog.push({
+          date: nowIso,
+          type: 'inventory_adjustment',
+          ingredientId: ing.id,
+          ingredientName: ing.name,
+          unit: ing.unit,
+          deltaQuantity: delta,
+          balanceAfter: counted,
+          estimatedCost: Math.abs(costImpact),
+          reason: `Inventário físico (${delta > 0 ? 'sobra' : 'falta'} de ${Math.abs(delta)}${ing.unit})${
+            notes?.trim() ? ` — ${notes.trim()}` : ''
+          }`,
+          relatedInventoryId: sessionId,
+        });
+        return { ...ing, currentStock: counted };
+      }
+
+      return ing;
+    });
+
+    if (sessionItems.length === 0) return null;
+
+    const session: InventorySession = {
+      id: sessionId,
+      date: nowIso,
+      notes: notes?.trim() || undefined,
+      totalItemsCounted: sessionItems.length,
+      divergentItemsCount: divergentCount,
+      netCostImpact,
+      items: sessionItems,
+    };
+
+    if (divergentCount > 0) {
+      markDirty('ingredients');
+      setIngredients(nextIngredients);
+      recordStockMovements(movementsToLog);
+    }
+
+    markDirty('inventory_sessions');
+    setInventorySessions((prev) => [session, ...prev].slice(0, 100));
+
+    return session;
   };
 
   const saveRecipe = (recipe: Recipe) => {
@@ -1664,6 +2354,28 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     setOrders((prev) => [newOrder, ...prev]);
     // Todo pedido criado manualmente (inclusive se marcado como Parceiro) salva direto em `site_orders` com retry garantido!
     queueOrderUpsert(newOrder);
+
+    // Cenário B (Pronta Entrega): abate imediatamente do Mini-Estoque da vitrine (product.stock)
+    if (isImmediateOrder(newOrder) && newOrder.orderStatus !== 'cancelled' && newOrder.items.length > 0) {
+      const qtyByProductId = new Map<string, number>();
+      for (const item of newOrder.items) {
+        if (!item.productId || item.quantity <= 0) continue;
+        qtyByProductId.set(
+          item.productId,
+          (qtyByProductId.get(item.productId) || 0) + Math.round(item.quantity)
+        );
+      }
+      if (qtyByProductId.size > 0) {
+        markDirty('products');
+        setProducts((prev) =>
+          prev.map((p) => {
+            const sold = qtyByProductId.get(p.id);
+            if (!sold) return p;
+            return { ...p, stock: Math.max(0, (Number(p.stock) || 0) - sold) };
+          })
+        );
+      }
+    }
 
     // Captura automática para a Base de Clientes & Fidelidade (apenas diretos/site/indicação — ignora parceiro)
     if (isEligibleLoyaltyOrder(newOrder)) {
@@ -1716,10 +2428,158 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   };
 
   const updateOrderStatus = (id: string, status: OrderStatus) => {
-    const targetOrder = latestStateRef.current.orders.find((o) => o.id === id);
+    const snap = latestStateRef.current;
+    const targetOrder = snap.orders.find((o) => o.id === id);
     const excelOrder = targetOrder ? isExcelPartnerOrder(targetOrder) : isExcelPartnerOrder({ id });
     if (excelOrder) {
       markDirty('partner_overrides');
+    }
+
+    let stockDeductedCount = 0;
+    let stockRevertedCount = 0;
+    let missingRecipes: string[] = [];
+    let estimatedCost = 0;
+    let orderStockPatch: Partial<Order> = {};
+
+    if (targetOrder) {
+      const prevStatus = targetOrder.orderStatus;
+
+      // Cenário A — Encomendas Agendadas: baixa automática por receita ao marcar como Entregue (finished)
+      // e estorno automático se voltar para outro status ou cancelar!
+      if (isScheduledOrder(targetOrder)) {
+        if (status === 'finished' && !targetOrder.stockDeducted) {
+          const demands = extractRecipeDemandsFromOrder(
+            targetOrder,
+            snap.recipes,
+            snap.customOptions,
+            snap.settings.partnerPackageComposition
+          );
+          const calc = calculateIngredientsForRecipeDemands(demands, snap.ingredients);
+          missingRecipes = calc.missingRecipes;
+          estimatedCost = calc.totalEstimatedCost;
+
+          if (calc.deductions.length > 0) {
+            const deductMap = new Map(calc.deductions.map((d) => [d.ingredientId, d]));
+            const nowIso = new Date().toISOString();
+            const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+
+            const nextIngredients = snap.ingredients.map((ing) => {
+              const d = deductMap.get(ing.id);
+              if (!d) return ing;
+              const nextStock = Math.max(0, Math.round((ing.currentStock - d.quantity) * 100) / 100);
+              movementsToLog.push({
+                date: nowIso,
+                type: 'order_delivery',
+                ingredientId: ing.id,
+                ingredientName: ing.name,
+                unit: ing.unit,
+                deltaQuantity: -d.quantity,
+                balanceAfter: nextStock,
+                estimatedCost: d.estimatedCost,
+                reason: `Encomenda ${targetOrder.orderNumber} (${targetOrder.customerName}) entregue`,
+                relatedOrderId: targetOrder.id,
+                relatedOrderNumber: targetOrder.orderNumber,
+              });
+              return { ...ing, currentStock: nextStock };
+            });
+
+            markDirty('ingredients');
+            setIngredients(nextIngredients);
+            recordStockMovements(movementsToLog);
+            stockDeductedCount = calc.deductions.length;
+
+            orderStockPatch = {
+              stockDeducted: true,
+              stockDeductedAt: nowIso,
+              stockDeductedItems: calc.deductions,
+              stockMissingRecipes: missingRecipes.length > 0 ? missingRecipes : undefined,
+            };
+          } else if (missingRecipes.length > 0) {
+            orderStockPatch = {
+              stockDeducted: false,
+              stockMissingRecipes: missingRecipes,
+            };
+          }
+        } else if (
+          status !== 'finished' &&
+          targetOrder.stockDeducted &&
+          targetOrder.stockDeductedItems &&
+          targetOrder.stockDeductedItems.length > 0
+        ) {
+          const revertMap = new Map(
+            targetOrder.stockDeductedItems.map((d) => [d.ingredientId, d])
+          );
+          const nowIso = new Date().toISOString();
+          const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+
+          const nextIngredients = snap.ingredients.map((ing) => {
+            const d = revertMap.get(ing.id);
+            if (!d) return ing;
+            const nextStock = Math.round((ing.currentStock + d.quantity) * 100) / 100;
+            movementsToLog.push({
+              date: nowIso,
+              type: 'order_reversal',
+              ingredientId: ing.id,
+              ingredientName: ing.name,
+              unit: ing.unit,
+              deltaQuantity: d.quantity,
+              balanceAfter: nextStock,
+              estimatedCost: d.estimatedCost,
+              reason: `Estorno: encomenda ${targetOrder.orderNumber} (${targetOrder.customerName}) reaberta/cancelada`,
+              relatedOrderId: targetOrder.id,
+              relatedOrderNumber: targetOrder.orderNumber,
+            });
+            return { ...ing, currentStock: nextStock };
+          });
+
+          markDirty('ingredients');
+          setIngredients(nextIngredients);
+          recordStockMovements(movementsToLog);
+          stockRevertedCount = targetOrder.stockDeductedItems.length;
+
+          orderStockPatch = {
+            stockDeducted: false,
+            stockDeductedAt: undefined,
+            stockDeductedItems: undefined,
+            stockMissingRecipes: undefined,
+          };
+        }
+      } else if (isImmediateOrder(targetOrder)) {
+        // Cenário B — Pronta Entrega: cancelar devolve ao Mini-Estoque da vitrine; reativar abate novamente
+        if (prevStatus !== 'cancelled' && status === 'cancelled') {
+          const qtyByProd = new Map<string, number>();
+          for (const item of targetOrder.items) {
+            if (!item.productId || item.quantity <= 0) continue;
+            qtyByProd.set(item.productId, (qtyByProd.get(item.productId) || 0) + Math.round(item.quantity));
+          }
+          if (qtyByProd.size > 0) {
+            markDirty('products');
+            setProducts((prev) =>
+              prev.map((p) => {
+                const returned = qtyByProd.get(p.id);
+                if (!returned) return p;
+                return { ...p, stock: (Number(p.stock) || 0) + returned };
+              })
+            );
+          }
+        } else if (prevStatus === 'cancelled' && status !== 'cancelled') {
+          const qtyByProd = new Map<string, number>();
+          for (const item of targetOrder.items) {
+            if (!item.productId || item.quantity <= 0) continue;
+            qtyByProd.set(item.productId, (qtyByProd.get(item.productId) || 0) + Math.round(item.quantity));
+          }
+          if (qtyByProd.size > 0) {
+            markDirty('products');
+            setProducts((prev) =>
+              prev.map((p) => {
+                const sold = qtyByProd.get(p.id);
+                if (!sold) return p;
+                return { ...p, stock: Math.max(0, (Number(p.stock) || 0) - sold) };
+              })
+            );
+          }
+        }
+      }
     }
 
     setOrders((prev) =>
@@ -1729,6 +2589,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         if (status === 'finished' && o.source === 'storefront') {
           updated = {
             ...o,
+            ...orderStockPatch,
             orderStatus: status,
             paymentStatus: 'paid',
             depositPaid: o.paymentScheme === 'half_deposit' ? true : o.depositPaid,
@@ -1736,7 +2597,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
             paidAt: o.paidAt || getLocalDateString(),
           };
         } else {
-          updated = { ...o, orderStatus: status };
+          updated = { ...o, ...orderStockPatch, orderStatus: status };
         }
         if (!isExcelPartnerOrder(updated)) {
           queueOrderUpsert(updated);
@@ -1756,10 +2617,50 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         );
       });
     }
+
+    return {
+      stockDeductedCount,
+      stockRevertedCount,
+      missingRecipes,
+      estimatedCost,
+    };
   };
 
   const deleteOrder = (id: string) => {
-    const target = latestStateRef.current.orders.find((o) => o.id === id);
+    const snap = latestStateRef.current;
+    const target = snap.orders.find((o) => o.id === id);
+
+    // Se a encomenda excluída já havia dado baixa no Estoque, estorna automaticamente os insumos!
+    if (target && target.stockDeducted && target.stockDeductedItems && target.stockDeductedItems.length > 0) {
+      const revertMap = new Map(target.stockDeductedItems.map((d) => [d.ingredientId, d]));
+      const nowIso = new Date().toISOString();
+      const movementsToLog: Array<Omit<StockMovement, 'id'>> = [];
+
+      const nextIngredients = snap.ingredients.map((ing) => {
+        const d = revertMap.get(ing.id);
+        if (!d) return ing;
+        const nextStock = Math.round((ing.currentStock + d.quantity) * 100) / 100;
+        movementsToLog.push({
+          date: nowIso,
+          type: 'order_reversal',
+          ingredientId: ing.id,
+          ingredientName: ing.name,
+          unit: ing.unit,
+          deltaQuantity: d.quantity,
+          balanceAfter: nextStock,
+          estimatedCost: d.estimatedCost,
+          reason: `Estorno: encomenda ${target.orderNumber} (${target.customerName}) excluída`,
+          relatedOrderId: target.id,
+          relatedOrderNumber: target.orderNumber,
+        });
+        return { ...ing, currentStock: nextStock };
+      });
+
+      markDirty('ingredients');
+      setIngredients(nextIngredients);
+      recordStockMovements(movementsToLog);
+    }
+
     markDirty('partner_overrides');
     setOrders((prev) => prev.filter((o) => o.id !== id));
 
@@ -2434,6 +3335,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         case 'ingredients':
           if (isAdminRoute && Array.isArray(data)) setIngredients(data as Ingredient[]);
           break;
+        case 'stock_movements':
+          if (isAdminRoute && Array.isArray(data)) setStockMovements(data as StockMovement[]);
+          break;
+        case 'inventory_sessions':
+          if (isAdminRoute && Array.isArray(data)) setInventorySessions(data as InventorySession[]);
+          break;
         case 'recipes':
           if (isAdminRoute && Array.isArray(data)) setRecipes(data as Recipe[]);
           break;
@@ -3050,13 +3957,20 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         updateCustomOption,
         deleteCustomOption,
         ingredients,
+        stockMovements,
+        inventorySessions,
         addIngredient,
         updateIngredient,
         deleteIngredient,
         adjustStock,
         consumeStockBatch,
         applyPurchaseToStock,
+        reconcilePurchaseStockEdit,
         revertPurchaseFromStock,
+        registerReadyProductionBatch,
+        registerStockWaste,
+        revertStockMovement,
+        applyInventoryCount,
         recipes,
         saveRecipe,
         deleteRecipe,

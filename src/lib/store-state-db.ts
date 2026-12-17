@@ -29,7 +29,9 @@ export type PrivateStateKey =
   | 'production_tasks'
   | 'partner_overrides'
   | 'partner_events'
-  | 'customers';
+  | 'customers'
+  | 'stock_movements'
+  | 'inventory_sessions';
 
 export type StoreStateKey = PublicStateKey | PrivateStateKey;
 export type StoreStateScope = 'public' | 'private';
@@ -47,6 +49,10 @@ export interface PartnerOrderOverride {
   depositPaid?: boolean;
   remainingPaid?: boolean;
   editedManually?: boolean;
+  stockDeducted?: boolean;
+  stockDeductedAt?: string;
+  stockDeductedItems?: Order['stockDeductedItems'];
+  stockMissingRecipes?: Order['stockMissingRecipes'];
   /** Snapshot completo quando o pedido do parceiro foi editado manualmente */
   manualOrder?: Order;
 }
@@ -87,6 +93,8 @@ export const STATE_KEY_SCOPE: Record<StoreStateKey, StoreStateScope> = {
   partner_overrides: 'private',
   partner_events: 'private',
   customers: 'private',
+  stock_movements: 'private',
+  inventory_sessions: 'private',
 };
 
 export interface PublicStoreSettings {
@@ -171,6 +179,10 @@ export function extractPartnerOverride(order: Order): PartnerOrderOverride {
       depositPaid: order.depositPaid,
       remainingPaid: order.remainingPaid,
       editedManually: true,
+      stockDeducted: order.stockDeducted,
+      stockDeductedAt: order.stockDeductedAt,
+      stockDeductedItems: order.stockDeductedItems,
+      stockMissingRecipes: order.stockMissingRecipes,
       manualOrder: order,
     };
   }
@@ -187,6 +199,10 @@ export function extractPartnerOverride(order: Order): PartnerOrderOverride {
     depositPaid: order.depositPaid,
     remainingPaid: order.remainingPaid,
     editedManually: false,
+    stockDeducted: order.stockDeducted,
+    stockDeductedAt: order.stockDeductedAt,
+    stockDeductedItems: order.stockDeductedItems,
+    stockMissingRecipes: order.stockMissingRecipes,
   };
 }
 

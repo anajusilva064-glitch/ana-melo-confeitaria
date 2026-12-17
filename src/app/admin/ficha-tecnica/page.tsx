@@ -4,6 +4,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Ingredient, Recipe, RecipeCategory, RecipeIngredientItem } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 import {
   Plus,
   Trash2,
@@ -295,9 +296,18 @@ export default function AdminFichaTecnicaPage() {
   const [draftIngredients, setDraftIngredients] = useState<RecipeIngredientItem[]>([]);
   const [draftPackaging, setDraftPackaging] = useState<RecipeIngredientItem[]>([]);
   const [draftNotes, setDraftNotes] = useState('');
+  const [openPickerTarget, setOpenPickerTarget] = useState<'ingredients' | 'packaging' | null>(null);
+  const [pickerSearch, setPickerSearch] = useState('');
 
   // Modal Nova Receita Livre
   const [isNewRecipeModalOpen, setIsNewRecipeModalOpen] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    variant: ConfirmDialogVariant;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [newRecipeName, setNewRecipeName] = useState('');
   const [newRecipeCategory, setNewRecipeCategory] = useState<RecipeCategory>('custom');
   const [newRecipeYield, setNewRecipeYield] = useState('25');
@@ -444,30 +454,38 @@ export default function AdminFichaTecnicaPage() {
       .sort((a, b) => b.batchCost - a.batchCost);
   }, [selectedSavedRecipe, viewMetrics, ingredientsMap]);
 
-  const handleAddRow = (target: 'ingredients' | 'packaging') => {
+  const handleTogglePicker = (target: 'ingredients' | 'packaging') => {
     if (ingredients.length === 0) {
       showToast('Cadastre pelo menos 1 insumo na aba Estoque primeiro.');
       return;
     }
-    const existingIds = new Set(
-      (target === 'ingredients' ? draftIngredients : draftPackaging).map((r) => r.ingredientId)
-    );
-    const preferred =
-      target === 'packaging'
-        ? ingredients.find((i) => i.unit === 'un' && !existingIds.has(i.id)) ||
-          ingredients.find((i) => !existingIds.has(i.id)) ||
-          ingredients[0]
-        : ingredients.find((i) => i.unit !== 'un' && !existingIds.has(i.id)) ||
-          ingredients.find((i) => !existingIds.has(i.id)) ||
-          ingredients[0];
-
-    const defaultQty = preferred.unit === 'un' ? (selectedEntry?.isSweet ? draftYield : 1) : 100;
-
-    if (target === 'ingredients') {
-      setDraftIngredients((prev) => [...prev, { ingredientId: preferred.id, quantity: defaultQty }]);
+    if (openPickerTarget === target) {
+      setOpenPickerTarget(null);
+      setPickerSearch('');
     } else {
-      setDraftPackaging((prev) => [...prev, { ingredientId: preferred.id, quantity: defaultQty }]);
+      setOpenPickerTarget(target);
+      setPickerSearch('');
     }
+  };
+
+  const handlePickIngredientForRecipe = (
+    target: 'ingredients' | 'packaging',
+    ing: Ingredient
+  ) => {
+    const setter = target === 'ingredients' ? setDraftIngredients : setDraftPackaging;
+    setter((prev) => {
+      const existsIdx = prev.findIndex((r) => r.ingredientId === ing.id);
+      if (existsIdx >= 0) {
+        return prev.filter((_, i) => i !== existsIdx);
+      }
+      const defaultQty =
+        target === 'packaging' && ing.unit === 'un'
+          ? selectedEntry?.isSweet
+            ? draftYield
+            : 1
+          : 0;
+      return [...prev, { ingredientId: ing.id, quantity: defaultQty }];
+    });
   };
 
   const handleUpdateRow = (
@@ -518,15 +536,27 @@ export default function AdminFichaTecnicaPage() {
       updatedAt: new Date().toISOString(),
     });
     setIsEditing(false);
+    setOpenPickerTarget(null);
+    setPickerSearch('');
     showToast(`Receita de "${draftName.trim() || selectedEntry.name}" salva!`);
   };
 
   const handleDeleteCurrentRecipe = () => {
     if (!selectedEntry || !selectedSavedRecipe) return;
-    if (!confirm(`Excluir a receita cadastrada de "${selectedSavedRecipe.name}"?`)) return;
-    deleteRecipe(selectedEntry.id);
-    setIsEditing(false);
-    showToast('Receita removida.');
+    const entryId = selectedEntry.id;
+    const recipeName = selectedSavedRecipe.name;
+    setConfirmDialog({
+      title: `Excluir receita "${recipeName}"?`,
+      description: 'Os ingredientes e cálculos desta ficha técnica serão removidos.',
+      variant: 'danger',
+      confirmLabel: 'Excluir receita',
+      onConfirm: () => {
+        deleteRecipe(entryId);
+        setIsEditing(false);
+        setConfirmDialog(null);
+        showToast('Receita removida.');
+      },
+    });
   };
 
   const handleCreateCustomRecipe = (e: React.FormEvent) => {
@@ -651,20 +681,22 @@ export default function AdminFichaTecnicaPage() {
 
   const handleDeductSimulationFromStock = () => {
     if (simulationSummary.neededRows.length === 0) return;
-    if (
-      !confirm(
-        `Confirmar baixa no estoque de ${simulationSummary.neededRows.length} insumo(s) conforme esta produção?`
-      )
-    ) {
-      return;
-    }
-    consumeStockBatch(
-      simulationSummary.neededRows.map((r) => ({
-        ingredientId: r.ingredientId,
-        quantity: Math.round(r.neededQty * 100) / 100,
-      }))
-    );
-    showToast('Baixa aplicada no Estoque!');
+    const rowsToDeduct = simulationSummary.neededRows.map((r) => ({
+      ingredientId: r.ingredientId,
+      quantity: Math.round(r.neededQty * 100) / 100,
+    }));
+    setConfirmDialog({
+      title: `Dar baixa em ${rowsToDeduct.length} insumo(s)?`,
+      description:
+        'As quantidades calculadas nesta simulação de produção serão descontadas do Estoque atual.',
+      variant: 'primary',
+      confirmLabel: 'Confirmar baixa',
+      onConfirm: () => {
+        consumeStockBatch(rowsToDeduct);
+        setConfirmDialog(null);
+        showToast('Baixa aplicada no Estoque!');
+      },
+    });
   };
 
   const categoryStats = useMemo(() => {
@@ -688,95 +720,241 @@ export default function AdminFichaTecnicaPage() {
     target: 'ingredients' | 'packaging',
     rows: RecipeIngredientItem[],
     emptyHint: string
-  ) => (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-wider text-[#6E4F38]">{title}</span>
-        <button
-          type="button"
-          onClick={() => handleAddRow(target)}
-          className="px-2.5 py-1.5 rounded-lg bg-[#2E1609] hover:bg-[#4A2810] text-white text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>{target === 'ingredients' ? 'Adicionar Insumo' : 'Adicionar Embalagem'}</span>
-        </button>
-      </div>
+  ) => {
+    const isPickerOpen = openPickerTarget === target;
+    const selectedIds = new Set(rows.map((r) => r.ingredientId).filter(Boolean));
+    const q = pickerSearch
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .trim();
+    const pickerList = ingredients
+      .filter((ing) => {
+        if (!q) return true;
+        return ing.name
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .includes(q);
+      })
+      .sort((a, b) => {
+        // Prioriza unidades adequadas para embalagens no topo, depois ordem alfabética
+        if (target === 'packaging') {
+          const aUn = a.unit === 'un' ? 0 : 1;
+          const bUn = b.unit === 'un' ? 0 : 1;
+          if (aUn !== bUn) return aUn - bUn;
+        }
+        return a.name.localeCompare(b.name, 'pt-BR');
+      });
 
-      {rows.length === 0 ? (
-        <div className="p-3.5 rounded-xl border border-dashed border-[#D5BFA8] bg-[#FAF7F3]/70 text-center text-xs text-[#7A5A43]">
-          {emptyHint}
+    return (
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-[#6E4F38]">{title}</span>
+          <button
+            type="button"
+            onClick={() => handleTogglePicker(target)}
+            className={`px-3 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all ${
+              isPickerOpen
+                ? 'bg-[#EFE8DF] text-[#241208] border border-[#2E1609]/[0.14]'
+                : 'bg-[#241208] hover:bg-[#3A1E0E] text-white'
+            }`}
+          >
+            {isPickerOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />}
+            <span>
+              {isPickerOpen
+                ? 'Fechar lista'
+                : target === 'ingredients'
+                ? 'Adicionar Insumo'
+                : 'Adicionar Embalagem'}
+            </span>
+          </button>
         </div>
-      ) : (
-        <div className="space-y-2">
-          {rows.map((row, idx) => {
-            const ing = ingredientsMap.get(row.ingredientId);
-            const lineCost = ing ? (Number(row.quantity) || 0) * ing.costPerUnit : 0;
-            return (
-              <div
-                key={`${target}-${idx}`}
-                className={`p-2.5 rounded-xl border flex flex-col sm:flex-row sm:items-center gap-2 text-xs ${
-                  ing ? 'border-stone-200 bg-stone-50/70' : 'border-amber-300 bg-amber-50'
-                }`}
-              >
-                <div className="flex-1 min-w-0">
-                  <select
-                    value={ing ? row.ingredientId : ''}
-                    onChange={(e) => handleUpdateRow(target, idx, 'ingredientId', e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-stone-200 bg-white font-medium text-stone-800 text-xs focus:outline-hidden focus:border-[#2E1609]"
-                  >
-                    {!ing && <option value="">Insumo removido — selecione outro</option>}
-                    {ingredients.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} ({formatUnitCost(i.costPerUnit, i.unit)})
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
-                <div className="flex items-center justify-between sm:justify-end gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-stone-500">Qtd:</span>
-                    <input
-                      type="number"
-                      step="any"
-                      min="0"
-                      value={row.quantity}
-                      onChange={(e) =>
-                        handleUpdateRow(target, idx, 'quantity', parseFloat(e.target.value) || 0)
-                      }
-                      className="w-20 sm:w-24 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white font-bold text-stone-900 text-right focus:outline-hidden focus:border-[#2E1609]"
-                    />
-                    <span className="text-[11px] font-semibold text-stone-600 w-7">
-                      {ing?.unit || 'g'}
-                    </span>
-                  </div>
-
-                  <div className="w-20 text-right font-bold text-stone-900 tabular-nums">
-                    {formatCurrency(lineCost)}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveRow(target, idx)}
-                    className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
-                    title="Remover"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+        {/* Seletor pesquisável: o usuário escolhe exatamente quais insumos/embalagens adicionar (zero pré-seleção!) */}
+        {isPickerOpen && (
+          <div className="rounded-2xl bg-white border border-[#E5D5C3] shadow-[0_8px_24px_-12px_rgba(36,18,8,0.16)] overflow-hidden">
+            <div className="p-2.5 border-b border-[#2E1609]/[0.07] bg-[#FAF7F2]/80 flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#9A8472] absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder={
+                    target === 'ingredients'
+                      ? 'Buscar insumo no estoque (ex: Leite Condensado, Nutella...)'
+                      : 'Buscar embalagem (ex: Forminha, Caixa, Tampa...)'
+                  }
+                  value={pickerSearch}
+                  onChange={(e) => setPickerSearch(e.target.value)}
+                  className="w-full pl-8 pr-3 py-2 rounded-xl apple-input text-xs text-[#241208]"
+                />
               </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
+              {pickerSearch && (
+                <button
+                  type="button"
+                  onClick={() => setPickerSearch('')}
+                  className="p-1.5 rounded-lg text-[#8E7765] hover:text-[#241208] hover:bg-[#EFE8DF] cursor-pointer"
+                  title="Limpar busca"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="max-h-56 overflow-y-auto divide-y divide-[#2E1609]/[0.05]">
+              {pickerList.length === 0 ? (
+                <div className="p-4 text-center text-xs text-[#7A6353]">
+                  Nenhum item encontrado para &ldquo;{pickerSearch.trim()}&rdquo;.
+                </div>
+              ) : (
+                pickerList.map((ing) => {
+                  const isSelected = selectedIds.has(ing.id);
+                  return (
+                    <button
+                      key={`pick-${target}-${ing.id}`}
+                      type="button"
+                      onClick={() => handlePickIngredientForRecipe(target, ing)}
+                      className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-2.5 transition-colors cursor-pointer ${
+                        isSelected ? 'bg-[#FAF2E6]/85' : 'hover:bg-[#FAF7F2]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'bg-[#241208] border-[#241208] text-[#DDA96D]'
+                              : 'border-[#2E1609]/25 bg-white'
+                          }`}
+                        >
+                          {isSelected && <Check className="w-3 h-3" />}
+                        </span>
+                        <div className="min-w-0">
+                          <span className="font-semibold text-[#241208] text-xs block truncate">
+                            {ing.name}
+                          </span>
+                          <span className="text-[10.5px] text-[#7A6353] block tabular-nums">
+                            {formatUnitCost(ing.costPerUnit, ing.unit)} · Estoque:{' '}
+                            {ing.currentStock.toLocaleString('pt-BR')} {ing.unit}
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10.5px] font-semibold text-[#8A5A2B] shrink-0">
+                        {isSelected ? 'Adicionado' : '+ Selecionar'}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="px-3 py-2 bg-[#FAF7F2] border-t border-[#2E1609]/[0.07] flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-[#7A6353]">
+                {rows.length} item(ns) selecionado(s)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenPickerTarget(null);
+                  setPickerSearch('');
+                }}
+                className="px-3 py-1 rounded-full bg-[#241208] text-white font-semibold cursor-pointer"
+              >
+                Concluir seleção
+              </button>
+            </div>
+          </div>
+        )}
+
+        {rows.length === 0 ? (
+          <div className="p-3.5 rounded-xl border border-dashed border-[#D5BFA8] bg-[#FAF7F3]/70 text-center text-xs text-[#7A5A43]">
+            {emptyHint}
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {rows.map((row, idx) => {
+              const ing = ingredientsMap.get(row.ingredientId);
+              const lineCost = ing ? (Number(row.quantity) || 0) * ing.costPerUnit : 0;
+              return (
+                <div
+                  key={`${target}-${row.ingredientId || idx}`}
+                  className={`p-2.5 rounded-xl border flex flex-col sm:flex-row sm:items-center gap-2 text-xs ${
+                    ing ? 'border-stone-200 bg-stone-50/70' : 'border-amber-300 bg-amber-50'
+                  }`}
+                >
+                  <div className="flex-1 min-w-0">
+                    <select
+                      value={ing ? row.ingredientId : ''}
+                      onChange={(e) => handleUpdateRow(target, idx, 'ingredientId', e.target.value)}
+                      className="w-full px-3 py-2 rounded-lg border border-stone-200 bg-white font-medium text-stone-800 text-xs focus:outline-hidden focus:border-[#2E1609]"
+                    >
+                      <option value="" disabled>
+                        {row.ingredientId && !ing
+                          ? 'Insumo removido — selecione outro'
+                          : 'Selecione um insumo...'}
+                      </option>
+                      {ingredients.map((i) => (
+                        <option key={i.id} value={i.id}>
+                          {i.name} ({formatUnitCost(i.costPerUnit, i.unit)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between sm:justify-end gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] text-stone-500">Qtd:</span>
+                      <input
+                        type="number"
+                        step="any"
+                        min="0"
+                        placeholder="0"
+                        value={row.quantity === 0 ? '' : row.quantity}
+                        onChange={(e) =>
+                          handleUpdateRow(target, idx, 'quantity', parseFloat(e.target.value) || 0)
+                        }
+                        className="w-20 sm:w-24 px-2.5 py-1.5 rounded-lg border border-stone-200 bg-white font-bold text-stone-900 text-right focus:outline-hidden focus:border-[#2E1609] tabular-nums"
+                      />
+                      <span className="text-[11px] font-semibold text-stone-600 w-7">
+                        {ing?.unit || 'g'}
+                      </span>
+                    </div>
+
+                    <div className="w-20 text-right font-bold text-stone-900 tabular-nums">
+                      {formatCurrency(lineCost)}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveRow(target, idx)}
+                      className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      title="Remover"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-5">
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl bg-[#2E1609] text-white shadow-lg text-xs font-medium">
-          {toast}
+        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
+          <span>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="text-white/60 hover:text-white cursor-pointer"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -2007,6 +2185,16 @@ export default function AdminFichaTecnicaPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        variant={confirmDialog?.variant || 'danger'}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description}
+        confirmLabel={confirmDialog?.confirmLabel || 'Confirmar'}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

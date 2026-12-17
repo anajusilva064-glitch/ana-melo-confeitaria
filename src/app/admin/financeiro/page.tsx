@@ -24,6 +24,7 @@ import {
   splitInstallmentAmounts,
 } from '@/lib/utils';
 import { compressImageFile } from '@/lib/image-upload';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -211,6 +212,7 @@ export default function AdminFinanceiroPage() {
     deleteTransactionsBatch,
     applyPurchaseToStock,
     revertPurchaseFromStock,
+    reconcilePurchaseStockEdit,
     markOrderPaymentStatus,
     markOrderDepositPaid,
     markOrderRemainingPaid,
@@ -293,6 +295,19 @@ export default function AdminFinanceiroPage() {
 
   // Visualizador de Foto da Notinha
   const [viewingReceipt, setViewingReceipt] = useState<{ title: string; imageUrl: string } | null>(null);
+
+  // Dialogs Cupertino (substituem confirm/alert nativos do navegador)
+  const [deleteTxDialog, setDeleteTxDialog] = useState<{
+    tx: FinancialTransaction;
+    siblings: FinancialTransaction[];
+    scope: 'single' | 'all';
+    revertStock: boolean;
+  } | null>(null);
+  const [payInvoiceDialog, setPayInvoiceDialog] = useState<{
+    group: FutureInvoiceGroup;
+    paidAt: string;
+  } | null>(null);
+  const [undoPayoutDialog, setUndoPayoutDialog] = useState<PartnerPayoutGroup | null>(null);
 
   // Modal de Saque do Parceiro (seleção livre de encomendas pendentes)
   const [isPayoutModalOpen, setIsPayoutModalOpen] = useState(false);
@@ -961,8 +976,16 @@ export default function AdminFinanceiroPage() {
     setTxCardName(t.cardName || creditCardDefaultName);
     setTxNotes(t.notes || '');
     setTxReceiptUrl(t.receiptImageUrl || '');
-    setTxStockItems(t.stockItems || []);
-    setAmountEditedManually(true);
+    const clonedStockItems = (t.stockItems || []).map((item) => ({ ...item }));
+    setTxStockItems(clonedStockItems);
+    const clonedStockSum = roundMoney(
+      clonedStockItems.reduce((sum, item) => sum + (Number(item.totalCost) || 0), 0)
+    );
+    const isSingleInstallmentMatched =
+      (!t.installmentTotal || t.installmentTotal <= 1) &&
+      clonedStockItems.length > 0 &&
+      Math.abs(clonedStockSum - t.amount) < 0.01;
+    setAmountEditedManually(!isSingleInstallmentMatched);
     resetStockDraft();
     setIsTxModalOpen(true);
   };
@@ -1005,8 +1028,8 @@ export default function AdminFinanceiroPage() {
     // Se o usuário preencheu um novo insumo no mini-formulário "+" e clicou direto em Salvar, inclui automaticamente!
     const effectiveStockItems: TransactionStockItem[] = [...txStockItems];
     if (
-      !editingTx &&
-      isStockCategory &&
+      txType === 'expense' &&
+      (isStockCategory || txStockItems.length > 0) &&
       isNewIngredientFormOpen &&
       newIngName.trim().length > 0
     ) {
@@ -1070,6 +1093,21 @@ export default function AdminFinanceiroPage() {
       txDueDate || calculateCreditCardFirstDueDate(purchaseYmd, creditCardClosingDay, creditCardDueDay);
 
     if (editingTx) {
+      const previousStockItems = editingTx.stockItems || [];
+      const nextStockItems = txType === 'expense' ? effectiveStockItems : [];
+      let resolvedEditedStockItems: TransactionStockItem[] | undefined =
+        previousStockItems.length > 0 ? previousStockItems : undefined;
+      let stockToastNote = '';
+
+      if (previousStockItems.length > 0 || nextStockItems.length > 0) {
+        const reconciled = reconcilePurchaseStockEdit(previousStockItems, nextStockItems);
+        resolvedEditedStockItems = reconciled.length > 0 ? reconciled : undefined;
+        stockToastNote =
+          reconciled.length > 0
+            ? ' e Estoque ajustado pela diferença!'
+            : ' e itens estornados do Estoque!';
+      }
+
       updateTransaction(editingTx.id, {
         type: txType,
         category: txCategory,
@@ -1084,10 +1122,11 @@ export default function AdminFinanceiroPage() {
         paymentMethod: txPaymentMethod,
         notes: txNotes.trim() || undefined,
         receiptImageUrl: txReceiptUrl || undefined,
+        stockItems: resolvedEditedStockItems,
       });
       setIsTxModalOpen(false);
       setEditingTx(null);
-      showToast('Lançamento atualizado!');
+      showToast(stockToastNote ? `Lançamento atualizado${stockToastNote}` : 'Lançamento atualizado!');
       return;
     }
 
@@ -1175,18 +1214,17 @@ export default function AdminFinanceiroPage() {
   };
 
   const handlePayInvoiceGroup = (group: FutureInvoiceGroup) => {
+    if (group.transactions.length === 0) return;
+    setPayInvoiceDialog({ group, paidAt: todayStr });
+  };
+
+  const confirmPayInvoiceGroup = () => {
+    if (!payInvoiceDialog) return;
+    const { group, paidAt } = payInvoiceDialog;
     const ids = group.transactions.map((t) => t.id);
-    if (ids.length === 0) return;
-    if (
-      !confirm(
-        `Confirmar pagamento da fatura de ${group.label} (${ids.length} item(ns) · ${formatCurrency(
-          group.totalAmount
-        )}) com data de hoje (${formatDate(todayStr)})?\n\nO valor será descontado do seu Saldo em Caixa agora.`
-      )
-    ) {
-      return;
-    }
-    const affected = settleTransactions(ids, { paid: true, paidAt: todayStr });
+    const effectivePaidAt = paidAt || todayStr;
+    const affected = settleTransactions(ids, { paid: true, paidAt: effectivePaidAt });
+    setPayInvoiceDialog(null);
     if (affected > 0) {
       showToast(
         `Fatura de ${group.label} paga! ${affected} lançamento(s) descontados do caixa (${formatCurrency(
@@ -1211,38 +1249,41 @@ export default function AdminFinanceiroPage() {
       ? transactions.filter((other) => other.installmentGroupId === t.installmentGroupId)
       : [t];
 
-    let targets: FinancialTransaction[] = [t];
+    setDeleteTxDialog({
+      tx: t,
+      siblings: groupSiblings,
+      scope: groupSiblings.length > 1 ? 'all' : 'single',
+      revertStock: true,
+    });
+  };
 
-    if (groupSiblings.length > 1) {
-      const deleteAll = confirm(
-        `"${t.description}" faz parte de um parcelamento (${groupSiblings.length} parcelas).\n\nClique em OK para excluir TODAS as ${groupSiblings.length} parcelas, ou Cancelar para escolher excluir só esta parcela.`
-      );
-      if (deleteAll) {
-        targets = groupSiblings;
-      } else {
-        if (!confirm(`Excluir apenas "${t.description}"?`)) return;
-      }
-    } else {
-      if (!confirm(`Excluir "${t.description}"?`)) return;
-    }
-
+  const confirmDeleteTx = () => {
+    if (!deleteTxDialog) return;
+    const { tx, siblings, scope: deleteScope, revertStock } = deleteTxDialog;
+    const targets = deleteScope === 'all' && siblings.length > 1 ? siblings : [tx];
     const linkedStockItems = targets.flatMap((item) => item.stockItems || []);
-    if (linkedStockItems.length > 0) {
-      const shouldRevertStock = confirm(
-        `Esta compra deu entrada em ${linkedStockItems.length} item(ns) no Estoque.\n\nDeseja também estornar (subtrair) essas quantidades do Estoque?`
-      );
-      if (shouldRevertStock) {
-        revertPurchaseFromStock(linkedStockItems);
-      }
+
+    if (revertStock && linkedStockItems.length > 0) {
+      revertPurchaseFromStock(linkedStockItems);
     }
 
     if (targets.length > 1) {
       deleteTransactionsBatch(targets.map((item) => item.id));
-      showToast(`${targets.length} parcelas excluídas.`);
+      showToast(
+        revertStock && linkedStockItems.length > 0
+          ? `${targets.length} parcelas excluídas e itens estornados do Estoque.`
+          : `${targets.length} parcelas excluídas.`
+      );
     } else {
-      deleteTransaction(t.id);
-      showToast('Lançamento excluído.');
+      deleteTransaction(tx.id);
+      showToast(
+        revertStock && linkedStockItems.length > 0
+          ? 'Lançamento excluído e itens estornados do Estoque.'
+          : 'Lançamento excluído.'
+      );
     }
+
+    setDeleteTxDialog(null);
   };
 
   // Modal de Saque do Parceiro
@@ -1308,16 +1349,13 @@ export default function AdminFinanceiroPage() {
   };
 
   const handleUndoPayoutGroup = (group: PartnerPayoutGroup) => {
-    if (
-      !confirm(
-        `Desfazer "${group.label}" (${group.orderIds.length} encomenda(s) · ${formatCurrency(
-          group.totalAmount
-        )})? Elas voltarão para pendentes de saque.`
-      )
-    ) {
-      return;
-    }
-    const affected = settlePartnerOrders(group.orderIds, { paid: false });
+    setUndoPayoutDialog(group);
+  };
+
+  const confirmUndoPayoutGroup = () => {
+    if (!undoPayoutDialog) return;
+    const affected = settlePartnerOrders(undoPayoutDialog.orderIds, { paid: false });
+    setUndoPayoutDialog(null);
     if (affected > 0) {
       showToast(`${affected} encomenda(s) voltaram para pendentes de saque.`);
     }
@@ -1422,15 +1460,25 @@ export default function AdminFinanceiroPage() {
   return (
     <div className="space-y-6">
       {toastMsg && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 sm:right-6 z-50 max-w-sm px-4 py-3 rounded-2xl bg-[#241208] text-[#FAF7F2] border border-white/10 shadow-xl text-xs font-medium flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
-          <span>{toastMsg}</span>
+        <div className="apple-toast fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
+            <span className="leading-snug">{toastMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Cabeçalho Enxuto Cupertino Quiet Glass */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
-        <div className="flex items-center gap-2.5 flex-wrap">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
           <h1 className="text-2xl sm:text-[30px] font-semibold text-[#241208] tracking-[-0.03em] mr-1">
             Financeiro
           </h1>
@@ -1445,7 +1493,7 @@ export default function AdminFinanceiroPage() {
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="px-2.5 text-xs font-semibold text-[#241208] min-w-[122px] text-center whitespace-nowrap">
+            <span className="px-2 text-xs font-semibold text-[#241208] min-w-[112px] sm:min-w-[122px] text-center whitespace-nowrap">
               {MONTH_NAMES[selectedMonth]} {selectedYear}
             </span>
             <button
@@ -1491,7 +1539,7 @@ export default function AdminFinanceiroPage() {
         </div>
 
         {/* Ações Enxutas: Popover Utilitários (Quiet Glass) + Único CTA Principal Sóbrio */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 w-full md:w-auto justify-between md:justify-end">
           <div className="relative">
             <button
               type="button"
@@ -1509,7 +1557,7 @@ export default function AdminFinanceiroPage() {
                   className="fixed inset-0 z-30"
                   onClick={() => setIsActionsMenuOpen(false)}
                 />
-                <div className="apple-popover absolute right-0 mt-2 w-64 rounded-[20px] p-1.5 z-40 space-y-0.5 text-xs">
+                <div className="apple-popover absolute left-0 md:left-auto md:right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-[20px] p-1.5 z-40 space-y-0.5 text-xs">
                   <button
                     type="button"
                     onClick={() => {
@@ -1618,15 +1666,15 @@ export default function AdminFinanceiroPage() {
             </p>
           </div>
 
-          {/* 3 Cápsulas Translúcidas Escuras */}
-          <div className="grid grid-cols-3 gap-2.5 sm:gap-3 lg:min-w-[430px]">
+          {/* 3 Cápsulas Translúcidas Escuras (responsivo no celular sem espremer valores) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 lg:min-w-[430px]">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('realized');
                 setCategoryFilter(null);
               }}
-              className="text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] transition-colors cursor-pointer space-y-1"
+              className="text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] transition-colors cursor-pointer space-y-1 min-w-0"
             >
               <span className="text-[10px] uppercase tracking-[0.08em] text-[#C8B19C] block">
                 Entrou
@@ -1645,7 +1693,7 @@ export default function AdminFinanceiroPage() {
                 setActiveTab('expenses');
                 setCategoryFilter(null);
               }}
-              className="text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] transition-colors cursor-pointer space-y-1"
+              className="text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-white/[0.08] transition-colors cursor-pointer space-y-1 min-w-0"
             >
               <span className="text-[10px] uppercase tracking-[0.08em] text-[#C8B19C] block">
                 Saídas pagas
@@ -1664,7 +1712,7 @@ export default function AdminFinanceiroPage() {
                 setActiveTab('future');
                 setCategoryFilter(null);
               }}
-              className="text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-[#DDA96D]/25 transition-colors cursor-pointer space-y-1"
+              className="col-span-2 sm:col-span-1 text-left p-3 sm:p-3.5 rounded-2xl bg-white/[0.06] hover:bg-white/[0.1] border border-[#DDA96D]/25 transition-colors cursor-pointer space-y-1 min-w-0"
             >
               <span className="text-[10px] uppercase tracking-[0.08em] text-[#DDA96D] block">
                 No crédito
@@ -2495,8 +2543,14 @@ export default function AdminFinanceiroPage() {
 
       {/* ======================= MODAL: SOLICITAR / REGISTRAR SAQUE DO PARCEIRO ======================= */}
       {isPayoutModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#160B05]/55 backdrop-blur-sm">
-          <div className="w-full max-w-2xl bg-white rounded-[28px] shadow-2xl border border-[#2E1609]/[0.08] overflow-hidden max-h-[90vh] flex flex-col">
+        <div
+          className="apple-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#140A05]/50 backdrop-blur-md"
+          onClick={() => setIsPayoutModalOpen(false)}
+        >
+          <div
+            className="apple-modal-panel w-full max-w-2xl bg-[#FFFDFA] rounded-t-[28px] sm:rounded-[28px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[92dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] flex items-center justify-between gap-3 shrink-0">
               <div>
                 <h2 className="text-base font-semibold text-[#241208]">
@@ -2710,11 +2764,11 @@ export default function AdminFinanceiroPage() {
       {/* ======================= MODAL: REGISTRAR / EDITAR COMPRA, SAÍDA OU ENTRADA ======================= */}
       {isTxModalOpen && (
         <div
-          className="apple-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#140A05]/50 backdrop-blur-md"
+          className="apple-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#140A05]/50 backdrop-blur-md"
           onClick={() => setIsTxModalOpen(false)}
         >
           <div
-            className="apple-modal-panel w-full max-w-xl bg-[#FFFDFA] rounded-[28px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[92vh] flex flex-col"
+            className="apple-modal-panel w-full max-w-xl bg-[#FFFDFA] rounded-t-[28px] sm:rounded-[28px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[92dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-6 py-4 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] flex items-center justify-between shrink-0">
@@ -2726,9 +2780,13 @@ export default function AdminFinanceiroPage() {
                     ? 'Novo Lançamento'
                     : 'Nova Entrada'}
                 </h3>
-                {!editingTx && txType === 'expense' && (
+                {txType === 'expense' && (
                   <p className="text-[11px] text-[#7A6353]">
-                    {isStockCategory
+                    {editingTx
+                      ? isStockCategory || txStockItems.length > 0
+                        ? 'Você pode corrigir valores, quantidades ou insumos — o Estoque ajusta apenas a diferença.'
+                        : 'Ajuste os dados deste lançamento e salve as alterações.'
+                      : isStockCategory
                       ? 'Os itens informados entram direto no Estoque e atualizam o custo da Ficha Técnica.'
                       : 'Registre a saída em segundos — compras no crédito vão direto para Faturas Futuras.'}
                   </p>
@@ -2805,8 +2863,8 @@ export default function AdminFinanceiroPage() {
                 </div>
               </div>
 
-              {/* 2. SEÇÃO DIRETA DE ESTOQUE (SEMPRE ATIVA para Insumos & Mercado e Embalagens — ZERO checkbox opcional!) */}
-              {isStockCategory && !editingTx && (
+              {/* 2. SEÇÃO DIRETA DE ESTOQUE (SEMPRE ATIVA para Insumos & Mercado e Embalagens — inclusive ao editar!) */}
+              {txType === 'expense' && (isStockCategory || txStockItems.length > 0) && (
                 <div className="p-4 rounded-2xl bg-[#FAF7F2] border border-[#E5D5C3] space-y-3">
                   {/* Cabeçalho + Ações: Botão Expandir Lista Completa + Botão "+" Novo Insumo */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2816,10 +2874,14 @@ export default function AdminFinanceiroPage() {
                       </div>
                       <div className="min-w-0">
                         <span className="font-semibold text-[#241208] block leading-tight">
-                          Itens comprados (entram no Estoque)
+                          {editingTx
+                            ? 'Itens comprados (ajusta diferença no Estoque)'
+                            : 'Itens comprados (entram no Estoque)'}
                         </span>
                         <span className="text-[10.5px] text-[#7A6353] block">
-                          Selecione da lista ou clique em <strong>+</strong> para cadastrar algo novo na hora.
+                          {editingTx
+                            ? 'Corrija quantidades, preços, remova ou adicione novos insumos — só a diferença é aplicada.'
+                            : <>Selecione da lista ou clique em <strong>+</strong> para cadastrar algo novo na hora.</>}
                         </span>
                       </div>
                     </div>
@@ -3184,7 +3246,7 @@ export default function AdminFinanceiroPage() {
                               </button>
                             </div>
 
-                            <div className="grid grid-cols-3 gap-2 items-end">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 items-end">
                               <div>
                                 <label className="block text-[9.5px] font-semibold text-[#7A6353] mb-0.5">
                                   Qtd comprada
@@ -3199,7 +3261,7 @@ export default function AdminFinanceiroPage() {
                                       packagesCount: parseFloat(e.target.value) || 1,
                                     })
                                   }
-                                  className="w-full px-2 py-1.5 rounded-lg apple-input text-xs font-semibold tabular-nums"
+                                  className="w-full px-2.5 py-2 rounded-lg apple-input text-xs font-semibold tabular-nums"
                                 />
                               </div>
 
@@ -3217,12 +3279,12 @@ export default function AdminFinanceiroPage() {
                                       packageCost: parseFloat(e.target.value) || 0,
                                     })
                                   }
-                                  className="w-full px-2 py-1.5 rounded-lg apple-input text-xs font-semibold tabular-nums"
+                                  className="w-full px-2.5 py-2 rounded-lg apple-input text-xs font-semibold tabular-nums"
                                 />
                               </div>
 
-                              <div className="text-right pb-1">
-                                <span className="text-[10px] text-emerald-700 font-semibold block tabular-nums">
+                              <div className="col-span-2 sm:col-span-1 flex sm:block items-center justify-between sm:text-right pt-1 sm:pt-0 sm:pb-1 border-t sm:border-t-0 border-[#2E1609]/[0.06]">
+                                <span className="text-[10.5px] text-emerald-700 font-semibold block tabular-nums">
                                   +{si.totalQuantity.toLocaleString('pt-BR')} {si.unit}
                                 </span>
                                 <span className="text-xs font-semibold text-[#241208] tabular-nums">
@@ -3239,11 +3301,13 @@ export default function AdminFinanceiroPage() {
               )}
 
               {/* 3. Valor Total + Data */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="font-semibold text-[#241208]">Valor Total (R$) *</label>
-                    {txStockItems.length > 0 && stockItemsSubtotal > 0 && amountEditedManually && (
+                    {txStockItems.length > 0 &&
+                      stockItemsSubtotal > 0 &&
+                      (amountEditedManually || Math.abs(stockItemsSubtotal - parseMoneyInput(txAmount)) > 0.005) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3408,7 +3472,7 @@ export default function AdminFinanceiroPage() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">
-                    {isStockCategory && !editingTx
+                    {isStockCategory || txStockItems.length > 0
                       ? 'Descrição (opcional)'
                       : 'O que foi comprado / recebido? *'}
                   </label>
@@ -3524,11 +3588,11 @@ export default function AdminFinanceiroPage() {
       {/* ======================= MODAL: CONFIGURAR MARCO ZERO & CARTÃO DE CRÉDITO ======================= */}
       {isMarcoZeroModalOpen && (
         <div
-          className="apple-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#140A05]/50 backdrop-blur-md"
+          className="apple-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#140A05]/50 backdrop-blur-md"
           onClick={() => setIsMarcoZeroModalOpen(false)}
         >
           <div
-            className="apple-modal-panel w-full max-w-md bg-[#FFFDFA] rounded-[26px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[90vh] flex flex-col"
+            className="apple-modal-panel w-full max-w-md bg-[#FFFDFA] rounded-t-[26px] sm:rounded-[26px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[90dvh] flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] flex items-center justify-between shrink-0">
@@ -3714,6 +3778,149 @@ export default function AdminFinanceiroPage() {
           </div>
         </div>
       )}
+
+      {/* ======================= DIALOGS CUPERTINO (SUBSTITUEM CONFIRM NATIVO) ======================= */}
+      {(() => {
+        if (!deleteTxDialog) return null;
+        const { tx, siblings, scope: deleteScope, revertStock } = deleteTxDialog;
+        const targets = deleteScope === 'all' && siblings.length > 1 ? siblings : [tx];
+        const linkedStockItems = targets.flatMap((item) => item.stockItems || []);
+        const totalToDelete = roundMoney(targets.reduce((acc, item) => acc + item.amount, 0));
+
+        return (
+          <ConfirmDialog
+            open={true}
+            variant="danger"
+            title={
+              targets.length > 1
+                ? `Excluir ${targets.length} parcelas?`
+                : 'Excluir lançamento?'
+            }
+            description={`"${tx.description}" · ${formatCurrency(totalToDelete)}. Esta ação não pode ser desfeita.`}
+            confirmLabel={
+              targets.length > 1 ? `Excluir ${targets.length} parcelas` : 'Excluir lançamento'
+            }
+            onConfirm={confirmDeleteTx}
+            onCancel={() => setDeleteTxDialog(null)}
+          >
+            {siblings.length > 1 && (
+              <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] space-y-2">
+                <span className="text-[11px] font-semibold text-[#241208] block">
+                  Este lançamento faz parte de um parcelamento ({siblings.length} parcelas)
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteTxDialog((prev) => (prev ? { ...prev, scope: 'all' } : null))
+                    }
+                    className={`px-3 py-2 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                      deleteScope === 'all'
+                        ? 'bg-[#241208] text-white border-[#241208]'
+                        : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                    }`}
+                  >
+                    Todas ({siblings.length}x)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDeleteTxDialog((prev) => (prev ? { ...prev, scope: 'single' } : null))
+                    }
+                    className={`px-3 py-2 rounded-xl text-[11px] font-semibold border transition-all cursor-pointer ${
+                      deleteScope === 'single'
+                        ? 'bg-[#241208] text-white border-[#241208]'
+                        : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                    }`}
+                  >
+                    Só esta parcela
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {linkedStockItems.length > 0 && (
+              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#FAF2E6]/85 border border-[#E8D4BA] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={revertStock}
+                  onChange={(e) =>
+                    setDeleteTxDialog((prev) =>
+                      prev ? { ...prev, revertStock: e.target.checked } : null
+                    )
+                  }
+                  className="mt-0.5 w-4 h-4 accent-[#241208] rounded cursor-pointer shrink-0"
+                />
+                <div className="min-w-0 space-y-1">
+                  <span className="font-semibold text-[#241208] block leading-tight">
+                    Estornar também os {linkedStockItems.length} item(ns) do Estoque
+                  </span>
+                  <span className="text-[11px] text-[#6E5949] block leading-snug">
+                    {linkedStockItems
+                      .slice(0, 3)
+                      .map(
+                        (s) =>
+                          `${s.name} (-${s.totalQuantity.toLocaleString('pt-BR')}${s.unit})`
+                      )
+                      .join(' · ')}
+                    {linkedStockItems.length > 3
+                      ? ` e +${linkedStockItems.length - 3} item(ns)`
+                      : ''}
+                  </span>
+                </div>
+              </label>
+            )}
+          </ConfirmDialog>
+        );
+      })()}
+
+      <ConfirmDialog
+        open={Boolean(payInvoiceDialog)}
+        variant="primary"
+        title={payInvoiceDialog ? `Pagar fatura de ${payInvoiceDialog.group.label}?` : ''}
+        description={
+          payInvoiceDialog
+            ? `${payInvoiceDialog.group.transactions.length} lançamento(s) totalizando ${formatCurrency(
+                payInvoiceDialog.group.totalAmount
+              )}. O valor será descontado do seu Saldo em Caixa na data escolhida.`
+            : undefined
+        }
+        confirmLabel="Confirmar pagamento"
+        onConfirm={confirmPayInvoiceGroup}
+        onCancel={() => setPayInvoiceDialog(null)}
+      >
+        {payInvoiceDialog && (
+          <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] space-y-1.5">
+            <label className="block text-[11px] font-semibold text-[#241208]">
+              Data do pagamento da fatura
+            </label>
+            <input
+              type="date"
+              value={payInvoiceDialog.paidAt}
+              onChange={(e) =>
+                setPayInvoiceDialog((prev) => (prev ? { ...prev, paidAt: e.target.value } : null))
+              }
+              className="w-full px-3 py-2 rounded-xl apple-input text-xs text-[#241208]"
+            />
+          </div>
+        )}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={Boolean(undoPayoutDialog)}
+        variant="warning"
+        title={undoPayoutDialog ? `Desfazer "${undoPayoutDialog.label}"?` : ''}
+        description={
+          undoPayoutDialog
+            ? `${undoPayoutDialog.orderIds.length} encomenda(s) (${formatCurrency(
+                undoPayoutDialog.totalAmount
+              )}) voltarão para pendentes de saque.`
+            : undefined
+        }
+        confirmLabel="Sim, desfazer saque"
+        onConfirm={confirmUndoPayoutGroup}
+        onCancel={() => setUndoPayoutDialog(null)}
+      />
     </div>
   );
 }

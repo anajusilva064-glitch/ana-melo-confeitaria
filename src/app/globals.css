@@ -168,6 +168,17 @@ button:active:not(:disabled) {
   animation: appleScaleIn 260ms var(--apple-ease) both;
 }
 
+.apple-toast {
+  background: rgba(28, 14, 7, 0.92);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  border: 1px solid rgba(221, 169, 109, 0.24);
+  box-shadow:
+    0 12px 32px -8px rgba(20, 10, 5, 0.42),
+    inset 0 1px 0 rgba(255, 240, 220, 0.1);
+  animation: appleScaleIn 240ms var(--apple-ease) both;
+}
+
 @keyframes appleFadeIn {
   from {
     opacity: 0;

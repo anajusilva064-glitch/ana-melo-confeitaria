@@ -174,24 +174,24 @@ export default function AdminDashboardPage() {
         )}
       </div>
 
-      {/* 4 Bento KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
+      {/* 4 Bento KPI Cards (responsivos + destaque Espresso & Ouro no Caixa) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 sm:gap-4">
         <Link
           href="/admin/financeiro"
-          className="group p-4 sm:p-5 rounded-[22px] apple-card apple-card-hover block space-y-2.5"
+          className="group p-4 sm:p-5 rounded-[22px] apple-hero-espresso text-white apple-card-hover block space-y-2.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[#7A6353]">Caixa do mês</span>
-            <ArrowUpRight className="w-3.5 h-3.5 text-[#B59F8B] group-hover:text-[#9B6B36] transition-colors" />
+            <span className="text-xs font-medium text-[#DDA96D]">Caixa do mês</span>
+            <ArrowUpRight className="w-3.5 h-3.5 text-[#DDA96D]/75 group-hover:text-[#DDA96D] transition-colors" />
           </div>
           <span
-            className={`text-xl sm:text-[26px] font-semibold tracking-[-0.03em] tabular-nums block leading-none ${
-              netProfit >= 0 ? 'text-[#241208]' : 'text-rose-700'
+            className={`text-2xl sm:text-[26px] font-semibold tracking-[-0.03em] tabular-nums block leading-none ${
+              netProfit >= 0 ? 'text-white' : 'text-rose-300'
             }`}
           >
             {formatCurrency(netProfit)}
           </span>
-          <span className="text-[11px] text-[#8E7765] block tabular-nums">
+          <span className="text-[11px] text-[#CBB59F] block tabular-nums">
             Previsto: {formatCurrency(totalMonthlyForecast)}
           </span>
         </Link>

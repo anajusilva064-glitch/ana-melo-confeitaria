@@ -43,6 +43,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { sendAutomaticWhatsAppNotification } from '@/lib/whatsapp';
+import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 
 const monthNames = [
   'Janeiro',
@@ -204,6 +205,13 @@ export default function AdminEncomendasAgendaPage() {
   const [blockEndDate, setBlockEndDate] = useState<string>('');
   const [blockReason, setBlockReason] = useState<string>('Férias do Ateliê');
   const [blockIgnorePartnerOrders, setBlockIgnorePartnerOrders] = useState<boolean>(true);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    variant: ConfirmDialogVariant;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   const handleSelectBlockReason = (nextReason: string) => {
     setBlockReason(nextReason);
@@ -221,7 +229,8 @@ export default function AdminEncomendasAgendaPage() {
   const handleBlockPeriod = (e: React.FormEvent) => {
     e.preventDefault();
     if (!blockStartDate) {
-      alert('Por favor, selecione a data inicial.');
+      setSyncToast('Por favor, selecione a data inicial.');
+      setTimeout(() => setSyncToast(null), 3500);
       return;
     }
 
@@ -229,7 +238,8 @@ export default function AdminEncomendasAgendaPage() {
     const end = blockEndDate ? new Date(blockEndDate + 'T12:00:00') : new Date(start);
 
     if (start > end) {
-      alert('A data inicial não pode ser posterior à data final.');
+      setSyncToast('A data inicial não pode ser posterior à data final.');
+      setTimeout(() => setSyncToast(null), 3500);
       return;
     }
 
@@ -286,44 +296,109 @@ export default function AdminEncomendasAgendaPage() {
     setTimeout(() => setSyncToast(null), 3000);
   };
 
+  // Helper unificado para mudar status + informar baixa/estorno automático de estoque
+  const handleOrderStatusTransition = (order: Order, nextStatus: OrderStatus) => {
+    const res = updateOrderStatus(order.id, nextStatus);
+    if (selectedOrderDetails?.id === order.id) {
+      setSelectedOrderDetails((prev) =>
+        prev
+          ? {
+              ...prev,
+              orderStatus: nextStatus,
+              ...(res.stockDeductedCount > 0 ? { stockDeducted: true } : {}),
+              ...(res.stockRevertedCount > 0
+                ? { stockDeducted: false, stockDeductedItems: undefined }
+                : {}),
+              ...(res.missingRecipes.length > 0 ? { stockMissingRecipes: res.missingRecipes } : {}),
+            }
+          : null
+      );
+    }
+
+    if (nextStatus === 'finished') {
+      if (res.stockDeductedCount > 0 && res.missingRecipes.length > 0) {
+        setSyncToast(
+          `Entregue! Baixa em ${res.stockDeductedCount} insumo(s) (${formatCurrency(
+            res.estimatedCost
+          )}). Sem receita: ${res.missingRecipes.slice(0, 2).join(', ')}.`
+        );
+      } else if (res.stockDeductedCount > 0) {
+        setSyncToast(
+          `Entregue! Baixa automática aplicada em ${res.stockDeductedCount} insumo(s) (${formatCurrency(
+            res.estimatedCost
+          )}).`
+        );
+      } else if (res.missingRecipes.length > 0) {
+        setSyncToast(
+          `Marcada como entregue! Cadastre receita na Ficha Técnica para: ${res.missingRecipes
+            .slice(0, 2)
+            .join(', ')}.`
+        );
+      } else {
+        setSyncToast(`Encomenda de "${order.customerName}" marcada como entregue!`);
+      }
+      setTimeout(() => setSyncToast(null), 5000);
+    } else if (res.stockRevertedCount > 0) {
+      setSyncToast(
+        `Status atualizado e ${res.stockRevertedCount} insumo(s) estornados de volta ao Estoque.`
+      );
+      setTimeout(() => setSyncToast(null), 4000);
+    } else if (nextStatus === 'received') {
+      setSyncToast(`Encomenda de "${order.customerName}" marcada como pendente.`);
+      setTimeout(() => setSyncToast(null), 3000);
+    }
+  };
+
   // Cancelamento de Encomenda no Calendário
   const handleCancelOrder = (order: Order) => {
     const isCurrentlyCancelled = order.orderStatus === 'cancelled';
-    const confirmMsg = isCurrentlyCancelled
-      ? `Deseja reativar a encomenda de "${order.customerName}" (${order.orderNumber})?\n\nO status voltará para "Agendadas (Aguardando Data)".`
-      : `Deseja marcar a encomenda de "${order.customerName}" (${order.orderNumber}) como CANCELADA?\n\nA encomenda continuará visível no histórico mas liberará a capacidade de produção.`;
+    setConfirmDialog({
+      title: isCurrentlyCancelled
+        ? `Reativar encomenda ${order.orderNumber}?`
+        : `Cancelar encomenda ${order.orderNumber}?`,
+      description: isCurrentlyCancelled
+        ? `A encomenda de "${order.customerName}" voltará para "Agendadas (Aguardando Data)".`
+        : `A encomenda de "${order.customerName}" continuará visível no histórico, mas liberará a capacidade de produção.`,
+      variant: isCurrentlyCancelled ? 'primary' : 'warning',
+      confirmLabel: isCurrentlyCancelled ? 'Reativar encomenda' : 'Sim, cancelar',
+      onConfirm: () => {
+        const nextStatus: OrderStatus = isCurrentlyCancelled ? 'received' : 'cancelled';
+        updateOrderStatus(order.id, nextStatus);
 
-    if (!confirm(confirmMsg)) return;
+        if (selectedOrderDetails?.id === order.id) {
+          setSelectedOrderDetails((prev) => (prev ? { ...prev, orderStatus: nextStatus } : null));
+        }
 
-    const nextStatus: OrderStatus = isCurrentlyCancelled ? 'received' : 'cancelled';
-    updateOrderStatus(order.id, nextStatus);
-
-    if (selectedOrderDetails?.id === order.id) {
-      setSelectedOrderDetails((prev) => (prev ? { ...prev, orderStatus: nextStatus } : null));
-    }
-
-    setSyncToast(
-      isCurrentlyCancelled
-        ? `Encomenda ${order.orderNumber} reativada com sucesso!`
-        : `Encomenda ${order.orderNumber} marcada como cancelada!`
-    );
-    setTimeout(() => setSyncToast(null), 3000);
+        setSyncToast(
+          isCurrentlyCancelled
+            ? `Encomenda ${order.orderNumber} reativada com sucesso!`
+            : `Encomenda ${order.orderNumber} marcada como cancelada!`
+        );
+        setTimeout(() => setSyncToast(null), 3000);
+        setConfirmDialog(null);
+      },
+    });
   };
 
   // Exclusão definitiva de Encomenda no Calendário
   const handleDeleteOrder = (order: Order) => {
-    const confirmMsg = `⚠️ ATENÇÃO: Deseja realmente EXCLUIR DEFINITIVAMENTE a encomenda de "${order.customerName}" (${order.orderNumber})?\n\nEsta ação removerá o pedido permanentemente do sistema e não pode ser desfeita.`;
+    setConfirmDialog({
+      title: `Excluir encomenda ${order.orderNumber}?`,
+      description: `A encomenda de "${order.customerName}" será removida permanentemente do sistema. Esta ação não pode ser desfeita.`,
+      variant: 'danger',
+      confirmLabel: 'Excluir permanentemente',
+      onConfirm: () => {
+        deleteOrder(order.id);
 
-    if (!confirm(confirmMsg)) return;
+        if (selectedOrderDetails?.id === order.id) {
+          setSelectedOrderDetails(null);
+        }
 
-    deleteOrder(order.id);
-
-    if (selectedOrderDetails?.id === order.id) {
-      setSelectedOrderDetails(null);
-    }
-
-    setSyncToast(`Encomenda ${order.orderNumber} excluída permanentemente!`);
-    setTimeout(() => setSyncToast(null), 3000);
+        setSyncToast(`Encomenda ${order.orderNumber} excluída permanentemente!`);
+        setTimeout(() => setSyncToast(null), 3000);
+        setConfirmDialog(null);
+      },
+    });
   };
 
   // Produtos do Cardápio de Encomendas e Sabores de Doces para seleção rápida no cadastro manual
@@ -740,10 +815,21 @@ export default function AdminEncomendasAgendaPage() {
 
   return (
     <div className="space-y-5">
-      {/* Toast */}
+      {/* Toast Cupertino Padronizado */}
       {syncToast && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-2.5 rounded-xl bg-stone-900 text-white shadow-lg text-xs font-medium">
-          {syncToast}
+        <div className="apple-toast fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
+            <span className="leading-snug">{syncToast}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncToast(null)}
+            className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -935,8 +1021,155 @@ export default function AdminEncomendasAgendaPage() {
             </button>
           </div>
 
-          {/* Grade do Calendário com largura confortável (nunca espreme células) */}
-          <div className="overflow-x-auto">
+          {/* Lista Agenda Responsiva no Mobile (zero scroll horizontal no celular!) */}
+          <div className="md:hidden divide-y divide-[#2E1609]/[0.06]">
+            {(() => {
+              const activeDays = calendarGrid.filter((cell) => {
+                if (!cell.dayNumber || !cell.dateStr) return false;
+                const isBlocked = settings.blockedDates?.some((b) => b.date === cell.dateStr);
+                const hasEvents = partnerEvents.some((ev) => ev.date === cell.dateStr);
+                return cell.orders.length > 0 || isBlocked || hasEvents || cell.dateStr === todayStr;
+              });
+
+              if (activeDays.length === 0) {
+                return (
+                  <div className="py-12 px-4 text-center text-xs text-[#8E7765]">
+                    Nenhuma encomenda ou aviso neste mês.
+                  </div>
+                );
+              }
+
+              return activeDays.map((cell) => {
+                const isToday = cell.dateStr === todayStr;
+                const isBlocked = settings.blockedDates?.find((b) => b.date === cell.dateStr);
+                const dayEvents = partnerEvents.filter((ev) => ev.date === cell.dateStr);
+
+                return (
+                  <div
+                    key={`mob-day-${cell.dateStr}`}
+                    className={`p-3.5 space-y-2.5 ${
+                      isBlocked ? 'bg-rose-50/45' : isToday ? 'bg-[#FFFBF4]' : 'bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`text-xs font-bold rounded-full w-7 h-7 flex items-center justify-center tabular-nums shrink-0 ${
+                            isBlocked
+                              ? 'bg-rose-600 text-white'
+                              : isToday
+                              ? 'bg-[#241208] text-[#DDA96D]'
+                              : 'bg-[#F3EDE4] text-[#241208]'
+                          }`}
+                        >
+                          {String(cell.dayNumber).padStart(2, '0')}
+                        </span>
+                        <span className="text-xs font-semibold text-[#241208]">
+                          {String(cell.dayNumber).padStart(2, '0')} de {monthNames[currentMonth]}
+                          {isToday && (
+                            <span className="ml-1.5 text-[10px] font-semibold text-[#9B6B36]">
+                              • Hoje
+                            </span>
+                          )}
+                        </span>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewOrderForm((prev) => ({
+                            ...prev,
+                            scheduledDate: cell.dateStr || todayStr,
+                          }));
+                          setIsAddModalOpen(true);
+                        }}
+                        className="px-2.5 py-1 rounded-full bg-[#FAF7F2] hover:bg-[#EFE6DA] border border-[#2E1609]/[0.08] text-[11px] font-medium text-[#5A4435] inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Add</span>
+                      </button>
+                    </div>
+
+                    {isBlocked && (
+                      <div className="px-2.5 py-1.5 rounded-xl bg-rose-100/80 border border-rose-200 text-rose-900 text-[11px] font-semibold flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <Ban className="w-3 h-3 text-rose-600 shrink-0" />
+                          <span className="truncate">{isBlocked.reason || 'Agenda Fechada'}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleUnblockDate(isBlocked.id)}
+                          className="text-[10px] underline shrink-0 cursor-pointer"
+                        >
+                          Reabrir
+                        </button>
+                      </div>
+                    )}
+
+                    {dayEvents.map((ev) => (
+                      <div
+                        key={`mob-${ev.id}`}
+                        className="px-2.5 py-1.5 rounded-xl bg-sky-50 border border-sky-200/80 text-sky-900 text-[11px] font-medium flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{ev.title}</span>
+                        <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-sky-100 text-sky-700 shrink-0">
+                          Aviso
+                        </span>
+                      </div>
+                    ))}
+
+                    {cell.orders.length > 0 && (
+                      <div className="space-y-2">
+                        {cell.orders.map((ord) => {
+                          const isPartner = ord.source === 'partner_excel';
+                          const isCancelled = ord.orderStatus === 'cancelled';
+                          const isFinished = ord.orderStatus === 'finished';
+                          return (
+                            <button
+                              key={`mob-${ord.id}`}
+                              type="button"
+                              onClick={() => setSelectedOrderDetails(ord)}
+                              className={`w-full text-left p-3 rounded-2xl border transition-colors space-y-1 cursor-pointer ${
+                                isCancelled
+                                  ? 'bg-rose-50/70 border-rose-200 opacity-75'
+                                  : isPartner
+                                  ? 'bg-[#FFFBF4] border-[#E8D4BA]'
+                                  : 'bg-[#FAF7F2] border-[#E8DCD0]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className={`text-xs font-semibold text-[#241208] truncate ${
+                                    isCancelled ? 'line-through text-rose-800' : ''
+                                  }`}
+                                >
+                                  {ord.customerName}
+                                </span>
+                                <span className="text-xs font-semibold text-[#241208] tabular-nums shrink-0">
+                                  {ord.totalAmount > 0 ? formatCurrency(ord.totalAmount) : 'A confirmar'}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 text-[11px] text-[#7A6353]">
+                                <span className="truncate">
+                                  {ord.items.map((i) => i.productName).join(', ')}
+                                </span>
+                                <span className="text-[10px] font-semibold shrink-0">
+                                  {isFinished ? '✓ Feito' : isPartner ? 'Planilha' : 'Direto'}
+                                </span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                );
+              });
+            })()}
+          </div>
+
+          {/* Grade do Calendário Desktop (7 colunas confortáveis) */}
+          <div className="hidden md:block overflow-x-auto">
             <div className="min-w-[980px]">
               {/* Weekday Headers */}
               <div className="grid grid-cols-7 border-b border-[#2E1609]/[0.07] bg-[#F5EFE7] text-center py-2.5 text-[11px] font-semibold text-[#7A6353] uppercase tracking-[0.08em]">
@@ -1190,13 +1423,7 @@ export default function AdminEncomendasAgendaPage() {
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     const nextStatus = isFinished ? 'received' : 'finished';
-                                    updateOrderStatus(ord.id, nextStatus);
-                                    setSyncToast(
-                                      nextStatus === 'finished'
-                                        ? `${ord.customerName} marcada como feita`
-                                        : `${ord.customerName} marcada como pendente`
-                                    );
-                                    setTimeout(() => setSyncToast(null), 3000);
+                                    handleOrderStatusTransition(ord, nextStatus);
                                   }}
                                   className={`px-1.5 py-0.5 rounded-full text-[9px] font-semibold transition-all cursor-pointer inline-flex items-center gap-0.5 ${
                                     isFinished
@@ -1410,13 +1637,7 @@ export default function AdminEncomendasAgendaPage() {
                                   type="button"
                                   onClick={() => {
                                     const next = order.orderStatus === 'finished' ? 'received' : 'finished';
-                                    updateOrderStatus(order.id, next);
-                                    setSyncToast(
-                                      next === 'finished'
-                                        ? `Encomenda de "${order.customerName}" marcada como FEITA ✓`
-                                        : `Encomenda de "${order.customerName}" marcada como PENDENTE`
-                                    );
-                                    setTimeout(() => setSyncToast(null), 3000);
+                                    handleOrderStatusTransition(order, next);
                                   }}
                                   className={`px-2.5 py-1 rounded-lg text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors ${
                                     order.orderStatus === 'finished'
@@ -1456,7 +1677,7 @@ export default function AdminEncomendasAgendaPage() {
 
                               {prevStatus && (
                                 <button
-                                  onClick={() => updateOrderStatus(order.id, prevStatus)}
+                                  onClick={() => handleOrderStatusTransition(order, prevStatus)}
                                   className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-700 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer ml-1"
                                   title="Voltar etapa"
                                 >
@@ -1465,7 +1686,7 @@ export default function AdminEncomendasAgendaPage() {
                               )}
                               {nextStatus && (
                                 <button
-                                  onClick={() => updateOrderStatus(order.id, nextStatus)}
+                                  onClick={() => handleOrderStatusTransition(order, nextStatus)}
                                   className="px-2.5 py-1 rounded-lg bg-[#2E1609] hover:bg-[#1A0B03] text-white text-[10px] font-semibold flex items-center gap-1 cursor-pointer"
                                   title="Avançar etapa"
                                 >
@@ -1767,14 +1988,7 @@ export default function AdminEncomendasAgendaPage() {
                     type="button"
                     onClick={() => {
                       const next = selectedOrderDetails.orderStatus === 'finished' ? 'received' : 'finished';
-                      updateOrderStatus(selectedOrderDetails.id, next);
-                      setSelectedOrderDetails((prev) => (prev ? { ...prev, orderStatus: next } : null));
-                      setSyncToast(
-                        next === 'finished'
-                          ? `Encomenda ${selectedOrderDetails.orderNumber} marcada como FEITA ✓`
-                          : `Encomenda ${selectedOrderDetails.orderNumber} marcada como PENDENTE`
-                      );
-                      setTimeout(() => setSyncToast(null), 3000);
+                      handleOrderStatusTransition(selectedOrderDetails, next);
                     }}
                     className={`px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer ${
                       selectedOrderDetails.orderStatus === 'finished'
@@ -1802,10 +2016,7 @@ export default function AdminEncomendasAgendaPage() {
                     {agendaColumns.map((col) => (
                       <button
                         key={col.id}
-                        onClick={() => {
-                          updateOrderStatus(selectedOrderDetails.id, col.id);
-                          setSelectedOrderDetails((prev) => (prev ? { ...prev, orderStatus: col.id } : null));
-                        }}
+                        onClick={() => handleOrderStatusTransition(selectedOrderDetails, col.id)}
                         className={`p-2 rounded-xl text-[10px] font-bold text-center border transition-all cursor-pointer ${
                           selectedOrderDetails.orderStatus === col.id
                             ? 'bg-[#2E1609] text-white border-[#2E1609] shadow-xs'
@@ -1819,6 +2030,52 @@ export default function AdminEncomendasAgendaPage() {
                 </div>
               </>
             )}
+
+            {/* Status da Baixa Automática no Estoque */}
+            {(() => {
+              const liveOrd =
+                orders.find((o) => o.id === selectedOrderDetails.id) || selectedOrderDetails;
+              if (!liveOrd.stockDeducted && !(liveOrd.stockMissingRecipes && liveOrd.stockMissingRecipes.length > 0)) {
+                return null;
+              }
+              const deductedTotalCost = (liveOrd.stockDeductedItems || []).reduce(
+                (sum, d) => sum + (Number(d.estimatedCost) || 0),
+                0
+              );
+              return (
+                <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] space-y-1.5 text-[11px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#241208] inline-flex items-center gap-1.5">
+                      <Boxes className="w-3.5 h-3.5 text-[#9B6B36]" />
+                      {liveOrd.stockDeducted
+                        ? `Baixa automática aplicada (${liveOrd.stockDeductedItems?.length || 0} insumos)`
+                        : 'Baixa de estoque pendente de receita'}
+                    </span>
+                    {deductedTotalCost > 0 && (
+                      <span className="font-semibold text-[#6A5545] tabular-nums">
+                        Custo: {formatCurrency(deductedTotalCost)}
+                      </span>
+                    )}
+                  </div>
+                  {liveOrd.stockDeductedItems && liveOrd.stockDeductedItems.length > 0 && (
+                    <p className="text-[10.5px] text-[#6E5949] leading-relaxed">
+                      {liveOrd.stockDeductedItems
+                        .slice(0, 5)
+                        .map((d) => `${d.name} (-${d.quantity.toLocaleString('pt-BR')}${d.unit})`)
+                        .join(' · ')}
+                      {liveOrd.stockDeductedItems.length > 5
+                        ? ` e +${liveOrd.stockDeductedItems.length - 5}`
+                        : ''}
+                    </p>
+                  )}
+                  {liveOrd.stockMissingRecipes && liveOrd.stockMissingRecipes.length > 0 && (
+                    <p className="text-[10.5px] text-amber-800 bg-amber-50 border border-amber-200/70 rounded-xl px-2.5 py-1.5">
+                      Sem receita cadastrada na Ficha Técnica: {liveOrd.stockMissingRecipes.join(', ')}.
+                    </p>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Editar, Cancelar e Excluir — disponível para TODAS as encomendas (inclusive Parceiro) */}
             <div className="space-y-2 pt-2 border-t border-[#E8D5C4]">
@@ -2654,13 +2911,21 @@ export default function AdminEncomendasAgendaPage() {
                 {(settings.blockedDates?.length || 0) > 0 && (
                   <button
                     type="button"
-                    onClick={() => {
-                      if (confirm('Deseja realmente reabrir todas as datas da agenda?')) {
-                        updateSettings({ blockedDates: [] });
-                        setSyncToast('Todas as datas foram liberadas na agenda!');
-                        setTimeout(() => setSyncToast(null), 3000);
-                      }
-                    }}
+                    onClick={() =>
+                      setConfirmDialog({
+                        title: 'Reabrir todas as datas?',
+                        description:
+                          'Todas as datas bloqueadas / férias serão removidas e a agenda voltará a ficar totalmente livre.',
+                        variant: 'warning',
+                        confirmLabel: 'Reabrir todas',
+                        onConfirm: () => {
+                          updateSettings({ blockedDates: [] });
+                          setSyncToast('Todas as datas foram liberadas na agenda!');
+                          setTimeout(() => setSyncToast(null), 3000);
+                          setConfirmDialog(null);
+                        },
+                      })
+                    }
                     className="text-[11px] font-semibold text-red-600 hover:text-red-900 underline cursor-pointer"
                   >
                     Reabrir Todas
@@ -2793,6 +3058,16 @@ export default function AdminEncomendasAgendaPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        variant={confirmDialog?.variant || 'danger'}
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description}
+        confirmLabel={confirmDialog?.confirmLabel || 'Confirmar'}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => setConfirmDialog(null)}
+      />
     </div>
   );
 }

@@ -5,6 +5,7 @@ import { useStore } from '@/context/StoreContext';
 import { Product } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import { compressImageFiles, getProductImages } from '@/lib/image-upload';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   Plus,
   Pencil,
@@ -16,6 +17,7 @@ import {
   ChevronRight,
   Star,
   Camera,
+  CheckCircle2,
 } from 'lucide-react';
 
 export default function AdminCardapioPage() {
@@ -49,6 +51,18 @@ export default function AdminCardapioPage() {
 
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [newCatName, setNewCatName] = useState('');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 3200);
+  };
 
   const openNewProductModal = () => {
     setEditingProduct(null);
@@ -136,7 +150,7 @@ export default function AdminCardapioPage() {
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !price) {
-      alert('Preencha nome e preço do doce.');
+      showToast('Preencha o nome e o preço do doce.');
       return;
     }
 
@@ -348,11 +362,18 @@ export default function AdminCardapioPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (confirm(`Tem certeza que deseja excluir "${product.name}"?`)) {
-                          deleteProduct(product.id);
-                        }
-                      }}
+                      onClick={() =>
+                        setConfirmDialog({
+                          title: `Excluir "${product.name}"?`,
+                          description: 'Este item será removido do cardápio imediatamente.',
+                          confirmLabel: 'Excluir doce',
+                          onConfirm: () => {
+                            deleteProduct(product.id);
+                            setConfirmDialog(null);
+                            showToast(`"${product.name}" removido do cardápio.`);
+                          },
+                        })
+                      }
                       className="p-2 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-[#7A6353] hover:text-rose-600 border border-[#2E1609]/[0.07] transition-colors cursor-pointer"
                       title="Excluir"
                     >
@@ -713,9 +734,18 @@ export default function AdminCardapioPage() {
                   <span>{c.name}</span>
                   <button
                     type="button"
-                    onClick={() => {
-                      if (confirm(`Excluir categoria "${c.name}"?`)) deleteCategory(c.id);
-                    }}
+                    onClick={() =>
+                      setConfirmDialog({
+                        title: `Excluir categoria "${c.name}"?`,
+                        description: 'A categoria será removida da lista de categorias ativas.',
+                        confirmLabel: 'Excluir categoria',
+                        onConfirm: () => {
+                          deleteCategory(c.id);
+                          setConfirmDialog(null);
+                          showToast(`Categoria "${c.name}" excluída.`);
+                        },
+                      })
+                    }
                     className="p-1 rounded-full text-[#B59F8B] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -724,6 +754,31 @@ export default function AdminCardapioPage() {
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDialog)}
+        variant="danger"
+        title={confirmDialog?.title || ''}
+        description={confirmDialog?.description}
+        confirmLabel={confirmDialog?.confirmLabel || 'Excluir'}
+        onConfirm={() => confirmDialog?.onConfirm()}
+        onCancel={() => setConfirmDialog(null)}
+      />
+
+      {toastMsg && (
+        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
+          <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
+          <span className="leading-snug">{toastMsg}</span>
+          <button
+            type="button"
+            onClick={() => setToastMsg(null)}
+            className="ml-1 text-white/60 hover:text-white cursor-pointer shrink-0"
+            aria-label="Fechar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>

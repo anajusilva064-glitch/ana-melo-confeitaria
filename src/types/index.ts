@@ -198,6 +198,84 @@ export type Order = {
     packageType?: string;
     rawText?: string;
   };
+
+  // Controle automático de baixa no Estoque (evita dupla baixa e permite estorno ao reabrir/cancelar)
+  stockDeducted?: boolean;
+  stockDeductedAt?: string;
+  stockDeductedItems?: OrderStockDeductionItem[];
+  stockMissingRecipes?: string[];
+};
+
+export type OrderStockDeductionItem = {
+  ingredientId: string;
+  name: string;
+  unit: Ingredient['unit'];
+  quantity: number;
+  estimatedCost: number;
+};
+
+export type PartnerPackageCompositionItem = {
+  flavorName: string;
+  quantity: number;
+};
+
+export type StockMovementType =
+  | 'purchase'
+  | 'order_delivery'
+  | 'order_reversal'
+  | 'ready_production'
+  | 'waste'
+  | 'inventory_adjustment'
+  | 'manual_in'
+  | 'manual_out';
+
+export type WasteReason =
+  | 'burned'
+  | 'expired'
+  | 'dropped'
+  | 'leftover'
+  | 'tasting'
+  | 'other';
+
+export type StockMovement = {
+  id: string;
+  date: string; // ISO string
+  type: StockMovementType;
+  ingredientId: string;
+  ingredientName: string;
+  unit: Ingredient['unit'];
+  deltaQuantity: number; // positivo = entrada, negativo = saída
+  balanceAfter: number;
+  estimatedCost: number; // valor absoluto em R$
+  reason: string;
+  wasteReason?: WasteReason;
+  relatedOrderId?: string;
+  relatedOrderNumber?: string;
+  relatedProductId?: string;
+  relatedProductName?: string;
+  relatedRecipeId?: string;
+  relatedInventoryId?: string;
+  reverted?: boolean;
+};
+
+export type InventorySessionItem = {
+  ingredientId: string;
+  ingredientName: string;
+  unit: Ingredient['unit'];
+  systemQuantity: number;
+  countedQuantity: number;
+  deltaQuantity: number; // countedQuantity - systemQuantity
+  costImpact: number; // positivo = sobra, negativo = falta
+};
+
+export type InventorySession = {
+  id: string;
+  date: string; // ISO string
+  notes?: string;
+  totalItemsCounted: number;
+  divergentItemsCount: number;
+  netCostImpact: number;
+  items: InventorySessionItem[];
 };
 
 export type TransactionType = 'income' | 'expense';
@@ -312,6 +390,9 @@ export type StoreSettings = {
   creditCardClosingDay?: number; // dia do mês em que a fatura fecha (padrão: 3)
   creditCardDueDay?: number; // dia do mês em que a fatura vence (padrão: 10)
   creditCardDefaultName?: string; // ex: "Cartão da Loja"
+
+  // Composição padrão do Pacote de 120 doces do Parceiro (para baixa automática proporcional no Estoque)
+  partnerPackageComposition?: PartnerPackageCompositionItem[];
 };
 
 export type CustomerEventType =

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { CustomOrderOption, CustomOptionType } from '@/types';
 import { formatCurrency } from '@/lib/utils';
+import ConfirmDialog from '@/components/ConfirmDialog';
 import { Plus, Pencil, Trash2, Check, X } from 'lucide-react';
 
 const tabs: { type: CustomOptionType; label: string }[] = [
@@ -24,6 +25,7 @@ export default function AdminEncomendasPage() {
   const [activeTab, setActiveTab] = useState<CustomOptionType>('sweet_gourmet');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingOption, setEditingOption] = useState<CustomOrderOption | null>(null);
+  const [pendingDeleteOption, setPendingDeleteOption] = useState<CustomOrderOption | null>(null);
 
   // Form
   const [name, setName] = useState('');
@@ -175,9 +177,7 @@ export default function AdminEncomendasPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    if (confirm(`Excluir opção "${opt.name}"?`)) deleteCustomOption(opt.id);
-                  }}
+                  onClick={() => setPendingDeleteOption(opt)}
                   className="p-1.5 rounded-full bg-[#FAF7F2] hover:bg-rose-50 text-[#8E7765] hover:text-rose-600 border border-[#2E1609]/[0.07] cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -260,6 +260,20 @@ export default function AdminEncomendasPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDeleteOption)}
+        variant="danger"
+        title={pendingDeleteOption ? `Excluir "${pendingDeleteOption.name}"?` : ''}
+        description="Esta opção será removida do catálogo de personalização de encomendas."
+        confirmLabel="Excluir opção"
+        onConfirm={() => {
+          if (!pendingDeleteOption) return;
+          deleteCustomOption(pendingDeleteOption.id);
+          setPendingDeleteOption(null);
+        }}
+        onCancel={() => setPendingDeleteOption(null)}
+      />
     </div>
   );
 }
