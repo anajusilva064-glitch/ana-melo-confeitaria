@@ -202,6 +202,20 @@ export type Order = {
 
 export type TransactionType = 'income' | 'expense';
 export type TransactionPaymentMethod = 'pix' | 'debit' | 'credit' | 'cash' | 'boleto' | 'transfer';
+export type TransactionStatus = 'paid' | 'pending';
+
+export type TransactionStockItem = {
+  ingredientId?: string; // ID do insumo existente ou criado automaticamente na compra
+  name: string;
+  unit: Ingredient['unit'];
+  packagesCount: number; // quantidade de embalagens/unidades compradas (ex: 12 latas)
+  packageQuantity: number; // conteúdo de 1 embalagem na unidade escolhida (ex: 395g ou 1 un)
+  totalQuantity: number; // packagesCount * packageQuantity (adicionado ao currentStock)
+  packageCost: number; // preço pago por 1 embalagem
+  totalCost: number; // valor total pago por este item
+  minStockAlert?: number; // usado ao cadastrar insumo novo automaticamente
+  createdNewIngredient?: boolean;
+};
 
 export type FinancialTransaction = {
   id: string;
@@ -209,12 +223,20 @@ export type FinancialTransaction = {
   category: string;
   description: string;
   amount: number;
-  date: string;
+  date: string; // data da compra ou lançamento
+  status?: TransactionStatus; // default 'paid'; 'pending' = lançamento futuro / fatura em aberto (não desconta do caixa ainda)
+  dueDate?: string; // YYYY-MM-DD: data de vencimento da fatura / boleto
+  paidAt?: string; // YYYY-MM-DD: data em que o valor saiu efetivamente do caixa
+  installmentGroupId?: string; // agrupa parcelas da mesma compra no crédito
+  installmentNumber?: number; // ex: 1
+  installmentTotal?: number; // ex: 3
+  cardName?: string; // nome opcional do cartão (ex: Nubank, Inter)
   supplier?: string; // loja / fornecedor (ex: Atacadão, Shopee, Casa das Embalagens)
   paymentMethod?: TransactionPaymentMethod;
   notes?: string; // observações ou número da nota fiscal
   receiptImageUrl?: string; // foto comprimida da notinha / cupom fiscal
   relatedOrderId?: string;
+  stockItems?: TransactionStockItem[]; // itens lançados automaticamente no Estoque nesta compra
 };
 
 export type ProductionTask = {
@@ -285,6 +307,11 @@ export type StoreSettings = {
   financialCashZeroDate?: string; // YYYY-MM-DD: data em que o saldo em caixa começa zerado (ex: 2026-12-15)
   financialReceivableStartDate?: string; // YYYY-MM-DD: encomendas pendentes/saques só contam a partir desta data (ex: 2026-11-22)
   financialOpeningBalance?: number; // saldo inicial na data do Marco Zero (padrão 0)
+
+  // Configuração padrão do Cartão de Crédito (para calcular vencimento automático das faturas)
+  creditCardClosingDay?: number; // dia do mês em que a fatura fecha (padrão: 3)
+  creditCardDueDay?: number; // dia do mês em que a fatura vence (padrão: 10)
+  creditCardDefaultName?: string; // ex: "Cartão da Loja"
 };
 
 export type CustomerEventType =

@@ -13,6 +13,7 @@ import {
   OrderStatus,
   PaymentStatus,
   FinancialTransaction,
+  TransactionStockItem,
   StoreSettings,
   BlockedDate,
   PartnerCalendarEvent,
@@ -186,6 +187,8 @@ type StoreContextType = {
   deleteIngredient: (id: string) => void;
   adjustStock: (id: string, deltaQuantity: number, reason: string) => void;
   consumeStockBatch: (items: Array<{ ingredientId: string; quantity: number }>) => void;
+  applyPurchaseToStock: (items: TransactionStockItem[]) => TransactionStockItem[];
+  revertPurchaseFromStock: (items: TransactionStockItem[]) => void;
 
   // Receitas & Fichas Técnicas por Sabor / Produto
   recipes: Recipe[];
@@ -231,8 +234,11 @@ type StoreContextType = {
   // Financeiro
   transactions: FinancialTransaction[];
   addTransaction: (tx: Omit<FinancialTransaction, 'id'>) => void;
+  addTransactionsBatch: (txs: Array<Omit<FinancialTransaction, 'id'>>) => FinancialTransaction[];
   updateTransaction: (id: string, updates: Partial<Omit<FinancialTransaction, 'id'>>) => void;
+  settleTransactions: (ids: string[], options: { paid: boolean; paidAt?: string }) => number;
   deleteTransaction: (id: string) => void;
+  deleteTransactionsBatch: (ids: string[]) => void;
 
   // To-Do Semanal de Produção
   productionTasks: ProductionTask[];
@@ -1483,6 +1489,139 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     );
   };
 
+  /**
+   * Dá entrada no Estoque a partir de uma compra lançada no Financeiro.
+   * - Se o insumo já existe: soma `totalQuantity` no `currentStock` e atualiza `packageQuantity`, `packageCost` e `costPerUnit`.
+   * - Se for um insumo novo: cadastra automaticamente no Estoque já com o saldo comprado e custo calculado.
+   * Não cria transação financeira extra (a própria compra no Financeiro já é o lançamento).
+   */
+  const applyPurchaseToStock = (items: TransactionStockItem[]): TransactionStockItem[] => {
+    if (!Array.isArray(items) || items.length === 0) return [];
+
+    const normalizeName = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const baseList = [...latestStateRef.current.ingredients];
+    const resolvedItems: TransactionStockItem[] = [];
+    const now = Date.now();
+    let createdIdx = 0;
+
+    for (const raw of items) {
+      const cleanName = (raw.name || '').trim();
+      const totalQty = Math.round((Number(raw.totalQuantity) || 0) * 100) / 100;
+      const pkgQty = Math.max(0.001, Number(raw.packageQuantity) || 1);
+      const pkgCost = Math.max(0, Math.round((Number(raw.packageCost) || 0) * 100) / 100);
+      const totalCost = Math.max(0, Math.round((Number(raw.totalCost) || 0) * 100) / 100);
+      if (!cleanName || totalQty <= 0) continue;
+
+      let idx = raw.ingredientId
+        ? baseList.findIndex((ing) => ing.id === raw.ingredientId)
+        : -1;
+
+      if (idx < 0) {
+        const normTarget = normalizeName(cleanName);
+        idx = baseList.findIndex((ing) => normalizeName(ing.name) === normTarget);
+      }
+
+      if (idx >= 0) {
+        const existing = baseList[idx];
+        const nextStock = Math.round((existing.currentStock + totalQty) * 100) / 100;
+        const nextPkgQty = raw.packageQuantity > 0 ? pkgQty : existing.packageQuantity;
+        const nextPkgCost = pkgCost > 0 ? pkgCost : existing.packageCost;
+        const nextCostPerUnit = nextPkgQty > 0 ? nextPkgCost / nextPkgQty : existing.costPerUnit;
+
+        baseList[idx] = {
+          ...existing,
+          currentStock: nextStock,
+          packageQuantity: nextPkgQty,
+          packageCost: nextPkgCost,
+          costPerUnit: nextCostPerUnit,
+        };
+
+        resolvedItems.push({
+          ...raw,
+          ingredientId: existing.id,
+          name: existing.name,
+          unit: existing.unit,
+          packageQuantity: nextPkgQty,
+          packageCost: nextPkgCost,
+          totalQuantity: totalQty,
+          totalCost,
+          createdNewIngredient: false,
+        });
+      } else {
+        const newId = `ing-${now}-${createdIdx++}-${Math.random().toString(36).slice(2, 5)}`;
+        const costPerUnit = pkgQty > 0 ? pkgCost / pkgQty : 0;
+        const defaultMinAlert =
+          typeof raw.minStockAlert === 'number' && raw.minStockAlert >= 0
+            ? raw.minStockAlert
+            : Math.round(pkgQty * 100) / 100;
+
+        const newIngredient: Ingredient = {
+          id: newId,
+          name: cleanName,
+          unit: raw.unit || 'un',
+          packageQuantity: pkgQty,
+          packageCost: pkgCost,
+          currentStock: totalQty,
+          minStockAlert: defaultMinAlert,
+          costPerUnit,
+        };
+
+        baseList.push(newIngredient);
+        resolvedItems.push({
+          ...raw,
+          ingredientId: newId,
+          name: cleanName,
+          unit: newIngredient.unit,
+          packageQuantity: pkgQty,
+          packageCost: pkgCost,
+          totalQuantity: totalQty,
+          totalCost,
+          minStockAlert: defaultMinAlert,
+          createdNewIngredient: true,
+        });
+      }
+    }
+
+    if (resolvedItems.length > 0) {
+      markDirty('ingredients');
+      setIngredients(baseList);
+    }
+
+    return resolvedItems;
+  };
+
+  /**
+   * Estorna do Estoque as quantidades de uma compra excluída no Financeiro (quando o usuário confirmar).
+   */
+  const revertPurchaseFromStock = (items: TransactionStockItem[]) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const totals = new Map<string, number>();
+    for (const item of items) {
+      if (!item.ingredientId || item.totalQuantity <= 0) continue;
+      totals.set(item.ingredientId, (totals.get(item.ingredientId) || 0) + item.totalQuantity);
+    }
+    if (totals.size === 0) return;
+
+    markDirty('ingredients');
+    setIngredients((prev) =>
+      prev.map((ing) => {
+        const delta = totals.get(ing.id);
+        if (!delta) return ing;
+        return {
+          ...ing,
+          currentStock: Math.max(0, Math.round((ing.currentStock - delta) * 100) / 100),
+        };
+      })
+    );
+  };
+
   const saveRecipe = (recipe: Recipe) => {
     const normalized: Recipe = {
       ...recipe,
@@ -2422,14 +2561,76 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     setTransactions((prev) => [newTx, ...prev]);
   };
 
+  const addTransactionsBatch = (
+    txs: Array<Omit<FinancialTransaction, 'id'>>
+  ): FinancialTransaction[] => {
+    if (!Array.isArray(txs) || txs.length === 0) return [];
+    const now = Date.now();
+    const created: FinancialTransaction[] = txs.map((tx, idx) => ({
+      ...tx,
+      id: `tr-${now}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+    }));
+    markDirty('transactions');
+    setTransactions((prev) => [...created, ...prev]);
+    return created;
+  };
+
   const updateTransaction = (id: string, updates: Partial<Omit<FinancialTransaction, 'id'>>) => {
     markDirty('transactions');
     setTransactions((prev) => prev.map((t) => (t.id === id ? { ...t, ...updates } : t)));
   };
 
+  const settleTransactions = (
+    ids: string[],
+    options: { paid: boolean; paidAt?: string }
+  ): number => {
+    const idSet = new Set(ids);
+    if (idSet.size === 0) return 0;
+    const paidDate = options.paidAt || getLocalDateString();
+    let affected = 0;
+
+    for (const t of latestStateRef.current.transactions) {
+      if (!idSet.has(t.id)) continue;
+      const isCurrentlyPending = t.status === 'pending';
+      if ((options.paid && isCurrentlyPending) || (!options.paid && !isCurrentlyPending)) {
+        affected += 1;
+      }
+    }
+
+    if (affected === 0) return 0;
+
+    markDirty('transactions');
+    setTransactions((prev) =>
+      prev.map((t) => {
+        if (!idSet.has(t.id)) return t;
+        if (options.paid) {
+          return {
+            ...t,
+            status: 'paid',
+            paidAt: paidDate,
+          };
+        }
+        return {
+          ...t,
+          status: 'pending',
+          paidAt: undefined,
+        };
+      })
+    );
+
+    return affected;
+  };
+
   const deleteTransaction = (id: string) => {
     markDirty('transactions');
     setTransactions((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const deleteTransactionsBatch = (ids: string[]) => {
+    const idSet = new Set(ids);
+    if (idSet.size === 0) return;
+    markDirty('transactions');
+    setTransactions((prev) => prev.filter((t) => !idSet.has(t.id)));
   };
 
   // Funções do To-Do Semanal de Produção
@@ -2854,6 +3055,8 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         deleteIngredient,
         adjustStock,
         consumeStockBatch,
+        applyPurchaseToStock,
+        revertPurchaseFromStock,
         recipes,
         saveRecipe,
         deleteRecipe,
@@ -2883,8 +3086,11 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         removeBlockedDate,
         transactions,
         addTransaction,
+        addTransactionsBatch,
         updateTransaction,
+        settleTransactions,
         deleteTransaction,
+        deleteTransactionsBatch,
         productionTasks,
         addProductionTask,
         addProductionTasksBulk,

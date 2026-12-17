@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { BlockedDate, Order } from '@/types';
+import { BlockedDate, FinancialTransaction, Order } from '@/types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -328,5 +328,88 @@ export function getOrderFinancialBreakdown(order: Order): OrderFinancialBreakdow
     status: 'pending',
     effectiveDate,
   };
+}
+
+/**
+ * Extrai a data local (YYYY-MM-DD) de uma string ISO ou YYYY-MM-DD sem sofrer virada de fuso UTC.
+ */
+export function extractLocalDateYmd(dateStr?: string | null): string {
+  if (!dateStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+  const parsed = new Date(dateStr);
+  return !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : dateStr.slice(0, 10);
+}
+
+/**
+ * Indica se uma transação financeira está pendente / futura (ex: compra no crédito em fatura aberta).
+ */
+export function isPendingTransaction(tx: FinancialTransaction): boolean {
+  return tx.status === 'pending';
+}
+
+/**
+ * Retorna a data efetiva em que uma transação impacta o caixa (para pagas: paidAt || date; para futuras: dueDate || date).
+ */
+export function getTransactionCashDate(tx: FinancialTransaction): string {
+  if (tx.status === 'pending') {
+    return extractLocalDateYmd(tx.dueDate || tx.date);
+  }
+  return extractLocalDateYmd(tx.paidAt || tx.date);
+}
+
+/**
+ * Soma meses a uma data (YYYY-MM-DD) respeitando o último dia válido do mês (ex: 31/01 + 1 mês = 28/02).
+ */
+export function addMonthsToYmd(baseYmd: string, monthsToAdd: number, targetDay?: number): string {
+  const [yStr, mStr, dStr] = baseYmd.split('-');
+  const y = parseInt(yStr, 10) || new Date().getFullYear();
+  const m = (parseInt(mStr, 10) || 1) - 1;
+  const d = targetDay ?? (parseInt(dStr, 10) || 1);
+
+  const rawDate = new Date(y, m + monthsToAdd, 1, 12, 0, 0);
+  const targetYear = rawDate.getFullYear();
+  const targetMonth = rawDate.getMonth();
+  const lastDayOfMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const clampedDay = Math.min(Math.max(1, d), lastDayOfMonth);
+
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+/**
+ * Calcula a data de vencimento da 1ª fatura de uma compra no cartão de crédito,
+ * considerando o dia de fechamento e o dia de vencimento configurados.
+ */
+export function calculateCreditCardFirstDueDate(
+  purchaseYmd: string,
+  closingDay = 3,
+  dueDay = 10
+): string {
+  const safeClosing = Math.min(28, Math.max(1, Math.round(closingDay)));
+  const safeDue = Math.min(28, Math.max(1, Math.round(dueDay)));
+  const purchaseDay = parseInt(purchaseYmd.split('-')[2] || '1', 10) || 1;
+
+  // Se o vencimento é depois do fechamento (ex: fecha dia 3, vence dia 10):
+  // compra antes do dia 3 vence neste mesmo mês; compra a partir do dia 3 vence no mês seguinte.
+  // Se o vencimento é antes/igual ao fechamento (ex: fecha dia 25, vence dia 5):
+  // compra antes do dia 25 vence no mês seguinte; compra a partir do dia 25 vence em 2 meses.
+  let monthsOffset = 0;
+  if (safeDue > safeClosing) {
+    monthsOffset = purchaseDay < safeClosing ? 0 : 1;
+  } else {
+    monthsOffset = purchaseDay < safeClosing ? 1 : 2;
+  }
+
+  return addMonthsToYmd(purchaseYmd, monthsOffset, safeDue);
+}
+
+/**
+ * Divide um valor total em N parcelas exatas somando centavo por centavo o total original.
+ */
+export function splitInstallmentAmounts(totalAmount: number, installments: number): number[] {
+  const count = Math.max(1, Math.min(24, Math.round(installments)));
+  const totalCents = Math.round((Number(totalAmount) || 0) * 100);
+  const baseCents = Math.floor(totalCents / count);
+  const remainder = totalCents - baseCents * count;
+  return Array.from({ length: count }, (_, idx) => (baseCents + (idx === 0 ? remainder : 0)) / 100);
 }
 

@@ -93,19 +93,29 @@ export default function AdminDashboardPage() {
 
   const monthlyManualIncome = transactions
     .filter((t) => {
-      if (t.type !== 'income') return false;
+      if (t.type !== 'income' || t.status === 'pending') return false;
       if (t.relatedOrderId && existingOrderIds.has(t.relatedOrderId)) return false;
-      const parsed = new Date(t.date);
-      const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
+      const effectiveStr = t.paidAt || t.date;
+      const parsed = new Date(effectiveStr);
+      const localDate = /^\d{4}-\d{2}-\d{2}$/.test(effectiveStr)
+        ? effectiveStr
+        : !Number.isNaN(parsed.getTime())
+        ? getLocalDateString(parsed)
+        : effectiveStr.slice(0, 10);
       return localDate >= cashZeroDate && localDate.startsWith(currentMonthPrefix);
     })
     .reduce((sum, t) => sum + t.amount, 0);
 
   const totalMonthlyExpenses = transactions
     .filter((t) => {
-      if (t.type !== 'expense') return false;
-      const parsed = new Date(t.date);
-      const localDate = !Number.isNaN(parsed.getTime()) ? getLocalDateString(parsed) : t.date.slice(0, 10);
+      if (t.type !== 'expense' || t.status === 'pending') return false;
+      const effectiveStr = t.paidAt || t.date;
+      const parsed = new Date(effectiveStr);
+      const localDate = /^\d{4}-\d{2}-\d{2}$/.test(effectiveStr)
+        ? effectiveStr
+        : !Number.isNaN(parsed.getTime())
+        ? getLocalDateString(parsed)
+        : effectiveStr.slice(0, 10);
       return localDate >= cashZeroDate && localDate.startsWith(currentMonthPrefix);
     })
     .reduce((sum, t) => sum + t.amount, 0);

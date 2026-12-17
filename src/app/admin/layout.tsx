@@ -309,139 +309,145 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   );
 
   return (
-    <div className="min-h-screen bg-[#FAF7F2] flex flex-col md:flex-row text-[#241208]">
-      {/* Sidebar Desktop (macOS dark espresso) */}
-      <aside className="hidden md:flex md:w-[248px] bg-[#1A0D06] text-[#D8C4B2] flex-col justify-between shrink-0 border-r border-white/[0.06] sticky top-0 h-screen">
-        <div className="overflow-y-auto scrollbar-none">
-          <div className="px-4 py-4 border-b border-white/[0.07] flex items-center gap-3">
-            <div className="w-9 h-9 rounded-full overflow-hidden ring-1 ring-white/15 bg-[#2A150A] shrink-0">
-              <img
-                src="/logo-dark.png"
-                alt={settings.storeName}
-                className="w-full h-full object-cover"
-              />
-            </div>
-            <div className="min-w-0">
-              <h2 className="font-serif text-[15px] font-semibold text-white tracking-[-0.01em] truncate leading-tight">
-                {settings.storeName}
-              </h2>
-              <span className="text-[10px] text-[#D6A468] uppercase tracking-[0.12em] font-medium block mt-0.5">
-                Gestão
-              </span>
-            </div>
-          </div>
-
-          {renderSidebarLinks()}
-        </div>
-
-        <div className="p-3 border-t border-white/[0.07] space-y-1">
-          <Link
-            href="/"
-            target="_blank"
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[#C8B4A0] hover:text-white hover:bg-white/[0.06] transition-colors"
-          >
-            <span>Abrir loja</span>
-            <ExternalLink className="w-3.5 h-3.5 text-[#7F6A59]" />
-          </Link>
-
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#8C7664] hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Sair</span>
-          </button>
-        </div>
-      </aside>
-
-      {/* Drawer Mobile */}
-      {isMobileMenuOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex">
-          <div
-            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
-            onClick={() => setIsMobileMenuOpen(false)}
-          />
-          <aside className="relative w-72 max-w-[85vw] bg-[#1A0D06] text-[#D8C4B2] flex flex-col justify-between h-full shadow-2xl z-10 border-r border-white/[0.08]">
-            <div className="overflow-y-auto">
-              <div className="p-4 border-b border-white/[0.07] flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-full overflow-hidden ring-1 ring-white/15 shrink-0">
-                    <img src="/logo-dark.png" alt={settings.storeName} className="w-full h-full object-cover" />
-                  </div>
-                  <span className="font-serif text-sm font-semibold text-white truncate">
+    <div className="min-h-screen bg-[#FAF7F2] flex flex-col text-[#241208]">
+      {/* Gaveta Lateral Cupertino Quiet Glass (100% escondida quando fechada — abre no ☰ em qualquer tela!) */}
+      <div
+        className={`fixed inset-0 z-50 transition-opacity duration-300 ${
+          isMobileMenuOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+      >
+        <div
+          className="fixed inset-0 bg-[#140A05]/45 backdrop-blur-sm transition-opacity duration-300"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+        <aside
+          className={`fixed top-0 left-0 bottom-0 w-[272px] max-w-[85vw] bg-[#180C06]/95 backdrop-blur-2xl text-[#D8C4B2] flex flex-col justify-between h-full shadow-[0_24px_64px_rgba(0,0,0,0.45)] z-10 border-r border-white/[0.08] transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="overflow-y-auto scrollbar-none">
+            <div className="px-4 py-4 border-b border-white/[0.07] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-full overflow-hidden ring-1 ring-[#DDA96D]/30 bg-[#2A150A] shrink-0">
+                  <img src="/logo-dark.png" alt={settings.storeName} className="w-full h-full object-cover" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="font-serif text-[15px] font-semibold text-white tracking-[-0.01em] truncate leading-tight">
                     {settings.storeName}
+                  </h2>
+                  <span className="text-[10px] text-[#DDA96D] uppercase tracking-[0.14em] font-medium block mt-0.5">
+                    Painel de Gestão
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center text-[#B5A08E] hover:bg-white/10"
-                  aria-label="Fechar menu"
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
-
-              {renderSidebarLinks(() => setIsMobileMenuOpen(false))}
-            </div>
-
-            <div className="p-3.5 border-t border-white/[0.07] space-y-1">
-              <Link
-                href="/"
-                target="_blank"
-                className="w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-medium text-[#C8B4A0] hover:bg-white/[0.06]"
-              >
-                <span>Abrir loja</span>
-                <ExternalLink className="w-3.5 h-3.5 text-[#7F6A59]" />
-              </Link>
               <button
                 type="button"
-                onClick={handleLogout}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-[#8C7664] hover:text-rose-300"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="w-8 h-8 rounded-full flex items-center justify-center text-[#B5A08E] hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                aria-label="Fechar menu"
               >
-                <LogOut className="w-3.5 h-3.5" />
-                <span>Sair</span>
+                <X className="w-4 h-4" />
               </button>
             </div>
-          </aside>
-        </div>
-      )}
 
-      {/* Área Principal */}
+            {renderSidebarLinks(() => setIsMobileMenuOpen(false))}
+          </div>
+
+          <div className="p-3.5 border-t border-white/[0.07] bg-white/[0.02] space-y-1">
+            {currentUser && (
+              <div className="px-3 py-2 mb-1 rounded-xl bg-white/[0.04] flex items-center gap-2.5">
+                <div className="w-7 h-7 rounded-full bg-[#C69255]/25 border border-[#DDA96D]/30 text-[#F2D1A4] text-[11px] font-bold flex items-center justify-center shrink-0 uppercase">
+                  {(currentUser.full_name || currentUser.email || 'A').charAt(0)}
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <p className="text-xs font-semibold text-white truncate">
+                    {currentUser.full_name || 'Administrador'}
+                  </p>
+                  <p className="text-[10px] text-[#A8927E] truncate">{currentUser.email}</p>
+                </div>
+              </div>
+            )}
+            <Link
+              href="/"
+              target="_blank"
+              onClick={() => setIsMobileMenuOpen(false)}
+              className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-[#C8B4A0] hover:text-white hover:bg-white/[0.06] transition-colors"
+            >
+              <span>Abrir vitrine da loja</span>
+              <ExternalLink className="w-3.5 h-3.5 text-[#7F6A59]" />
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-[#9A8472] hover:text-rose-300 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sair da conta</span>
+            </button>
+          </div>
+        </aside>
+      </div>
+
+      {/* Área Principal (100% tela limpa — Header Quiet Glass enxuto com ☰) */}
       <main className="flex-1 min-w-0 overflow-x-clip bg-[#FAF7F2]">
-        <header className="apple-glass border-b border-[#2E1609]/[0.07] px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 sticky top-0 z-20">
-          <div className="flex items-center gap-2.5 min-w-0">
+        <header className="apple-glass border-b border-[#2E1609]/[0.07] px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setIsMobileMenuOpen(true)}
-              className="md:hidden p-1.5 -ml-1 rounded-full text-[#5A4435] hover:bg-[#2E1609]/[0.06] cursor-pointer shrink-0"
-              aria-label="Abrir menu"
+              className="apple-pill-btn w-9 h-9 flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="Abrir menu de navegação"
+              title="Menu de opções"
             >
-              <Menu className="w-5 h-5" />
+              <Menu className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-1.5 text-xs text-[#917B69] truncate">
-              <span className="hidden sm:inline font-medium">Painel</span>
-              <ChevronRight className="w-3.5 h-3.5 hidden sm:inline opacity-50 shrink-0" />
-              <span className="font-semibold text-[#241208] text-sm sm:text-[13px] tracking-[-0.01em] truncate">
-                {currentSectionLabel}
-              </span>
-            </div>
+
+            <Link href="/admin" className="flex items-center gap-2.5 min-w-0 group">
+              <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-[#2E1609]/12 bg-white shadow-[0_1px_3px_rgba(46,22,9,0.08)] shrink-0">
+                <img src="/icon.png" alt="Ana Melo" className="w-full h-full object-cover" />
+              </div>
+              <div className="flex items-center gap-1.5 text-xs text-[#917B69] truncate">
+                <span className="hidden sm:inline font-serif font-semibold text-[#241208] text-[13px] tracking-[-0.01em] group-hover:text-[#9B6B36] transition-colors">
+                  {settings.storeName}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 hidden sm:inline opacity-40 shrink-0" />
+                <span className="font-semibold text-[#241208] sm:text-[#6E5949] text-sm sm:text-[13px] tracking-[-0.01em] truncate">
+                  {currentSectionLabel}
+                </span>
+              </div>
+            </Link>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#2E1609]/[0.04] border border-[#2E1609]/[0.06] text-[11px] font-medium text-[#6A5545]"
+              title="Sincronização automática em tempo real com a nuvem"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  cloudSyncState === 'error'
+                    ? 'bg-rose-500'
+                    : cloudSyncState === 'syncing'
+                    ? 'bg-[#C69255] animate-pulse'
+                    : 'bg-emerald-500'
+                }`}
+              />
+              <span>
+                {cloudSyncState === 'syncing'
+                  ? 'Sincronizando'
+                  : cloudSyncState === 'error'
+                  ? 'Reconectando'
+                  : 'Tempo Real'}
+              </span>
+            </div>
+
             {currentUser && (
-              <div className="hidden sm:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.07] text-xs font-medium text-[#5A4435]">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                <span className="max-w-[180px] truncate">
+              <div className="hidden md:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/80 border border-[#2E1609]/[0.07] text-xs font-medium text-[#5A4435]">
+                <span className="max-w-[160px] truncate">
                   {currentUser.full_name || currentUser.email}
                 </span>
               </div>
             )}
-
-            <div className="w-7 h-7 rounded-full overflow-hidden ring-1 ring-[#2E1609]/10 bg-white shadow-[0_1px_2px_rgba(46,22,9,0.06)] shrink-0">
-              <img src="/icon.png" alt="Ana Melo" className="w-full h-full object-cover" />
-            </div>
           </div>
         </header>
 
