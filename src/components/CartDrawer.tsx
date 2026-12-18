@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
+import { customerSupabase } from '@/lib/customer-auth';
 import { CustomerEventType } from '@/types';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
@@ -63,6 +64,7 @@ type MpConfigState = {
 
 type PixPaymentSession = {
   paymentId: string;
+  paymentToken?: string;
   qrCode: string;
   qrCodeImgUrl: string;
   amount: number;
@@ -274,6 +276,8 @@ export default function CartDrawer() {
 
   // Protege contra registro duplicado quando polling + clique manual disparam juntos
   const finalizedPaymentIdRef = useRef<string | null>(null);
+  // Guarda tokens HMAC efêmeros emitidos pelo servidor ao criar Pix/Cartão (vincula pagamento à sessão)
+  const paymentTokensRef = useRef<Record<string, string>>({});
 
   const [completedOrder, setCompletedOrder] = useState<{
     orderNumber: string;
@@ -295,6 +299,7 @@ export default function CartDrawer() {
   const finalizeApprovedOrder = useCallback(
     async (params: {
       paymentId: string;
+      paymentToken?: string;
       method: 'pix' | 'card';
       chargedAmount: number;
       cardFeeAmount: number;
@@ -304,21 +309,32 @@ export default function CartDrawer() {
       finalizedPaymentIdRef.current = params.paymentId;
 
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (customerSupabase) {
+          try {
+            const {
+              data: { session },
+            } = await customerSupabase.auth.getSession();
+            if (session?.access_token) {
+              headers.Authorization = `Bearer ${session.access_token}`;
+            }
+          } catch {}
+        }
+
+        const resolvedToken = params.paymentToken || paymentTokensRef.current[params.paymentId] || '';
+
         const res = await fetch('/api/orders/confirm', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers,
           body: JSON.stringify({
             paymentId: params.paymentId,
+            paymentToken: resolvedToken,
             paymentMethod: params.method,
             isHalfDeposit,
-            passCardFee: settings.passCardFeeToCustomer ?? true,
-            cardFeePercent: settings.cardFeePercent ?? 4.99,
-            deliveryFee,
             items: cart,
             customerName: customerName.trim(),
             customerPhone: customerPhone.trim(),
             customerEmail: customerEmail.trim(),
-            customerUserId: customerAccount?.id,
             eventLabel: eventLabel.trim() || undefined,
             eventType: eventLabel.trim() ? eventType : undefined,
             marketingOptIn,
@@ -330,8 +346,6 @@ export default function CartDrawer() {
             scheduledTime: isPreOrderCart ? scheduledTime : 'Imediato (30-50 min)',
             notes: notes.trim() || undefined,
             pixCode: params.pixCode,
-            storeName: settings.storeName,
-            storeWhatsapp: settings.whatsapp,
           }),
         });
 
@@ -419,7 +433,9 @@ export default function CartDrawer() {
         body: JSON.stringify({
           amount: amountToPayNow,
           items: cart,
-          deliveryFee,
+          isPreOrder: isPreOrderCart,
+          deliveryType: isPreOrderCart ? 'pickup' : deliveryType,
+          scheduledDate: isPreOrderCart ? scheduledDate : getLocalDateString(),
           isHalfDeposit,
           description: `${settings.storeName} — ${isHalfDeposit ? 'Sinal 50%' : 'Pedido'} (${customerName.trim()})`,
           externalReference: ref,
@@ -437,6 +453,10 @@ export default function CartDrawer() {
         return;
       }
 
+      if (data.paymentId && data.paymentToken) {
+        paymentTokensRef.current[String(data.paymentId)] = String(data.paymentToken);
+      }
+
       let qrImg = data.qrCodeBase64 ? `data:image/png;base64,${data.qrCodeBase64}` : '';
       if (!qrImg && data.qrCode) {
         try {
@@ -446,6 +466,7 @@ export default function CartDrawer() {
 
       setPixSession({
         paymentId: data.paymentId,
+        paymentToken: data.paymentToken,
         qrCode: data.qrCode,
         qrCodeImgUrl: qrImg,
         amount: data.amount ?? amountToPayNow,
@@ -489,15 +510,17 @@ export default function CartDrawer() {
     async (paymentId: string, method: 'pix' | 'card') => {
       setIsCheckingStatus(true);
       try {
+        const paymentToken = paymentTokensRef.current[paymentId] || pixSession?.paymentToken || '';
         const res = await fetch('/api/payments/mercadopago/status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ paymentId }),
+          body: JSON.stringify({ paymentId, paymentToken }),
         });
         const data = await res.json();
         if (data?.approved) {
           finalizeApprovedOrder({
             paymentId,
+            paymentToken,
             method,
             chargedAmount: method === 'card' ? cardCharge.grossAmount : amountToPayNow,
             cardFeeAmount: method === 'card' ? cardCharge.feeAmount : 0,
@@ -513,7 +536,7 @@ export default function CartDrawer() {
         setIsCheckingStatus(false);
       }
     },
-    [amountToPayNow, cardCharge.feeAmount, cardCharge.grossAmount, finalizeApprovedOrder, pixSession?.qrCode]
+    [amountToPayNow, cardCharge.feeAmount, cardCharge.grossAmount, finalizeApprovedOrder, pixSession?.paymentToken, pixSession?.qrCode]
   );
 
   // Polling automático a cada 3 segundos enquanto aguarda Pix ou Cartão em análise
@@ -546,10 +569,10 @@ export default function CartDrawer() {
         installments: cardData.installments,
         transaction_amount: cardCharge.grossAmount,
         items: cart,
-        deliveryFee,
+        isPreOrder: isPreOrderCart,
+        deliveryType: isPreOrderCart ? 'pickup' : deliveryType,
+        scheduledDate: isPreOrderCart ? scheduledDate : getLocalDateString(),
         isHalfDeposit,
-        passCardFee: settings.passCardFeeToCustomer ?? true,
-        cardFeePercent: settings.cardFeePercent ?? 4.99,
         description: `${settings.storeName} — ${isHalfDeposit ? 'Sinal 50%' : 'Pedido'} (${customerName.trim()})`,
         externalReference: ref,
         payer: {
@@ -561,9 +584,14 @@ export default function CartDrawer() {
 
     const data = await res.json();
 
+    if (data?.paymentId && data?.paymentToken) {
+      paymentTokensRef.current[String(data.paymentId)] = String(data.paymentToken);
+    }
+
     if (data?.approved) {
       finalizeApprovedOrder({
         paymentId: data.paymentId,
+        paymentToken: data.paymentToken,
         method: 'card',
         chargedAmount: cardCharge.grossAmount,
         cardFeeAmount: cardCharge.feeAmount,

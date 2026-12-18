@@ -5,12 +5,12 @@ const isDev = process.env.NODE_ENV !== 'production';
 // Content Security Policy calibrada para Next.js + Supabase + Mercado Pago Payment Brick
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval' " : ""}https://sdk.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com https://www.mercadopago.com https://vercel.live`,
+  `script-src 'self' 'unsafe-inline' ${isDev ? "'unsafe-eval' https://vercel.live " : ""}https://sdk.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com https://www.mercadopago.com`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://*.mercadopago.com https://*.mlstatic.com",
-  "font-src 'self' data: https://fonts.gstatic.com https://*.mlstatic.com https://assets.vercel.com",
+  `font-src 'self' data: https://fonts.gstatic.com https://*.mlstatic.com${isDev ? ' https://assets.vercel.com' : ''}`,
   "img-src 'self' data: blob: https:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com https://api.mercadolibre.com https://events.mercadopago.com https://vercel.live wss://ws-us3.pusher.com",
-  "frame-src 'self' https://*.mercadopago.com https://*.mercadopago.com.br https://*.mercadolibre.com https://*.mlstatic.com https://vercel.live",
+  `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://api.mercadopago.com https://*.mercadopago.com https://*.mercadolibre.com https://*.mlstatic.com https://api.mercadolibre.com https://events.mercadopago.com${isDev ? ' https://vercel.live wss://ws-us3.pusher.com' : ''}`,
+  `frame-src 'self' https://*.mercadopago.com https://*.mercadopago.com.br https://*.mercadolibre.com https://*.mlstatic.com${isDev ? ' https://vercel.live' : ''}`,
   "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",

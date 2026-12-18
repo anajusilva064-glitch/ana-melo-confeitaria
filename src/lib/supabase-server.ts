@@ -9,9 +9,23 @@ export const hasServiceRoleKey = Boolean(supabaseUrl && supabaseServiceRoleKey);
 
 /**
  * Cliente Supabase privilegiado (service_role) — USO EXCLUSIVO NO SERVIDOR.
- * Nunca exponha SUPABASE_SERVICE_ROLE_KEY em código client-side.
+ * Nunca faz fallback silencioso para ANON_KEY para evitar falhas silenciosas de escrita/anti-replay.
  */
 export function getSupabaseAdmin(): SupabaseClient | null {
+  if (!supabaseUrl || !supabaseServiceRoleKey) return null;
+  return createClient(supabaseUrl, supabaseServiceRoleKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
+
+/**
+ * Cliente somente-leitura para buscar configurações/catálogo públicos (`store_state` scope='public') no servidor.
+ * Usa service_role quando disponível ou anonKey para leituras públicas permitidas pela RLS.
+ */
+export function getSupabasePublicServer(): SupabaseClient | null {
   if (!supabaseUrl) return null;
   const key = supabaseServiceRoleKey || supabaseAnonKey;
   if (!key) return null;
@@ -33,9 +47,12 @@ export type AdminAuthVerification =
  */
 export async function verifyAdminRequest(req: Request): Promise<AdminAuthVerification> {
   if (!isServerSupabaseConfigured) {
-    // Apenas fallback se o projeto estiver rodando sem Supabase configurado
+    // Fallback permitido estritamente em desenvolvimento local sem Supabase
     const host = (req.headers.get('host') || '').toLowerCase();
-    if (host.startsWith('localhost:') || host.startsWith('127.0.0.1:')) {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      (host.startsWith('localhost:') || host.startsWith('127.0.0.1:'))
+    ) {
       return { authorized: true, userId: 'local-dev', email: 'local@dev' };
     }
     return {
@@ -57,7 +74,6 @@ export async function verifyAdminRequest(req: Request): Promise<AdminAuthVerific
   }
 
   try {
-    // Valida assinatura e validade do JWT diretamente no Supabase Auth
     const userClient = createClient(supabaseUrl, supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: `Bearer ${token}` } },
@@ -75,10 +91,7 @@ export async function verifyAdminRequest(req: Request): Promise<AdminAuthVerific
     const userId = userData.user.id;
     const email = userData.user.email || '';
 
-    // Verifica aprovação real na tabela admin_users
-    // Só usa getSupabaseAdmin() quando SUPABASE_SERVICE_ROLE_KEY existe de fato;
-    // sem ela, usa userClient (autenticado com o JWT do admin) para satisfazer a RLS (auth.uid() = id).
-    const dbClient = hasServiceRoleKey ? getSupabaseAdmin() || userClient : userClient;
+    const dbClient = getSupabaseAdmin() || userClient;
     const { data: profile, error: profileError } = await dbClient
       .from('admin_users')
       .select('id, email, role, is_approved')
@@ -101,5 +114,33 @@ export async function verifyAdminRequest(req: Request): Promise<AdminAuthVerific
       status: 401,
       error: 'Falha ao verificar credenciais administrativas.',
     };
+  }
+}
+
+/**
+ * Valida opcionalmente a sessão de um cliente autenticado via header `Authorization: Bearer <jwt>`.
+ * Garante que `customerUserId` nunca possa ser forjado pelo navegador no corpo da requisição.
+ */
+export async function verifyOptionalCustomerRequest(
+  req: Request
+): Promise<{ userId: string; email?: string } | null> {
+  if (!isServerSupabaseConfigured) return null;
+  const authHeader = req.headers.get('authorization') || '';
+  const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return null;
+
+  try {
+    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+    const { data, error } = await userClient.auth.getUser(token);
+    if (error || !data?.user?.id) return null;
+    return {
+      userId: data.user.id,
+      email: data.user.email || undefined,
+    };
+  } catch {
+    return null;
   }
 }

@@ -1,13 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getSupabaseAdmin, hasServiceRoleKey } from '@/lib/supabase-server';
+import {
+  getSupabaseAdmin,
+  hasServiceRoleKey,
+  isServerSupabaseConfigured,
+  verifyOptionalCustomerRequest,
+} from '@/lib/supabase-server';
 import {
   getMercadoPagoConfig,
   isMpOrderApproved,
   mpRequest,
+  verifyPaymentToken,
 } from '@/lib/mercadopago';
-import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
+import { validateOrderItemsAndAmountAsync } from '@/lib/order-pricing';
 import { enviarMensagemWhatsAppDireta } from '@/lib/whatsapp-baileys';
-import { CustomerEventType, CustomerProfile, Order, OrderItem } from '@/types';
+import { CustomerEventType, CustomerProfile, Order, Product } from '@/types';
 import { mergeOrderIntoCustomers } from '@/lib/loyalty';
 import { formatCurrency } from '@/lib/utils';
 import { checkRateLimit } from '@/lib/rate-limit';
@@ -17,11 +23,11 @@ export const maxDuration = 60;
 /**
  * Rota BLINDADA de confirmação de pedido da loja online.
  * NUNCA confia no navegador:
- * 1. Valida itens, quantidades (>= 1) e valores reais do cardápio no servidor.
+ * 1. Exige `paymentToken` assinado por HMAC pelo próprio servidor ao criar a cobrança.
  * 2. Consulta o `paymentId` DIRETAMENTE na API do Mercado Pago e exige status APROVADO.
- * 3. Confere que o valor realmente pago no Mercado Pago cobre o valor esperado.
- * 4. Impede reuso (replay) do mesmo `paymentId` no banco `site_orders`.
- * 5. Grava o pedido no Supabase pelo servidor (service_role) e dispara o WhatsApp.
+ * 3. Revalida itens, preços, estoque, agenda, frete, sinal 50% e taxa do cartão usando o catálogo real do Supabase.
+ * 4. Deriva `customerUserId` exclusivamente do token JWT autenticado no header (nunca do body).
+ * 5. Garante anti-replay e persistência obrigatória no Supabase via service_role (sem vazamento de PII).
  */
 export async function POST(req: Request) {
   const rl = checkRateLimit({
@@ -43,6 +49,7 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const rawPaymentId = String(body?.paymentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const paymentToken = String(body?.paymentToken || '').trim();
     if (!rawPaymentId) {
       return NextResponse.json(
         { success: false, error: 'ID de pagamento inválido.' },
@@ -50,14 +57,42 @@ export async function POST(req: Request) {
       );
     }
 
-    const paymentMethod: 'pix' | 'card' = body?.paymentMethod === 'card' ? 'card' : 'pix';
-    const isHalfDeposit = Boolean(body?.isHalfDeposit);
-    const passCardFee = Boolean(body?.passCardFee);
-    const cardFeePercent = Number(body?.cardFeePercent) || 0;
-    const deliveryFee = Math.max(0, Number(body?.deliveryFee) || 0);
-    const items = body?.items as OrderItem[];
+    if (!verifyPaymentToken(rawPaymentId, paymentToken)) {
+      return NextResponse.json(
+        { success: false, error: 'Token de verificação de pagamento inválido ou expirado.' },
+        { status: 403 }
+      );
+    }
 
-    // 1. Consulta o pagamento DIRETAMENTE no Mercado Pago (impossível forjar no navegador)
+    // Em produção com Supabase configurado, exige SUPABASE_SERVICE_ROLE_KEY para garantir anti-replay e gravação real
+    const db = getSupabaseAdmin();
+    if (isServerSupabaseConfigured && (!db || !hasServiceRoleKey)) {
+      console.error('[Confirm Order] SUPABASE_SERVICE_ROLE_KEY ausente no servidor.');
+      return NextResponse.json(
+        {
+          success: false,
+          error: 'Configuração de segurança do servidor incompleta. Contate o atendimento.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const paymentMethod: 'pix' | 'card' = body?.paymentMethod === 'card' ? 'card' : 'pix';
+    const isPreOrder = Boolean(body?.isPreOrder);
+    const deliveryType = isPreOrder ? 'pickup' : body?.deliveryType === 'delivery' ? 'delivery' : 'pickup';
+
+    const todayLocal = new Intl.DateTimeFormat('fr-CA', {
+      timeZone: 'America/Sao_Paulo',
+    }).format(new Date());
+
+    const scheduledDate = isPreOrder
+      ? String(body?.scheduledDate || todayLocal).slice(0, 10)
+      : todayLocal;
+    const scheduledTime = isPreOrder
+      ? String(body?.scheduledTime || '15:00').slice(0, 20)
+      : 'Imediato (30-50 min)';
+
+    // 1. Consulta o pagamento DIRETAMENTE no Mercado Pago
     const isOrderId = /^ORD/i.test(rawPaymentId);
     const endpoint = isOrderId ? `/v1/orders/${rawPaymentId}` : `/v1/payments/${rawPaymentId}`;
     const mpRes = await mpRequest<any>(endpoint, { method: 'GET' });
@@ -84,19 +119,60 @@ export async function POST(req: Request) {
       ? parseFloat(mpRes.data?.total_amount || '0')
       : Number(mpRes.data?.transaction_amount || 0);
 
-    // 2. Valida quantidades (>= 1), preços mínimos do cardápio e se o valor pago no MP cobre o pedido
-    const priceCheck = validateOrderItemsAndAmount({
-      items,
-      deliveryFee,
-      isHalfDeposit,
+    // 2. Anti-replay: se este paymentId já gerou pedido no banco, retorna resumo seguro (sem vazar PII)
+    if (db) {
+      const { data: existingRows, error: replayCheckErr } = await db
+        .from('site_orders')
+        .select('id, order_number, order_status, payment_status, order_data')
+        .filter('order_data->>paymentGatewayId', 'eq', rawPaymentId)
+        .limit(1);
+
+      if (replayCheckErr) {
+        console.error('[Confirm Order] Erro ao verificar anti-replay:', replayCheckErr.message);
+        return NextResponse.json(
+          { success: false, error: 'Erro temporário ao verificar confirmação. Tente novamente.' },
+          { status: 500 }
+        );
+      }
+
+      if (existingRows && existingRows.length > 0 && existingRows[0]?.order_data) {
+        const existing = existingRows[0].order_data as Order;
+        return NextResponse.json({
+          success: true,
+          alreadyConfirmed: true,
+          paidAmount: paidAmountMp,
+          order: {
+            id: existing.id,
+            orderNumber: existing.orderNumber,
+            isPreOrder: existing.isPreOrder,
+            scheduledDate: existing.scheduledDate,
+            scheduledTime: existing.scheduledTime,
+            totalAmount: existing.totalAmount,
+            remainingAmount: existing.remainingAmount,
+            cardFeeAmount: existing.cardFeeAmount,
+            paymentScheme: existing.paymentScheme,
+            paymentMethod: existing.paymentMethod,
+            paymentStatus: existing.paymentStatus,
+            orderStatus: existing.orderStatus,
+            paymentGatewayId: existing.paymentGatewayId,
+          },
+        });
+      }
+    }
+
+    // 3. Validação autoritativa de catálogo, estoque, agenda, frete, sinal 50% e taxa do cartão no servidor
+    const priceCheck = await validateOrderItemsAndAmountAsync({
+      items: body?.items,
+      isPreOrder,
+      deliveryType,
+      scheduledDate,
+      requestedHalfDeposit: Boolean(body?.isHalfDeposit),
       submittedAmount: paidAmountMp,
       isCard: paymentMethod === 'card',
-      passCardFee,
-      cardFeePercent,
     });
 
     if (!priceCheck.valid) {
-      console.warn('[Confirm Order] Divergência de preço rejeitada:', priceCheck.error, {
+      console.warn('[Confirm Order] Divergência de preço/regra rejeitada:', priceCheck.error, {
         rawPaymentId,
         paidAmountMp,
       });
@@ -106,31 +182,19 @@ export async function POST(req: Request) {
       );
     }
 
-    const db = getSupabaseAdmin();
+    // 4. Deriva `customerUserId` EXCLUSIVAMENTE da sessão JWT verificada no servidor (nunca do body!)
+    const verifiedCustomer = await verifyOptionalCustomerRequest(req);
+    const customerUserId = verifiedCustomer?.userId;
 
-    // 3. Anti-replay: se este paymentId já gerou pedido no banco, retorna o pedido existente sem duplicar
-    if (db) {
-      const { data: existingRows } = await db
-        .from('site_orders')
-        .select('order_data')
-        .filter('order_data->>paymentGatewayId', 'eq', rawPaymentId)
-        .limit(1);
-
-      if (existingRows && existingRows.length > 0 && existingRows[0]?.order_data) {
-        return NextResponse.json({
-          success: true,
-          alreadyConfirmed: true,
-          order: existingRows[0].order_data,
-        });
-      }
-    }
-
-    // 4. Monta o pedido oficial validado no servidor
     const customerName = String(body?.customerName || '').trim().slice(0, 120);
     const customerPhone = String(body?.customerPhone || '').trim().slice(0, 40);
-    const customerEmail = String(body?.customerEmail || '').trim().toLowerCase().slice(0, 120);
-    const rawUserId = String(body?.customerUserId || '').trim();
-    const customerUserId = /^[0-9a-f-]{36}$/i.test(rawUserId) ? rawUserId : undefined;
+    const customerEmail = (
+      verifiedCustomer?.email || String(body?.customerEmail || '')
+    )
+      .trim()
+      .toLowerCase()
+      .slice(0, 120);
+
     const eventLabel = String(body?.eventLabel || '').trim().slice(0, 80) || undefined;
     const allowedEventTypes: CustomerEventType[] = [
       'birthday_kids',
@@ -143,10 +207,8 @@ export async function POST(req: Request) {
     const rawEventType = String(body?.eventType || '') as CustomerEventType;
     const eventType: CustomerEventType | undefined =
       eventLabel && allowedEventTypes.includes(rawEventType) ? rawEventType : undefined;
-    // LGPD: só ativa lembretes de fidelidade se o cliente autorizou (padrão explícito enviado pelo checkout)
+
     const marketingOptIn = body?.marketingOptIn !== false;
-    const isPreOrder = Boolean(body?.isPreOrder);
-    const deliveryType = isPreOrder ? 'pickup' : body?.deliveryType === 'delivery' ? 'delivery' : 'pickup';
     const deliveryAddress =
       !isPreOrder && deliveryType === 'delivery'
         ? String(body?.deliveryAddress || '').trim().slice(0, 200)
@@ -155,17 +217,6 @@ export async function POST(req: Request) {
       !isPreOrder && deliveryType === 'delivery'
         ? String(body?.deliveryNeighborhood || '').trim().slice(0, 100)
         : undefined;
-
-    const todayLocal = new Intl.DateTimeFormat('fr-CA', {
-      timeZone: 'America/Sao_Paulo',
-    }).format(new Date());
-
-    const scheduledDate = isPreOrder
-      ? String(body?.scheduledDate || todayLocal).slice(0, 10)
-      : todayLocal;
-    const scheduledTime = isPreOrder
-      ? String(body?.scheduledTime || '15:00').slice(0, 20)
-      : 'Imediato (30-50 min)';
     const notes = String(body?.notes || '').trim().slice(0, 400) || undefined;
 
     if (!customerName || !customerPhone) {
@@ -177,6 +228,7 @@ export async function POST(req: Request) {
 
     const orderId = `ord-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const orderNumber = `#${String(Date.now()).slice(-4)}`;
+    const isHalfDeposit = priceCheck.isHalfDeposit;
     const remainingAmount = isHalfDeposit
       ? Math.max(0, Math.round((priceCheck.grandTotal - priceCheck.expectedPayNow) * 100) / 100)
       : 0;
@@ -203,7 +255,7 @@ export async function POST(req: Request) {
       deliveryFee: priceCheck.deliveryFee,
       scheduledDate,
       scheduledTime,
-      items,
+      items: priceCheck.sanitizedItems,
       totalAmount: priceCheck.grandTotal,
       paymentMethod,
       paymentStatus: isHalfDeposit ? 'pending' : 'paid',
@@ -222,7 +274,7 @@ export async function POST(req: Request) {
       cardFeeAmount: cardFeeAmount > 0 ? cardFeeAmount : undefined,
     };
 
-    // 5. Persiste no Supabase pelo servidor (usando service_role)
+    // 5. Persiste no Supabase (obrigatório quando configurado — nunca confirma sem gravar!)
     if (db) {
       const { error: dbErr } = await db.from('site_orders').upsert(
         {
@@ -239,60 +291,88 @@ export async function POST(req: Request) {
         { onConflict: 'id' }
       );
       if (dbErr) {
-        console.warn('[Confirm Order] Erro ao salvar no Supabase:', dbErr.message);
+        console.error('[Confirm Order] Falha crítica ao salvar pedido no Supabase:', dbErr.message);
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Não foi possível registrar o pedido no banco de dados. Tente confirmar novamente.',
+          },
+          { status: 500 }
+        );
       }
 
-      // 5b. Atualiza a base de Clientes & Fidelidade no servidor (quando service_role está configurada)
-      if (hasServiceRoleKey) {
+      // 5b. Para Pronta Entrega, abate o Mini-Estoque da vitrine diretamente no servidor
+      if (!isPreOrder && priceCheck.sanitizedItems.length > 0) {
         try {
-          const { data: custRow } = await db
+          const { data: prodRow } = await db
             .from('store_state')
             .select('data')
-            .eq('key', 'customers')
+            .eq('key', 'products')
             .maybeSingle();
 
-          const currentCustomers = Array.isArray(custRow?.data)
-            ? (custRow.data as CustomerProfile[])
-            : [];
-
-          const updatedCustomers = mergeOrderIntoCustomers(
-            currentCustomers,
-            confirmedOrder,
-            eventLabel,
-            eventType || 'other'
-          );
-
-          await db.from('store_state').upsert(
-            {
-              key: 'customers',
-              scope: 'private',
-              data: updatedCustomers,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: 'key' }
-          );
-        } catch (loyaltyErr) {
-          console.warn('[Confirm Order] Aviso ao atualizar fidelidade:', loyaltyErr);
+          if (Array.isArray(prodRow?.data)) {
+            const qtyByProd = new Map<string, number>();
+            for (const item of priceCheck.sanitizedItems) {
+              qtyByProd.set(item.productId, (qtyByProd.get(item.productId) || 0) + item.quantity);
+            }
+            const nextProducts = (prodRow.data as Product[]).map((p) => {
+              const sold = qtyByProd.get(p.id);
+              if (!sold || p.isCustomOrder || typeof p.stock !== 'number') return p;
+              return { ...p, stock: Math.max(0, p.stock - sold) };
+            });
+            await db.from('store_state').upsert(
+              {
+                key: 'products',
+                scope: 'public',
+                data: nextProducts,
+                updated_at: new Date().toISOString(),
+              },
+              { onConflict: 'key' }
+            );
+          }
+        } catch (stockErr) {
+          console.warn('[Confirm Order] Aviso ao atualizar estoque de pronta entrega:', stockErr);
         }
+      }
+
+      // 5c. Atualiza a base de Clientes & Fidelidade no servidor
+      try {
+        const { data: custRow } = await db
+          .from('store_state')
+          .select('data')
+          .eq('key', 'customers')
+          .maybeSingle();
+
+        const currentCustomers = Array.isArray(custRow?.data)
+          ? (custRow.data as CustomerProfile[])
+          : [];
+
+        const updatedCustomers = mergeOrderIntoCustomers(
+          currentCustomers,
+          confirmedOrder,
+          eventLabel,
+          eventType || 'other'
+        );
+
+        await db.from('store_state').upsert(
+          {
+            key: 'customers',
+            scope: 'private',
+            data: updatedCustomers,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'key' }
+        );
+      } catch (loyaltyErr) {
+        console.warn('[Confirm Order] Aviso ao atualizar fidelidade:', loyaltyErr);
       }
     }
 
-    // 6. Dispara notificação WhatsApp diretamente do servidor (loja + cliente) — somente após pagamento aprovado!
-    // SEGURANÇA: nunca confia em número de WhatsApp da loja enviado pelo navegador (evita desvio de alertas).
-    let storeName = 'Ana Melo Confeitaria';
-    let storeWhatsapp = (process.env.STORE_WHATSAPP_NUMBER || '44999739472').trim();
-    if (db) {
-      try {
-        const { data: pubSettingsRow } = await db
-          .from('store_state')
-          .select('data')
-          .eq('key', 'public_settings')
-          .maybeSingle();
-        const pubData = pubSettingsRow?.data as { storeName?: string; whatsapp?: string } | undefined;
-        if (pubData?.storeName) storeName = String(pubData.storeName).slice(0, 80);
-        if (pubData?.whatsapp) storeWhatsapp = String(pubData.whatsapp).trim();
-      } catch {}
-    }
+    // 6. Dispara notificação WhatsApp diretamente do servidor (usando sempre o número oficial do banco/env)
+    const storeName = String(priceCheck.storeSettings.storeName || 'Ana Melo Confeitaria').slice(0, 80);
+    const storeWhatsapp = String(
+      priceCheck.storeSettings.whatsapp || process.env.STORE_WHATSAPP_NUMBER || '44999739472'
+    ).trim();
 
     let storeMsg = isPreOrder
       ? `*NOVA ENCOMENDA PAGA ${orderNumber} - ${storeName.toUpperCase()}*\n\n`
@@ -312,7 +392,7 @@ export async function POST(req: Request) {
     }
 
     storeMsg += `*ITENS DO PEDIDO:*\n`;
-    items.forEach((item, idx) => {
+    priceCheck.sanitizedItems.forEach((item, idx) => {
       storeMsg += `${idx + 1}. ${item.quantity}x ${item.productName} - ${formatCurrency(item.totalPrice)}\n`;
       if (item.customDetails?.selectedFlavors?.length) {
         storeMsg += `   - Sabores: ${item.customDetails.selectedFlavors.join(', ')}\n`;
@@ -339,7 +419,6 @@ export async function POST(req: Request) {
       (isPreOrder ? `*Retirada agendada:* ${scheduledDate.split('-').reverse().join('/')} às ${scheduledTime}\n` : '') +
       `\nSua encomenda já está garantida na nossa agenda!`;
 
-    // Dispara WhatsApp sem derrubar a confirmação caso o WhatsApp esteja desconectado
     try {
       if (storeWhatsapp) {
         await enviarMensagemWhatsAppDireta(storeWhatsapp, storeMsg);
@@ -356,10 +435,10 @@ export async function POST(req: Request) {
       order: confirmedOrder,
       paidAmount: paidAmountMp,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[Confirm Order] Erro inesperado:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Erro interno ao confirmar pedido.' },
+      { success: false, error: 'Erro interno ao confirmar pedido.' },
       { status: 500 }
     );
   }

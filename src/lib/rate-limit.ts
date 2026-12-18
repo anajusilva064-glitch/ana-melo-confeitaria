@@ -24,13 +24,21 @@ function cleanupExpired(now: number) {
 }
 
 export function getClientIp(req: Request): string {
+  // Na Vercel Edge, `x-vercel-forwarded-for` é preenchido pela plataforma e não pode ser forjado pelo cliente
+  const vercelIp = req.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim();
+  if (vercelIp) return vercelIp;
+
+  const cfIp = req.headers.get('cf-connecting-ip')?.trim();
+  if (cfIp) return cfIp;
+
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp;
+
   const xff = req.headers.get('x-forwarded-for');
   if (xff) {
     const first = xff.split(',')[0]?.trim();
     if (first) return first;
   }
-  const realIp = req.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
   return 'unknown';
 }
 

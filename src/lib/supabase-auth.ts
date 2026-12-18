@@ -375,7 +375,7 @@ export async function getCurrentAdminProfile(): Promise<AdminUserProfile | null>
       .eq('id', session.user.id)
       .maybeSingle();
 
-    if (!profile || !profile.is_approved) {
+    if (!profile || !profile.is_approved || profile.role !== 'admin') {
       return null;
     }
 
@@ -407,16 +407,31 @@ export async function listAdminUsers(): Promise<AdminUserProfile[]> {
 /**
  * Aprova o acesso de um usuário pendente
  */
-export async function approveUserAccess(targetUserId: string, approvedByUserId: string): Promise<boolean> {
+export async function approveUserAccess(
+  targetUserId: string,
+  approvedByUserId?: string
+): Promise<boolean> {
   if (!supabase || !isSupabaseConfigured) return false;
 
   try {
+    let resolvedApproverId: string | null = null;
+    if (approvedByUserId && /^[0-9a-f-]{36}$/i.test(approvedByUserId)) {
+      resolvedApproverId = approvedByUserId;
+    } else {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (session?.user?.id && /^[0-9a-f-]{36}$/i.test(session.user.id)) {
+        resolvedApproverId = session.user.id;
+      }
+    }
+
     const { error } = await supabase
       .from('admin_users')
       .update({
         is_approved: true,
         role: 'admin',
-        approved_by: approvedByUserId,
+        approved_by: resolvedApproverId,
         approved_at: new Date().toISOString(),
       })
       .eq('id', targetUserId);

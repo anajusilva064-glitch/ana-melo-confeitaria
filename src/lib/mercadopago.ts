@@ -114,7 +114,67 @@ export function isMpOrderPending(orderData: any): boolean {
 }
 
 /**
- * Valida a assinatura criptográfica `x-signature` enviada pelo Webhook do Mercado Pago.
+ * Gera um token efêmero assinado (HMAC-SHA256) vinculando um `paymentId` à sessão que o criou.
+ * Impede que terceiros consultem status ou confirmem pagamentos de outros clientes.
+ */
+function getPaymentSigningSecret(): string {
+  const dedicated = (process.env.PAYMENT_TOKEN_SECRET || '').trim();
+  if (dedicated) return dedicated;
+  const mpToken = (process.env.MERCADOPAGO_ACCESS_TOKEN || '').trim();
+  const sbKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  if (mpToken || sbKey) {
+    return crypto
+      .createHash('sha256')
+      .update(`ana-melo-payment-token-v1:${mpToken}:${sbKey}`)
+      .digest('hex');
+  }
+  return '';
+}
+
+export function signPaymentToken(paymentId: string, ttlSeconds = 2 * 60 * 60): string {
+  const secret = getPaymentSigningSecret();
+  const cleanId = String(paymentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!secret || !cleanId) return '';
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const payload = `${cleanId}.${exp}`;
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('hex');
+  return `${exp}.${sig}`;
+}
+
+export function verifyPaymentToken(paymentId: string, token: string | null | undefined): boolean {
+  const secret = getPaymentSigningSecret();
+  const cleanId = String(paymentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const rawToken = String(token || '').trim();
+  if (!secret || !cleanId || !rawToken) return false;
+
+  const dotIdx = rawToken.indexOf('.');
+  if (dotIdx <= 0) return false;
+
+  const expStr = rawToken.slice(0, dotIdx);
+  const sigHex = rawToken.slice(dotIdx + 1);
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+
+  const expectedHex = crypto
+    .createHmac('sha256', secret)
+    .update(`${cleanId}.${expStr}`)
+    .digest('hex');
+
+  try {
+    const a = Buffer.from(expectedHex, 'hex');
+    const b = Buffer.from(sigHex, 'hex');
+    if (a.length === 0 || a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Valida a assinatura criptográfica `x-signature` enviada pelo Webhook do Mercado Pago,
+ * incluindo verificação de janela de timestamp (±5 min) contra ataques de replay.
  */
 export function verifyMercadoPagoWebhookSignature(params: {
   xSignature: string | null;
@@ -123,8 +183,7 @@ export function verifyMercadoPagoWebhookSignature(params: {
   secret: string;
 }): boolean {
   const { xSignature, xRequestId, dataId, secret } = params;
-  if (!secret) return true;
-  if (!xSignature || !dataId) return false;
+  if (!secret || !xSignature || !dataId) return false;
 
   const parts: Record<string, string> = {};
   for (const segment of xSignature.split(',')) {
@@ -136,6 +195,14 @@ export function verifyMercadoPagoWebhookSignature(params: {
   const v1 = parts.v1;
   if (!ts || !v1) return false;
 
+  // Valida janela temporal (±5 minutos; MP envia ts em segundos ou milissegundos)
+  const tsNum = Number(ts);
+  if (!Number.isFinite(tsNum)) return false;
+  const tsMs = tsNum > 1e12 ? tsNum : tsNum * 1000;
+  if (Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+    return false;
+  }
+
   const manifest = `id:${dataId};request-id:${xRequestId || ''};ts:${ts};`;
   const computed = crypto
     .createHmac('sha256', secret)
@@ -143,7 +210,10 @@ export function verifyMercadoPagoWebhookSignature(params: {
     .digest('hex');
 
   try {
-    return crypto.timingSafeEqual(Buffer.from(computed), Buffer.from(v1));
+    const a = Buffer.from(computed, 'hex');
+    const b = Buffer.from(v1, 'hex');
+    if (a.length === 0 || a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
   } catch {
     return false;
   }

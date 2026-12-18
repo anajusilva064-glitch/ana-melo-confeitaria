@@ -5,13 +5,13 @@ import {
   isMpOrderApproved,
   isMpOrderPending,
   mpRequest,
+  signPaymentToken,
   translateMpStatusDetail,
 } from '@/lib/mercadopago';
-import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
+import { validateOrderItemsAndAmountAsync } from '@/lib/order-pricing';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
-  // Proteção anti-card-testing e força bruta por IP
   const rl = checkRateLimit({
     req,
     keyPrefix: 'mp-card',
@@ -24,11 +24,7 @@ export async function POST(req: Request) {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {
       return NextResponse.json(
-        {
-          success: false,
-          error:
-            'Mercado Pago ainda não configurado. Adicione NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY e MERCADOPAGO_ACCESS_TOKEN nas variáveis de ambiente.',
-        },
+        { success: false, error: 'Gateway de pagamento via cartão não configurado no momento.' },
         { status: 503 }
       );
     }
@@ -37,7 +33,7 @@ export async function POST(req: Request) {
     const token = String(body.token || '').trim();
     const paymentMethodId = String(body.payment_method_id || '').trim();
     const paymentTypeId = String(body.payment_type_id || '').trim();
-    const installments = Math.max(1, Math.min(12, Number(body.installments) || 1));
+    const installments = Math.max(1, Math.min(12, Math.floor(Number(body.installments) || 1)));
     const amount = Math.round((Number(body.transaction_amount) || 0) * 100) / 100;
     const description = String(body.description || 'Pedido Ana Melo Confeitaria').slice(0, 200);
     const externalReference = String(body.externalReference || `AM-${Date.now()}`).slice(0, 64);
@@ -57,15 +53,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Informe um e-mail válido.' }, { status: 400 });
     }
 
-    // Validação anti-manipulação de preço e quantidade no servidor
-    const priceCheck = validateOrderItemsAndAmount({
+    // Validação autoritativa no servidor (ignora passCardFee/cardFeePercent/deliveryFee enviados pelo navegador)
+    const isPreOrder = body.isPreOrder !== undefined ? Boolean(body.isPreOrder) : Boolean(body.isHalfDeposit);
+    const deliveryType = body.deliveryType === 'delivery' ? 'delivery' : 'pickup';
+    const priceCheck = await validateOrderItemsAndAmountAsync({
       items: body.items,
-      deliveryFee: body.deliveryFee,
-      isHalfDeposit: Boolean(body.isHalfDeposit),
+      isPreOrder,
+      deliveryType,
+      scheduledDate: body.scheduledDate ? String(body.scheduledDate).slice(0, 10) : undefined,
+      requestedHalfDeposit: Boolean(body.isHalfDeposit),
       submittedAmount: amount,
       isCard: true,
-      passCardFee: Boolean(body.passCardFee),
-      cardFeePercent: Number(body.cardFeePercent) || 0,
     });
     if (!priceCheck.valid) {
       return NextResponse.json({ success: false, error: priceCheck.error }, { status: 400 });
@@ -88,8 +86,8 @@ export async function POST(req: Request) {
         ...(identification?.type && identification?.number
           ? {
               identification: {
-                type: String(identification.type),
-                number: String(identification.number).replace(/\D/g, ''),
+                type: String(identification.type).slice(0, 10),
+                number: String(identification.number).replace(/\D/g, '').slice(0, 14),
               },
             }
           : {}),
@@ -136,21 +134,24 @@ export async function POST(req: Request) {
       : String(firstPay.status || data.status || 'rejected');
     const statusDetail = String(firstPay.status_detail || data.status_detail || '');
     const friendlyMessage = translateMpStatusDetail(resolvedStatus, statusDetail);
+    const paymentId = String(data.id);
+    const paymentToken = signPaymentToken(paymentId);
 
     return NextResponse.json({
       success: approved || pending,
-      paymentId: String(data.id),
+      paymentId,
+      paymentToken,
       status: resolvedStatus,
       statusDetail,
       friendlyMessage,
       approved,
-      transactionAmount: parseFloat(data.total_amount) || amount,
+      transactionAmount: parseFloat(data.total_amount) || priceCheck.expectedCardGross,
       installments,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[MP Card Orders] Falha inesperada:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Erro interno ao processar cartão.' },
+      { success: false, error: 'Erro interno ao processar pagamento no cartão.' },
       { status: 500 }
     );
   }

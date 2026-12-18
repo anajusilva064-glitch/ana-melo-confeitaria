@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useStore } from '@/context/StoreContext';
 import { Phone, MapPin, Clock } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
+import { sanitizeHttpUrl } from '@/lib/url-safety';
 
 export default function Footer() {
   const { settings } = useStore();
@@ -65,7 +66,7 @@ export default function Footer() {
               <li className="flex items-center gap-2.5">
                 <InstagramIcon className="w-4 h-4 text-[#D6A468] shrink-0" />
                 <a
-                  href={settings.instagramUrl}
+                  href={sanitizeHttpUrl(settings.instagramUrl, 'https://instagram.com')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-white transition-colors"
@@ -103,7 +104,7 @@ export default function Footer() {
               </li>
               <li>
                 <a
-                  href={settings.instagramUrl}
+                  href={sanitizeHttpUrl(settings.instagramUrl, 'https://instagram.com')}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-white transition-colors"

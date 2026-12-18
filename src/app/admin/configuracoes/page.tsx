@@ -249,7 +249,7 @@ export default function AdminConfiguracoesPage() {
 
   const handleApprove = async (userId: string) => {
     setUserActionMessage(null);
-    const ok = await approveUserAccess(userId, 'current-admin');
+    const ok = await approveUserAccess(userId);
     if (ok) {
       setUserActionMessage('Usuário aprovado com sucesso!');
       await fetchUsers();
@@ -449,7 +449,7 @@ export default function AdminConfiguracoesPage() {
                     value={formData.address}
                     onChange={(e) => setFormData({ ...formData, address: e.target.value })}
                     className="w-full px-3.5 py-2 rounded-lg border border-[#D5BFA8] bg-white text-xs font-medium focus:outline-hidden focus:border-[#2E1609]"
-                    placeholder="Rua Marcio Bacaraim Possebom 2082"
+                    placeholder="Ex: Rua Exemplo, 123 - Centro"
                   />
                 </div>
                 <div>

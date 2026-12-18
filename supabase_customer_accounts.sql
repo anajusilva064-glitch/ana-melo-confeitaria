@@ -139,6 +139,7 @@ begin
         or (
           coalesce(order_data->>'customerEmail', '') <> ''
           and lower(order_data->>'customerEmail') = lower(coalesce((select auth.jwt())->>'email', ''))
+          and coalesce((select auth.jwt())->'user_metadata'->>'email_verified', 'false') = 'true'
         )
       );
   end if;

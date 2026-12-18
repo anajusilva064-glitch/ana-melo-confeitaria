@@ -1,12 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enviarMensagemWhatsAppDireta } from '@/lib/whatsapp-baileys';
 import { verifyAdminRequest } from '@/lib/supabase-server';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit({ req, keyPrefix: 'wa-notify', limit: 40, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) return rl.response;
+
   // Apenas administradores aprovados podem disparar mensagens arbitrárias pelo WhatsApp do ateliê.
-  // Confirmações automáticas de clientes acontecem exclusivamente via /api/orders/confirm após pagamento aprovado.
   const auth = await verifyAdminRequest(req);
   if (!auth.authorized) {
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
@@ -14,52 +17,52 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const {
-      phone,
-      message,
-      orderNumber,
-      status,
-      customerName,
-      customerPhone,
-      customerMessage,
-    } = body;
+    const phone = String(body?.phone || '').trim().slice(0, 30);
+    const message = String(body?.message || '').trim().slice(0, 4000);
+    const orderNumber = String(body?.orderNumber || '').trim().slice(0, 30);
+    const status = String(body?.status || '').trim().slice(0, 30);
+    const customerName = String(body?.customerName || '').trim().slice(0, 120);
+    const customerPhone = String(body?.customerPhone || '').trim().slice(0, 30);
+    const customerMessage = String(body?.customerMessage || '').trim().slice(0, 4000);
 
-    if (!phone || !message) {
+    const digits = phone.replace(/\D/g, '');
+    if (!digits || digits.length < 10 || digits.length > 15 || !message) {
       return NextResponse.json(
-        { error: 'Telefone e mensagem são obrigatórios.' },
+        { error: 'Telefone válido (10-15 dígitos) e mensagem são obrigatórios.' },
         { status: 400 }
       );
     }
 
-    const res = await enviarMensagemWhatsAppDireta(phone, message);
+    const res = await enviarMensagemWhatsAppDireta(digits, message);
 
     if (!res.success) {
       console.warn(`[WhatsApp Notification Falha] Pedido: ${orderNumber} - ${res.error}`);
     } else {
-      console.log(`[WhatsApp Notification Enviado] Para: ${phone} | Pedido: ${orderNumber} | Status: ${status}`);
+      console.log(`[WhatsApp Notification Enviado] Pedido: ${orderNumber} | Status: ${status}`);
     }
 
     let customerSent = false;
-    if (customerPhone && customerMessage && customerPhone !== phone) {
+    const custDigits = customerPhone.replace(/\D/g, '');
+    if (custDigits.length >= 10 && custDigits.length <= 15 && customerMessage && custDigits !== digits) {
       try {
-        const resCust = await enviarMensagemWhatsAppDireta(customerPhone, customerMessage);
+        const resCust = await enviarMensagemWhatsAppDireta(custDigits, customerMessage);
         customerSent = resCust.success;
       } catch (errCust) {
-        console.warn(`[WhatsApp Cliente Aviso] Falha para ${customerPhone}:`, errCust);
+        console.warn('[WhatsApp Cliente Aviso] Falha ao notificar cliente:', errCust);
       }
     }
 
     return NextResponse.json({
       success: res.success || customerSent,
       messageId: res.messageId,
-      phone,
+      phone: digits,
       orderNumber,
       customerName,
       status,
       customerNotified: customerSent,
     });
   } catch (error: unknown) {
-    const errorMsg = error instanceof Error ? error.message : 'Erro no processamento da notificação';
-    return NextResponse.json({ error: errorMsg }, { status: 500 });
+    console.error('[WhatsApp Notification] Erro inesperado:', error);
+    return NextResponse.json({ error: 'Erro interno no processamento da notificação.' }, { status: 500 });
   }
 }

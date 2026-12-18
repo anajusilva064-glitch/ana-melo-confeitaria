@@ -1,10 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { enviarMensagemWhatsAppDireta } from '@/lib/whatsapp-baileys';
 import { verifyAdminRequest } from '@/lib/supabase-server';
+import { checkRateLimit } from '@/lib/rate-limit';
 
 export const maxDuration = 60;
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit({ req, keyPrefix: 'wa-loyalty', limit: 30, windowMs: 10 * 60 * 1000 });
+  if (!rl.allowed) return rl.response;
+
   const auth = await verifyAdminRequest(req);
   if (!auth.authorized) {
     return NextResponse.json({ success: false, error: auth.error }, { status: auth.status });
@@ -12,9 +16,9 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const phone = String(body?.phone || '').trim();
-    const message = String(body?.message || '').trim();
-    const customerName = String(body?.customerName || '').trim();
+    const phone = String(body?.phone || '').trim().slice(0, 30);
+    const message = String(body?.message || '').trim().slice(0, 4000);
+    const customerName = String(body?.customerName || '').trim().slice(0, 120);
 
     if (!phone || !message) {
       return NextResponse.json(
@@ -24,14 +28,14 @@ export async function POST(req: NextRequest) {
     }
 
     const digits = phone.replace(/\D/g, '');
-    if (digits.length < 10) {
+    if (digits.length < 10 || digits.length > 15) {
       return NextResponse.json(
         { success: false, error: 'Número de WhatsApp inválido para este cliente.' },
         { status: 400 }
       );
     }
 
-    const res = await enviarMensagemWhatsAppDireta(phone, message);
+    const res = await enviarMensagemWhatsAppDireta(digits, message);
     if (!res.success) {
       return NextResponse.json(
         {
@@ -50,7 +54,10 @@ export async function POST(req: NextRequest) {
       customerName,
     });
   } catch (error: unknown) {
-    const msg = error instanceof Error ? error.message : 'Erro ao enviar lembrete via WhatsApp.';
-    return NextResponse.json({ success: false, error: msg }, { status: 500 });
+    console.error('[WhatsApp Loyalty] Erro:', error);
+    return NextResponse.json(
+      { success: false, error: 'Erro interno ao enviar lembrete via WhatsApp.' },
+      { status: 500 }
+    );
   }
 }

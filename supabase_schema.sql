@@ -121,27 +121,24 @@ CREATE TABLE IF NOT EXISTS financial_transactions (
 );
 
 -- ========================================================
--- Políticas de Segurança (Row Level Security - RLS)
+-- Políticas de Segurança (Row Level Security - RLS) — BLINDADO
+-- Nota: o projeto atual utiliza `store_state`, `site_orders`, `admin_users` e `customer_accounts`.
+-- Todas as tabelas abaixo ficam restritas a administradores aprovados (`public.is_admin()`).
 -- ========================================================
 ALTER TABLE categories ENABLE ROW LEVEL SECURITY;
 ALTER TABLE products ENABLE ROW LEVEL SECURITY;
 ALTER TABLE custom_order_options ENABLE ROW LEVEL SECURITY;
 ALTER TABLE store_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE financial_transactions ENABLE ROW LEVEL SECURITY;
 
--- Leitura pública para catálogo do cliente
-CREATE POLICY "Permitir leitura pública de categorias ativas" ON categories FOR SELECT USING (true);
-CREATE POLICY "Permitir leitura pública de produtos ativos" ON products FOR SELECT USING (true);
-CREATE POLICY "Permitir leitura pública de opções de encomenda" ON custom_order_options FOR SELECT USING (true);
-CREATE POLICY "Permitir leitura pública de dados da loja" ON store_settings FOR SELECT USING (true);
-
--- Clientes podem criar pedidos
-CREATE POLICY "Permitir criação pública de pedidos" ON orders FOR INSERT WITH CHECK (true);
-CREATE POLICY "Permitir criação pública de itens do pedido" ON order_items FOR INSERT WITH CHECK (true);
-
--- Permissões totais para gerenciamento
-CREATE POLICY "Permitir gerenciamento total de categorias" ON categories FOR ALL USING (true);
-CREATE POLICY "Permitir gerenciamento total de produtos" ON products FOR ALL USING (true);
-CREATE POLICY "Permitir gerenciamento total de pedidos" ON orders FOR ALL USING (true);
-CREATE POLICY "Permitir gerenciamento total de itens" ON order_items FOR ALL USING (true);
+CREATE POLICY "Admins only categories" ON categories FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only products" ON products FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only custom_order_options" ON custom_order_options FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only store_settings" ON store_settings FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only ingredients" ON ingredients FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only orders" ON orders FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only order_items" ON order_items FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());
+CREATE POLICY "Admins only financial_transactions" ON financial_transactions FOR ALL TO authenticated USING (public.is_admin()) WITH CHECK (public.is_admin());

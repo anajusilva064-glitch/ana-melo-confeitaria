@@ -1,11 +1,10 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import { getMercadoPagoConfig, mpRequest } from '@/lib/mercadopago';
-import { validateOrderItemsAndAmount } from '@/lib/order-pricing';
+import { getMercadoPagoConfig, mpRequest, signPaymentToken } from '@/lib/mercadopago';
+import { validateOrderItemsAndAmountAsync } from '@/lib/order-pricing';
 import { checkRateLimit } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
-  // Proteção contra flood de geração de cobranças Pix por IP
   const rl = checkRateLimit({
     req,
     keyPrefix: 'mp-pix',
@@ -18,11 +17,7 @@ export async function POST(req: Request) {
     const { configured } = getMercadoPagoConfig();
     if (!configured) {
       return NextResponse.json(
-        {
-          success: false,
-          error:
-            'Mercado Pago ainda não configurado. Adicione NEXT_PUBLIC_MERCADOPAGO_PUBLIC_KEY e MERCADOPAGO_ACCESS_TOKEN nas variáveis de ambiente.',
-        },
+        { success: false, error: 'Gateway de pagamento Pix não configurado no momento.' },
         { status: 503 }
       );
     }
@@ -33,7 +28,7 @@ export async function POST(req: Request) {
     const externalReference = String(body.externalReference || `AM-${Date.now()}`).slice(0, 64);
 
     const payerEmail = String(body.payer?.email || '').trim().toLowerCase();
-    const payerName = String(body.payer?.name || 'Cliente').trim();
+    const payerName = String(body.payer?.name || 'Cliente').trim().slice(0, 120);
     const payerCpf = String(body.payer?.cpf || '').replace(/\D/g, '');
 
     if (amount <= 0) {
@@ -43,11 +38,15 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Informe um e-mail válido para gerar o Pix.' }, { status: 400 });
     }
 
-    // Validação anti-manipulação de preço e quantidade no servidor
-    const priceCheck = validateOrderItemsAndAmount({
+    // Validação autoritativa no servidor (catálogo, estoque, agenda, frete e regra de sinal 50%)
+    const isPreOrder = body.isPreOrder !== undefined ? Boolean(body.isPreOrder) : Boolean(body.isHalfDeposit);
+    const deliveryType = body.deliveryType === 'delivery' ? 'delivery' : 'pickup';
+    const priceCheck = await validateOrderItemsAndAmountAsync({
       items: body.items,
-      deliveryFee: body.deliveryFee,
-      isHalfDeposit: Boolean(body.isHalfDeposit),
+      isPreOrder,
+      deliveryType,
+      scheduledDate: body.scheduledDate ? String(body.scheduledDate).slice(0, 10) : undefined,
+      requestedHalfDeposit: Boolean(body.isHalfDeposit),
       submittedAmount: amount,
       isCard: false,
     });
@@ -109,7 +108,6 @@ export async function POST(req: Request) {
     let firstPay = orderData?.transactions?.payments?.[0] || {};
     let pm = firstPay?.payment_method || {};
 
-    // A Orders API pode responder "processing" nos primeiros instantes antes de preencher o qr_code assíncrono
     if (!pm.qr_code && orderData?.id) {
       for (let attempt = 0; attempt < 6; attempt++) {
         await new Promise((r) => setTimeout(r, 800));
@@ -123,21 +121,25 @@ export async function POST(req: Request) {
       }
     }
 
+    const paymentId = String(orderData.id);
+    const paymentToken = signPaymentToken(paymentId);
+
     return NextResponse.json({
       success: true,
-      paymentId: String(orderData.id),
+      paymentId,
+      paymentToken,
       transactionPaymentId: firstPay.id ? String(firstPay.id) : undefined,
       status: orderData.status || firstPay.status || 'action_required',
       qrCode: pm.qr_code || '',
       qrCodeBase64: pm.qr_code_base64 || '',
       ticketUrl: pm.ticket_url || '',
       expiresAt: firstPay.date_of_expiration || undefined,
-      amount: parseFloat(orderData.total_amount) || amount,
+      amount: parseFloat(orderData.total_amount) || priceCheck.expectedPayNow,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[MP Pix Orders] Falha inesperada:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Erro interno ao gerar Pix.' },
+      { success: false, error: 'Erro interno ao gerar cobrança Pix.' },
       { status: 500 }
     );
   }

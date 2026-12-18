@@ -135,7 +135,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             }
           }
 
-          if (profile && profile.is_approved) {
+          if (profile && profile.is_approved && profile.role === 'admin') {
             if (isMounted) {
               sessionStorage.setItem('ana_melo_admin_auth', 'true');
               sessionStorage.setItem('ana_melo_admin_user', profile.email);

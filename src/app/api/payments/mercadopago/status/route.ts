@@ -5,6 +5,7 @@ import {
   isMpOrderPending,
   mpRequest,
   translateMpStatusDetail,
+  verifyPaymentToken,
 } from '@/lib/mercadopago';
 import { checkRateLimit } from '@/lib/rate-limit';
 
@@ -25,11 +26,19 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const rawId = String(body.paymentId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+    const paymentToken = String(body.paymentToken || '').trim();
     if (!rawId) {
       return NextResponse.json({ success: false, error: 'paymentId inválido.' }, { status: 400 });
     }
 
-    // IDs da nova Orders API começam com ORD... (ex: ORDTST01... ou ORD01...)
+    // Impede que terceiros consultem status/valores de pagamentos de outros clientes
+    if (!verifyPaymentToken(rawId, paymentToken)) {
+      return NextResponse.json(
+        { success: false, error: 'Token de verificação de pagamento inválido ou expirado.' },
+        { status: 403 }
+      );
+    }
+
     const isOrderId = /^ORD/i.test(rawId);
     const endpoint = isOrderId ? `/v1/orders/${rawId}` : `/v1/payments/${rawId}`;
 
@@ -87,10 +96,10 @@ export async function POST(req: Request) {
         headers: { 'Cache-Control': 'no-store' },
       }
     );
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('[MP Status] Falha:', err);
     return NextResponse.json(
-      { success: false, error: err?.message || 'Erro ao consultar pagamento.' },
+      { success: false, error: 'Erro ao consultar status do pagamento.' },
       { status: 500 }
     );
   }

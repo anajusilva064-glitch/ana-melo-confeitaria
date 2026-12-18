@@ -1,8 +1,8 @@
 -- ==============================================================================
--- ANA MELO CONFEITARIA - TABELA DE PEDIDOS DO SITE (SINCRONIZAÇÃO EM TEMPO REAL)
--- Execute este script no SQL Editor do seu painel do Supabase (apenas 1 vez).
--- Isso permite que pedidos feitos no celular de qualquer cliente apareçam
--- automaticamente no painel Admin (Agenda, Pronta Entrega e Financeiro).
+-- ANA MELO CONFEITARIA - TABELA DE PEDIDOS DO SITE & SESSÃO WHATSAPP (BLINDADO)
+-- Execute este script no SQL Editor do seu painel do Supabase (100% idempotente).
+-- Pedidos de clientes são gravados exclusivamente pelo servidor (/api/orders/confirm)
+-- usando SUPABASE_SERVICE_ROLE_KEY após validação no Mercado Pago.
 -- ==============================================================================
 
 create table if not exists public.site_orders (
@@ -18,47 +18,28 @@ create table if not exists public.site_orders (
   updated_at timestamp with time zone not null default now()
 );
 
--- Índice para ordenar rapidamente pelos pedidos mais recentes
 create index if not exists idx_site_orders_created_at on public.site_orders (created_at desc);
+create index if not exists idx_site_orders_gateway_id on public.site_orders ((order_data->>'paymentGatewayId'));
 
--- Ativa RLS
 alter table public.site_orders enable row level security;
+revoke all on public.site_orders from anon;
+grant select, insert, update, delete on public.site_orders to authenticated;
 
--- Clientes (sem login) podem registrar novos pedidos feitos no site
 drop policy if exists "Public can insert site orders" on public.site_orders;
-create policy "Public can insert site orders"
-  on public.site_orders
-  for insert
-  to anon, authenticated
-  with check (true);
-
--- Administradores autenticados (e leitura do painel) podem consultar, atualizar e excluir pedidos
 drop policy if exists "Allow read site orders" on public.site_orders;
-create policy "Allow read site orders"
-  on public.site_orders
-  for select
-  to anon, authenticated
-  using (true);
-
 drop policy if exists "Allow update site orders" on public.site_orders;
-create policy "Allow update site orders"
-  on public.site_orders
-  for update
-  to authenticated
-  using (true)
-  with check (true);
-
 drop policy if exists "Allow delete site orders" on public.site_orders;
-create policy "Allow delete site orders"
+drop policy if exists "Admins full access site_orders" on public.site_orders;
+
+create policy "Admins full access site_orders"
   on public.site_orders
-  for delete
+  for all
   to authenticated
-  using (true);
+  using (public.is_admin())
+  with check (public.is_admin());
 
 -- ==============================================================================
--- SESSÃO PERSISTENTE DO WHATSAPP (BAILEYS)
--- Guarda as credenciais do pareamento no banco para a conexão NÃO cair na Vercel
--- nem exigir novo QR Code quando o servidor reiniciar.
+-- SESSÃO PERSISTENTE DO WHATSAPP (BAILEYS) — ACESSO EXCLUSIVO SERVICE_ROLE
 -- ==============================================================================
 create table if not exists public.whatsapp_sessions (
   id text primary key,
@@ -67,11 +48,5 @@ create table if not exists public.whatsapp_sessions (
 );
 
 alter table public.whatsapp_sessions enable row level security;
-
+revoke all on public.whatsapp_sessions from anon, authenticated;
 drop policy if exists "Allow full access whatsapp_sessions" on public.whatsapp_sessions;
-create policy "Allow full access whatsapp_sessions"
-  on public.whatsapp_sessions
-  for all
-  to anon, authenticated
-  using (true)
-  with check (true);

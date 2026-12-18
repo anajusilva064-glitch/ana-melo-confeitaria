@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useStore } from '@/context/StoreContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
 import { formatCurrency } from '@/lib/utils';
+import { sanitizeHttpUrl } from '@/lib/url-safety';
 import { ShoppingBag, ArrowUpRight, User } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
@@ -57,7 +58,7 @@ export default function Navbar() {
             Como pedir
           </Link>
           <a
-            href={settings.instagramUrl}
+            href={sanitizeHttpUrl(settings.instagramUrl, 'https://instagram.com')}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full hover:bg-[#2E1609]/[0.05] hover:text-[#241208] transition-colors"

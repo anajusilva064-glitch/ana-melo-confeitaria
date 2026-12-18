@@ -5,6 +5,10 @@ import * as XLSX from 'xlsx';
 import { Order, PartnerCalendarEvent } from '@/types';
 import { isNonOrderCalendarEvent } from '@/lib/utils';
 import { verifyAdminRequest } from '@/lib/supabase-server';
+import { checkRateLimit } from '@/lib/rate-limit';
+
+const MAX_SPREADSHEET_BYTES = 10 * 1024 * 1024; // 10 MB máx (proteção contra DoS/zip-bomb)
+const DOWNLOAD_TIMEOUT_MS = 15_000;
 
 const ALLOWED_ONEDRIVE_HOST_SUFFIXES = [
   '1drv.ms',
@@ -105,13 +109,27 @@ function downloadOneDriveBuffer(initialUrl: string): Promise<Buffer> {
 
         if (res.statusCode === 200) {
           const chunks: Buffer[] = [];
-          res.on('data', (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+          let receivedBytes = 0;
+          res.on('data', (chunk) => {
+            const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            receivedBytes += buf.length;
+            if (receivedBytes > MAX_SPREADSHEET_BYTES) {
+              req.destroy();
+              reject(new Error('Planilha excede o tamanho máximo permitido (10 MB).'));
+              return;
+            }
+            chunks.push(buf);
+          });
           res.on('end', () => resolve(Buffer.concat(chunks)));
         } else {
           reject(new Error(`Erro HTTP ${res.statusCode} ao baixar do OneDrive.`));
         }
       });
 
+      req.setTimeout(DOWNLOAD_TIMEOUT_MS, () => {
+        req.destroy();
+        reject(new Error('Tempo limite excedido ao baixar a planilha do OneDrive.'));
+      });
       req.on('error', (err) => reject(err));
       req.end();
     }
@@ -342,6 +360,14 @@ function parseWorkbookOrders(buffer: Buffer): { orders: Order[]; calendarEvents:
 }
 
 export async function POST(req: Request) {
+  const rl = checkRateLimit({
+    req,
+    keyPrefix: 'partner-sync',
+    limit: 20,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (!rl.allowed) return rl.response;
+
   try {
     // Força execução dinâmica a cada requisição e exige administrador aprovado
     await headers();
@@ -353,7 +379,7 @@ export async function POST(req: Request) {
       );
     }
 
-    let targetUrl = 'https://1drv.ms/x/c/1dcf1d98d91734e3/IQD6LZZ9z3GgRo6JIjmZgIO-Aa5LkiAyDBoEIi_pjRhzpfY?e=nMnlHm';
+    let targetUrl = (process.env.PARTNER_SPREADSHEET_URL || '').trim();
 
     try {
       const body = await req.json();
@@ -361,6 +387,17 @@ export async function POST(req: Request) {
         targetUrl = String(body.spreadsheetUrl).trim();
       }
     } catch {}
+
+    if (!targetUrl) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            'Link da planilha do OneDrive não configurado. Informe o link em Configurações ou na variável PARTNER_SPREADSHEET_URL.',
+        },
+        { status: 400 }
+      );
+    }
 
     assertSafeOneDriveUrl(targetUrl);
     const buffer = await downloadOneDriveBuffer(targetUrl);
@@ -381,12 +418,20 @@ export async function POST(req: Request) {
         },
       }
     );
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Erro na sincronização automática do OneDrive:', error);
+    const safeMsg =
+      error instanceof Error &&
+      (error.message.includes('OneDrive') ||
+        error.message.includes('HTTPS') ||
+        error.message.includes('tamanho máximo') ||
+        error.message.includes('Tempo limite'))
+        ? error.message
+        : 'Falha ao sincronizar a planilha do OneDrive.';
     return NextResponse.json(
       {
         success: false,
-        error: error.message || 'Falha ao sincronizar com o link do OneDrive.',
+        error: safeMsg,
       },
       {
         status: 500,
@@ -396,8 +441,4 @@ export async function POST(req: Request) {
       }
     );
   }
-}
-
-export async function GET(req: Request) {
-  return POST(req);
 }

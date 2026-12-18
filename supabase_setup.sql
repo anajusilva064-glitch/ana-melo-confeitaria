@@ -49,12 +49,17 @@ create policy "Users can read own or admin can read all"
   );
 
 drop policy if exists "Allow users to register their own profile" on public.admin_users;
-create policy "Allow users to register their own profile"
+drop policy if exists "Users can only self-register as pending" on public.admin_users;
+create policy "Users can only self-register as pending"
   on public.admin_users
   for insert
   to authenticated
   with check (
     (select auth.uid()) = id
+    and role = 'pending'
+    and is_approved = false
+    and approved_at is null
+    and approved_by is null
   );
 
 drop policy if exists "Only admins can update profiles" on public.admin_users;

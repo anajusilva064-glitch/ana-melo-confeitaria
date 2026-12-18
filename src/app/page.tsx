@@ -9,6 +9,7 @@ import CartDrawer from '@/components/CartDrawer';
 import CustomOrderModal from '@/components/CustomOrderModal';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
+import { sanitizeHttpUrl } from '@/lib/url-safety';
 import { GALLERY_CATEGORY_LABELS, getProductImages } from '@/lib/image-upload';
 import { Cake, ChevronRight, MapPin, Phone, Candy, Camera, ArrowUpRight } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
@@ -197,7 +198,7 @@ export default function Home() {
                     </div>
                   </div>
                   <a
-                    href={settings.instagramUrl}
+                    href={sanitizeHttpUrl(settings.instagramUrl, 'https://instagram.com')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-full bg-[#FAF7F2] hover:bg-[#F2EAE0] border border-[#2E1609]/[0.08] text-xs font-semibold text-[#241208] transition-colors truncate"
