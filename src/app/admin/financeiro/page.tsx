@@ -5,6 +5,7 @@ import { useStore } from '@/context/StoreContext';
 import {
   FinancialTransaction,
   Ingredient,
+  InvestmentGoal,
   Order,
   TransactionPaymentMethod,
   TransactionStockItem,
@@ -25,7 +26,9 @@ import {
 } from '@/lib/utils';
 import { compressImageFile } from '@/lib/image-upload';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import FinancialPlanningView from '@/components/FinancialPlanningView';
 import {
+  Activity,
   ArrowDownLeft,
   ArrowUpRight,
   CalendarClock,
@@ -77,6 +80,8 @@ const EXPENSE_CATEGORIES = [
   'Marketing & Anúncios',
   'Taxas & Impostos',
   'Pró-labore / Retirada',
+  'Reserva de Emergência',
+  'Fundo de Investimentos',
   'Manutenção',
   'Outras Despesas',
 ];
@@ -219,6 +224,7 @@ export default function AdminFinanceiroPage() {
     settlePartnerOrders,
     syncPartnerSpreadsheet,
     isSyncingPartnerSpreadsheet,
+    updateInvestmentGoal,
   } = useStore();
 
   const cashZeroDate = settings.financialCashZeroDate || '2026-12-15';
@@ -243,6 +249,7 @@ export default function AdminFinanceiroPage() {
   const [selectedYear, setSelectedYear] = useState<number>(2026);
   const [selectedMonth, setSelectedMonth] = useState<number>(11);
   const [scope, setScope] = useState<'month' | 'all'>('month');
+  const [mainSection, setMainSection] = useState<'cashflow' | 'planning'>('cashflow');
   const [activeTab, setActiveTab] = useState<
     'all' | 'realized' | 'forecast' | 'partner' | 'expenses' | 'future'
   >('all');
@@ -255,6 +262,7 @@ export default function AdminFinanceiroPage() {
   // Modal de Lançamento Manual (Criar / Editar Entrada ou Saída/Notinha)
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<FinancialTransaction | null>(null);
+  const [pendingInvestmentGoalId, setPendingInvestmentGoalId] = useState<string | null>(null);
   const [txType, setTxType] = useState<TransactionType>('expense');
   const [txCategory, setTxCategory] = useState(EXPENSE_CATEGORIES[0]);
   const [txDescription, setTxDescription] = useState('');
@@ -331,6 +339,12 @@ export default function AdminFinanceiroPage() {
     setTxDate(todayLocal);
     setPayoutDate(todayLocal);
   }, []);
+
+  useEffect(() => {
+    if (!isTxModalOpen) {
+      setPendingInvestmentGoalId(null);
+    }
+  }, [isTxModalOpen]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -608,6 +622,38 @@ export default function AdminFinanceiroPage() {
     scope,
     selectedMonthPrefix,
   ]);
+
+  // Saldo acumulado REAL da empresa inteira (desde o Marco Zero até hoje, independente do mês filtrado na tela!)
+  // Usado no Raio-X e no Simulador de Investimentos para não zerar o caixa quando o usuário navega para outro mês.
+  const companyRealizedCashBalance = useMemo(() => {
+    let ordersReceivedAll = 0;
+    for (const order of orders) {
+      if (order.orderStatus === 'cancelled') continue;
+      const br = getOrderFinancialBreakdown(order);
+      const payDate = order.paidAt || br.effectiveDate;
+      if (br.receivedAmount > 0 && payDate >= cashZeroDate) {
+        ordersReceivedAll = roundMoney(ordersReceivedAll + br.receivedAmount);
+      }
+    }
+
+    let manualIncAll = 0;
+    let paidExpAll = 0;
+    for (const t of transactions) {
+      if (t.type === 'income' && t.relatedOrderId && existingOrderIds.has(t.relatedOrderId)) {
+        continue;
+      }
+      if (isPendingTransaction(t)) continue;
+      const cashDate = getTransactionCashDate(t);
+      if (cashDate < cashZeroDate) continue;
+      if (t.type === 'income') {
+        manualIncAll = roundMoney(manualIncAll + (Number(t.amount) || 0));
+      } else {
+        paidExpAll = roundMoney(paidExpAll + (Number(t.amount) || 0));
+      }
+    }
+
+    return roundMoney(openingBalance + ordersReceivedAll + manualIncAll - paidExpAll);
+  }, [orders, transactions, existingOrderIds, cashZeroDate, openingBalance]);
 
   // Resumo de Gastos por Categoria (inclui pagas + compras no crédito do mês para visão real de custo!)
   const expensesByCategory = useMemo(() => {
@@ -940,6 +986,7 @@ export default function AdminFinanceiroPage() {
   // Modal de Transação (Criar / Editar)
   const openCreateTxModal = (initialType: TransactionType) => {
     setEditingTx(null);
+    setPendingInvestmentGoalId(null);
     setTxType(initialType);
     const initialCat = initialType === 'expense' ? EXPENSE_CATEGORIES[0] : INCOME_CATEGORIES[0];
     setTxCategory(initialCat);
@@ -959,8 +1006,39 @@ export default function AdminFinanceiroPage() {
     setIsTxModalOpen(true);
   };
 
+  const openCreateTxFromInvestment = (
+    goal: InvestmentGoal,
+    options?: { paymentMethod?: 'pix' | 'credit'; installments?: number }
+  ) => {
+    const useCredit = options?.paymentMethod === 'credit';
+    const requestedInstallments = Math.max(1, Math.min(24, Math.round(options?.installments || 1)));
+    const price = useCredit && requestedInstallments > 1 ? goal.installmentPrice : goal.cashPrice;
+    const matchedCat = EXPENSE_CATEGORIES.includes(goal.category)
+      ? goal.category
+      : 'Equipamentos';
+    setEditingTx(null);
+    setPendingInvestmentGoalId(goal.id);
+    setTxType('expense');
+    setTxCategory(matchedCat);
+    setTxDescription(goal.title);
+    setTxSupplier('');
+    setTxPaymentMethod(useCredit ? 'credit' : 'pix');
+    setTxAmount(price.toFixed(2).replace('.', ','));
+    setTxDate(todayStr);
+    setTxDueDate(calculateCreditCardFirstDueDate(todayStr, creditCardClosingDay, creditCardDueDay));
+    setTxInstallments(useCredit ? requestedInstallments : 1);
+    setTxCardName(creditCardDefaultName);
+    setTxNotes(goal.notes || 'Investimento planejado');
+    setTxReceiptUrl('');
+    setTxStockItems([]);
+    setAmountEditedManually(true);
+    resetStockDraft();
+    setIsTxModalOpen(true);
+  };
+
   const openEditTxModal = (t: FinancialTransaction) => {
     setEditingTx(t);
+    setPendingInvestmentGoalId(null);
     setTxType(t.type);
     setTxCategory(t.category);
     setTxDescription(t.description);
@@ -1182,6 +1260,14 @@ export default function AdminFinanceiroPage() {
     );
 
     addTransactionsBatch(batchToCreate);
+
+    if (pendingInvestmentGoalId) {
+      updateInvestmentGoal(pendingInvestmentGoalId, {
+        status: 'purchased',
+        purchasedAt: purchaseYmd,
+      });
+      setPendingInvestmentGoalId(null);
+    }
 
     const stockFeedback =
       resolvedStockItems && resolvedStockItems.length > 0
@@ -1639,6 +1725,43 @@ export default function AdminFinanceiroPage() {
         </div>
       </div>
 
+      {/* Navegação Principal do Financeiro: Caixa & Lançamentos vs Planejamento & Raio-X */}
+      <div className="flex items-center gap-1.5 bg-[#EFE8DF]/90 p-1 rounded-full w-full sm:w-fit border border-[#2E1609]/[0.06]">
+        <button
+          type="button"
+          onClick={() => setMainSection('cashflow')}
+          className={`flex-1 sm:flex-none px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            mainSection === 'cashflow'
+              ? 'bg-[#241208] text-white shadow-xs'
+              : 'text-[#6A5545] hover:text-[#241208]'
+          }`}
+        >
+          <Wallet className={`w-3.5 h-3.5 ${mainSection === 'cashflow' ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
+          <span>Caixa & Lançamentos</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMainSection('planning')}
+          className={`flex-1 sm:flex-none px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+            mainSection === 'planning'
+              ? 'bg-[#241208] text-white shadow-xs'
+              : 'text-[#6A5545] hover:text-[#241208]'
+          }`}
+        >
+          <Activity className={`w-3.5 h-3.5 ${mainSection === 'planning' ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
+          <span>Planejamento & Raio-X</span>
+        </button>
+      </div>
+
+      {mainSection === 'planning' ? (
+        <FinancialPlanningView
+          currentCashBalance={companyRealizedCashBalance}
+          todayStr={todayStr}
+          onShowToast={showToast}
+          onLaunchExpenseForInvestment={openCreateTxFromInvestment}
+        />
+      ) : (
+        <>
       {/* HERO CARD ESPRESSO & OURO — RESUMO DO CAIXA */}
       <div className="apple-hero-espresso rounded-[28px] p-5 sm:p-6 lg:p-7 text-white space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
@@ -2540,6 +2663,8 @@ export default function AdminFinanceiroPage() {
           </div>
         )}
       </div>
+        </>
+      )}
 
       {/* ======================= MODAL: SOLICITAR / REGISTRAR SAQUE DO PARCEIRO ======================= */}
       {isPayoutModalOpen && (

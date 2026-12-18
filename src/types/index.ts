@@ -278,6 +278,42 @@ export type InventorySession = {
   items: InventorySessionItem[];
 };
 
+export type InvestmentHorizon = 'short' | 'medium' | 'long';
+export type InvestmentPriority = 'essential' | 'important' | 'nice_to_have';
+export type AllocationBaseMode = 'revenue' | 'profit';
+
+export type InvestmentGoal = {
+  id: string;
+  title: string; // ex: "Freezer Vertical 280L"
+  category: string; // ex: "Equipamentos", "Estrutura", "Marketing", "Estoque Estratégico"
+  horizon: InvestmentHorizon;
+  priority: InvestmentPriority;
+  cashPrice: number; // valor à vista (com eventual desconto)
+  installmentPrice: number; // valor total parcelado
+  maxInstallments: number; // ex: 10 ou 12
+  savedAmount: number; // valor já reservado para esta meta
+  expectedMonthlyReturn?: number; // ganho ou economia mensal estimada (opcional -> payback)
+  notes?: string;
+  status: 'planned' | 'purchased';
+  purchasedAt?: string;
+  createdAt: string;
+};
+
+export type FinancialPlan = {
+  allocationBase: AllocationBaseMode; // 'revenue' (sobre faturamento) ou 'profit' (sobre sobra operacional)
+  stockPercent: number; // % destinado a reposição de estoque & embalagens
+  fixedCostsPercent: number; // % destinado a custos fixos & operação
+  emergencyReservePercent: number; // % destinado à reserva de emergência
+  investmentsPercent: number; // % destinado ao fundo de investimentos
+  ownerDrawPercent: number; // % destinado à retirada / pró-labore
+  monthlyRevenueGoal: number; // meta de faturamento mensal (R$)
+  emergencyReserveGoal: number; // meta de reserva de emergência (R$)
+  emergencyReserveCurrent: number; // saldo já guardado na reserva de emergência (R$)
+  investmentFundCurrent?: number; // saldo guardado no Fundo de Investimentos ("Reserva 2.0" p/ equipamentos)
+  maxInstallmentCommitmentPercent: number; // teto seguro de parcelas sobre a sobra mensal (padrão 25%)
+  investments: InvestmentGoal[];
+};
+
 export type TransactionType = 'income' | 'expense';
 export type TransactionPaymentMethod = 'pix' | 'debit' | 'credit' | 'cash' | 'boleto' | 'transfer';
 export type TransactionStatus = 'paid' | 'pending';

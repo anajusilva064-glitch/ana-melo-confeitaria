@@ -29,7 +29,10 @@ import {
   WasteReason,
   InventorySession,
   InventorySessionItem,
+  FinancialPlan,
+  InvestmentGoal,
 } from '@/types';
+import { DEFAULT_FINANCIAL_PLAN } from '@/lib/financial-planning';
 import {
   getLocalDateString,
   getPartnerIgnoredDatesSet,
@@ -308,6 +311,13 @@ type StoreContextType = {
   deleteTransaction: (id: string) => void;
   deleteTransactionsBatch: (ids: string[]) => void;
 
+  // Planejamento Estratégico, Potes & Investimentos
+  financialPlan: FinancialPlan;
+  updateFinancialPlan: (updates: Partial<FinancialPlan>) => void;
+  addInvestmentGoal: (goal: Omit<InvestmentGoal, 'id' | 'createdAt' | 'status'>) => void;
+  updateInvestmentGoal: (id: string, updates: Partial<Omit<InvestmentGoal, 'id'>>) => void;
+  deleteInvestmentGoal: (id: string) => void;
+
   // To-Do Semanal de Produção
   productionTasks: ProductionTask[];
   addProductionTask: (task: Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }) => void;
@@ -397,6 +407,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
+  const [financialPlan, setFinancialPlan] = useState<FinancialPlan>(DEFAULT_FINANCIAL_PLAN);
   const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
@@ -477,6 +488,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     orders,
     partnerEvents,
     transactions,
+    financialPlan,
     productionTasks,
     customers,
     galleryPhotos,
@@ -496,6 +508,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     orders,
     partnerEvents,
     transactions,
+    financialPlan,
     productionTasks,
     customers,
     galleryPhotos,
@@ -905,6 +918,18 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedFinancialPlan = localStorage.getItem('ana_melo_financial_plan_v1');
+      if (savedFinancialPlan) {
+        const parsedPlan = JSON.parse(savedFinancialPlan);
+        if (parsedPlan && typeof parsedPlan === 'object') {
+          setFinancialPlan({
+            ...DEFAULT_FINANCIAL_PLAN,
+            ...parsedPlan,
+            investments: Array.isArray(parsedPlan.investments) ? parsedPlan.investments : [],
+          });
+        }
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -1089,6 +1114,17 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       scheduleCloudWrite('transactions', transactions);
     }
   }, [transactions, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_financial_plan_v1', JSON.stringify(financialPlan));
+    } catch {}
+    if (dirtyKeysRef.current.has('financial_plan')) {
+      dirtyKeysRef.current.delete('financial_plan');
+      scheduleCloudWrite('financial_plan', financialPlan);
+    }
+  }, [financialPlan, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -1290,6 +1326,19 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         keysToAutoSeed.push({ key: 'transactions', data: snapshot.transactions });
       }
 
+      if (privRows.financial_plan?.data && typeof privRows.financial_plan.data === 'object') {
+        if (canHydrateKey('financial_plan')) {
+          const remotePlan = privRows.financial_plan.data as Partial<FinancialPlan>;
+          setFinancialPlan({
+            ...DEFAULT_FINANCIAL_PLAN,
+            ...remotePlan,
+            investments: Array.isArray(remotePlan.investments) ? remotePlan.investments : [],
+          });
+        }
+      } else if (safeJsonDiff(snapshot.financialPlan, DEFAULT_FINANCIAL_PLAN)) {
+        keysToAutoSeed.push({ key: 'financial_plan', data: snapshot.financialPlan });
+      }
+
       if (privRows.production_tasks?.data && Array.isArray(privRows.production_tasks.data)) {
         if (canHydrateKey('production_tasks')) setProductionTasks(privRows.production_tasks.data as ProductionTask[]);
       } else if (safeJsonDiff(snapshot.productionTasks, initialProductionTasks)) {
@@ -1418,6 +1467,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       { key: 'inventory_sessions', data: snap.inventorySessions },
       { key: 'recipes', data: snap.recipes },
       { key: 'transactions', data: snap.transactions },
+      { key: 'financial_plan', data: snap.financialPlan },
       { key: 'production_tasks', data: snap.productionTasks },
       { key: 'customers', data: snap.customers },
       { key: 'partner_overrides', data: partnerPayload },
@@ -3347,6 +3397,16 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         case 'transactions':
           if (isAdminRoute && Array.isArray(data)) setTransactions(data as FinancialTransaction[]);
           break;
+        case 'financial_plan':
+          if (isAdminRoute && data && typeof data === 'object') {
+            const remotePlan = data as Partial<FinancialPlan>;
+            setFinancialPlan({
+              ...DEFAULT_FINANCIAL_PLAN,
+              ...remotePlan,
+              investments: Array.isArray(remotePlan.investments) ? remotePlan.investments : [],
+            });
+          }
+          break;
         case 'production_tasks':
           if (isAdminRoute && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
           break;
@@ -3538,6 +3598,45 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     if (idSet.size === 0) return;
     markDirty('transactions');
     setTransactions((prev) => prev.filter((t) => !idSet.has(t.id)));
+  };
+
+  // Planejamento Estratégico, Potes & Investimentos
+  const updateFinancialPlan = (updates: Partial<FinancialPlan>) => {
+    markDirty('financial_plan');
+    setFinancialPlan((prev) => ({
+      ...prev,
+      ...updates,
+    }));
+  };
+
+  const addInvestmentGoal = (goal: Omit<InvestmentGoal, 'id' | 'createdAt' | 'status'>) => {
+    const created: InvestmentGoal = {
+      ...goal,
+      id: `invg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      status: 'planned',
+      createdAt: new Date().toISOString(),
+    };
+    markDirty('financial_plan');
+    setFinancialPlan((prev) => ({
+      ...prev,
+      investments: [created, ...prev.investments],
+    }));
+  };
+
+  const updateInvestmentGoal = (id: string, updates: Partial<Omit<InvestmentGoal, 'id'>>) => {
+    markDirty('financial_plan');
+    setFinancialPlan((prev) => ({
+      ...prev,
+      investments: prev.investments.map((g) => (g.id === id ? { ...g, ...updates } : g)),
+    }));
+  };
+
+  const deleteInvestmentGoal = (id: string) => {
+    markDirty('financial_plan');
+    setFinancialPlan((prev) => ({
+      ...prev,
+      investments: prev.investments.filter((g) => g.id !== id),
+    }));
   };
 
   // Funções do To-Do Semanal de Produção
@@ -4005,6 +4104,11 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         settleTransactions,
         deleteTransaction,
         deleteTransactionsBatch,
+        financialPlan,
+        updateFinancialPlan,
+        addInvestmentGoal,
+        updateInvestmentGoal,
+        deleteInvestmentGoal,
         productionTasks,
         addProductionTask,
         addProductionTasksBulk,
