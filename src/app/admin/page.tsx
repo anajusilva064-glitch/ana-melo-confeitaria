@@ -12,6 +12,7 @@ import {
 } from '@/lib/utils';
 import { ArrowUpRight, Heart } from 'lucide-react';
 import WeeklyProductionTodo from '@/components/admin/WeeklyProductionTodo';
+import { RollingCurrency, RollingNumber } from '@/components/ui/MotionPrimitives';
 import {
   DEFAULT_LOYALTY_REMINDER_DAYS,
   formatDayMonthBR,
@@ -189,10 +190,10 @@ export default function AdminDashboardPage() {
               netProfit >= 0 ? 'text-white' : 'text-rose-300'
             }`}
           >
-            {formatCurrency(netProfit)}
+            <RollingCurrency value={netProfit} />
           </span>
           <span className="text-[11px] text-[#CBB59F] block tabular-nums">
-            Previsto: {formatCurrency(totalMonthlyForecast)}
+            Previsto: <RollingCurrency value={totalMonthlyForecast} />
           </span>
         </Link>
 
@@ -205,7 +206,7 @@ export default function AdminDashboardPage() {
             <ArrowUpRight className="w-3.5 h-3.5 text-[#B59F8B] group-hover:text-[#9B6B36] transition-colors" />
           </div>
           <span className="text-xl sm:text-[26px] font-semibold tracking-[-0.03em] text-[#241208] tabular-nums block leading-none">
-            {pendingPreOrders.length}
+            <RollingNumber value={pendingPreOrders.length} />
           </span>
           <span className="text-[11px] text-[#8E7765] block">
             Pronta entrega: {pendingKitchenOrders.length}
@@ -221,7 +222,7 @@ export default function AdminDashboardPage() {
             <ArrowUpRight className="w-3.5 h-3.5 text-[#B59F8B] group-hover:text-[#9B6B36] transition-colors" />
           </div>
           <span className="text-xl sm:text-[26px] font-semibold tracking-[-0.03em] text-[#241208] tabular-nums block leading-none">
-            {todayPendingTasks.length}
+            <RollingNumber value={todayPendingTasks.length} />
           </span>
           <span className="text-[11px] text-[#8E7765] block">
             {todayTasks.length === 0
@@ -245,7 +246,7 @@ export default function AdminDashboardPage() {
               lowStockItems.length > 0 ? 'text-amber-700' : 'text-[#241208]'
             }`}
           >
-            {lowStockItems.length}
+            <RollingNumber value={lowStockItems.length} />
           </span>
           <span className="text-[11px] text-[#8E7765] block">
             {lowStockItems.length > 0 ? 'Itens para repor' : 'Estoque em dia'}

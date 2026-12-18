@@ -19,6 +19,14 @@ import {
 } from '@/lib/financial-planning';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import {
+  AnimatedCollapse,
+  ElasticSwitch,
+  RollingCurrency,
+  RollingNumber,
+  SlidingTabs,
+  SpringPercentSlider,
+} from '@/components/ui/MotionPrimitives';
+import {
   Activity,
   AlertTriangle,
   ArrowUpRight,
@@ -36,7 +44,6 @@ import {
   Plus,
   RotateCcw,
   ShieldCheck,
-  Sparkles,
   Target,
   Trash2,
   TrendingUp,
@@ -520,34 +527,20 @@ export default function FinancialPlanningView({
 
   return (
     <div className="space-y-6">
-      {/* Sub-navegação Cupertino dentro de Planejamento & Raio-X */}
+      {/* Sub-navegação Cupertino com pílula deslizante */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 bg-[#EFE8DF]/90 p-1 rounded-full overflow-x-auto no-scrollbar max-w-full">
-          {(
-            [
+        <div className="overflow-x-auto no-scrollbar max-w-full">
+          <SlidingTabs
+            idPrefix="planning-subtabs"
+            variant="espresso"
+            value={subTab}
+            onChange={setSubTab}
+            options={[
               { id: 'overview', label: 'Raio-X & Potes', icon: Activity },
-              { id: 'investments', label: `Investimentos (${plannedCount})`, icon: Sparkles },
+              { id: 'investments', label: `Investimentos (${plannedCount})`, icon: TrendingUp },
               { id: 'goals_stock', label: 'Metas & Estoque', icon: Target },
-            ] as const
-          ).map((t) => {
-            const Icon = t.icon;
-            const active = subTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setSubTab(t.id)}
-                className={`px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                  active
-                    ? 'bg-[#241208] text-white shadow-xs'
-                    : 'text-[#6A5545] hover:text-[#241208]'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+            ]}
+          />
         </div>
 
         <button
@@ -565,18 +558,17 @@ export default function FinancialPlanningView({
 
       {/* ======================= SUB-ABA 1: RAIO-X & POTES ======================= */}
       {subTab === 'overview' && (
-        <div className="space-y-5">
+        <div key="tab-overview" className="space-y-5 apple-panel-enter">
           {/* Hero Espresso: Nota de Saúde Financeira 0-100 + 4 Sinais Vitais */}
           <div className="apple-hero-espresso rounded-[28px] p-5 sm:p-7 text-white space-y-6">
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
               <div className="space-y-1.5">
-                <span className="text-[11px] uppercase tracking-[0.14em] text-[#DDA96D] font-semibold inline-flex items-center gap-1.5">
-                  <Activity className="w-3.5 h-3.5" />
-                  Raio-X de Saúde Financeira
+                <span className="text-[11px] uppercase tracking-[0.14em] text-[#DDA96D] font-semibold block">
+                  Saúde Financeira
                 </span>
                 <div className="flex items-baseline gap-3 flex-wrap">
                   <span className="text-4xl sm:text-5xl font-semibold tracking-[-0.04em] tabular-nums">
-                    {report.score}
+                    <RollingNumber value={report.score} />
                     <span className="text-lg text-white/50 font-normal">/100</span>
                   </span>
                   <span
@@ -593,9 +585,8 @@ export default function FinancialPlanningView({
                     {report.gradeLabel}
                   </span>
                 </div>
-                <p className="text-xs text-white/70 max-w-xl leading-relaxed">
-                  Diagnóstico calculado automaticamente com base no seu caixa atual, fluxo mensal,
-                  faturas futuras de cartão, consumo de insumos e desperdícios.
+                <p className="text-xs text-white/65">
+                  Clique em qualquer indicador abaixo para ver a composição.
                 </p>
               </div>
 
@@ -923,7 +914,7 @@ export default function FinancialPlanningView({
                         {pot.label.split(' ')[0]} ({pot.percent}%)
                       </span>
                       <strong className="text-xs text-[#241208]">
-                        {formatCurrency((quickSplitNumeric * pot.percent) / 100)}
+                        <RollingCurrency value={(quickSplitNumeric * pot.percent) / 100} />
                       </strong>
                     </div>
                   ))}
@@ -936,7 +927,7 @@ export default function FinancialPlanningView({
 
       {/* ======================= SUB-ABA 2: INVESTIMENTOS & DECISOR ======================= */}
       {subTab === 'investments' && (
-        <div className="space-y-5">
+        <div key="tab-investments" className="space-y-5 apple-panel-enter">
           {/* Card compacto do Fundo de Investimentos ("Reserva 2.0") */}
           <div className="p-4 rounded-[22px] bg-[#FAF2E6]/85 border border-[#E8D4BA] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -1010,33 +1001,32 @@ export default function FinancialPlanningView({
 
           {analyzedInvestments.length === 0 ? (
             <div className="apple-card rounded-[26px] p-8 sm:p-10 text-center space-y-4">
-              <div className="w-12 h-12 rounded-2xl bg-[#241208] text-[#DDA96D] flex items-center justify-center mx-auto">
-                <Sparkles className="w-5 h-5" />
+              <div className="w-11 h-11 rounded-2xl bg-[#FAF2E6] border border-[#E8D4BA] text-[#9B6B36] flex items-center justify-center mx-auto">
+                <TrendingUp className="w-5 h-5" />
               </div>
               <div className="space-y-1 max-w-md mx-auto">
                 <h3 className="text-base font-semibold text-[#241208]">
-                  Nenhum investimento planejado ainda
+                  Nenhum investimento planejado
                 </h3>
-                <p className="text-xs text-[#7A6353] leading-relaxed">
-                  Cadastre o que você precisa comprar (ex.: Freezer, batedeira planetária, vitrine) e o sistema calcula na hora se compensa <strong>comprar à vista agora</strong>, <strong>juntar por X meses</strong> ou <strong>parcelar em Nx</strong> sem apertar suas faturas futuras.
+                <p className="text-xs text-[#7A6353]">
+                  Compare compra à vista, poupança mensal e parcelamento seguro.
                 </p>
               </div>
               <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => openCreateInvestmentModal(true)}
+                  onClick={() => openCreateInvestmentModal(false)}
                   className="px-4.5 py-2.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#DDA96D]" />
-                  <span>Simular Exemplo: Freezer R$ 2.650</span>
+                  <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
+                  <span>Novo investimento</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => openCreateInvestmentModal(false)}
-                  className="apple-pill-btn px-4 py-2.5 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => openCreateInvestmentModal(true)}
+                  className="apple-pill-btn px-4 py-2.5 text-xs font-semibold cursor-pointer"
                 >
-                  <Plus className="w-3.5 h-3.5 text-[#9B6B36]" />
-                  <span>Cadastrar do zero</span>
+                  Testar exemplo (Freezer)
                 </button>
               </div>
             </div>
@@ -1181,11 +1171,15 @@ export default function FinancialPlanningView({
 
                     {!isPurchased && (
                       <>
-                        {/* VEREDITO INTELIGENTE */}
+                        {/* RECOMENDAÇÃO */}
                         <div className={`p-3.5 rounded-2xl border space-y-1 ${verdictStyle}`}>
-                          <div className="text-xs font-bold flex items-center gap-1.5">
-                            <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                            <span>Melhor decisão: {analysis.verdictTitle}</span>
+                          <div className="text-xs font-semibold flex items-center gap-1.5">
+                            {analysis.verdict === 'wait_reserve' ? (
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>Recomendação: {analysis.verdictTitle}</span>
                           </div>
                           <p className="text-[11px] opacity-90 leading-relaxed">
                             {analysis.verdictReason}
@@ -1350,8 +1344,8 @@ export default function FinancialPlanningView({
                           </div>
                         </div>
 
-                        {/* Tabela expansível de todas as opções de crédito (1x..Nx) */}
-                        {isExpanded && analysis.installmentOptions.length > 0 && (
+                        {/* Tabela expansível suave de todas as opções de crédito (1x..Nx) */}
+                        <AnimatedCollapse open={isExpanded && analysis.installmentOptions.length > 0}>
                           <div className="p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.07] overflow-x-auto">
                             <table className="w-full min-w-[420px] text-left text-[11px] tabular-nums">
                               <thead>
@@ -1373,8 +1367,14 @@ export default function FinancialPlanningView({
                                       className={isRecommended ? 'bg-[#FAF2E6]/90 font-semibold' : ''}
                                     >
                                       <td className="py-1.5 pr-3 text-[#241208]">
-                                        {opt.installments === 1 ? '1x (próx. fatura)' : `${opt.installments}x`}{' '}
-                                        {isRecommended ? '★ Ideal' : ''}
+                                        <span>
+                                          {opt.installments === 1 ? '1x (próx. fatura)' : `${opt.installments}x`}
+                                        </span>
+                                        {isRecommended && (
+                                          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-[#241208] text-[#DDA96D] text-[9px] font-semibold">
+                                            Ideal
+                                          </span>
+                                        )}
                                       </td>
                                       <td className="py-1.5 pr-3">{formatCurrency(opt.installmentValue)}</td>
                                       <td className="py-1.5 pr-3">{formatCurrency(opt.peakMonthLoad)}</td>
@@ -1402,7 +1402,7 @@ export default function FinancialPlanningView({
                               </tbody>
                             </table>
                           </div>
-                        )}
+                        </AnimatedCollapse>
                       </>
                     )}
                   </div>
@@ -1415,7 +1415,7 @@ export default function FinancialPlanningView({
 
       {/* ======================= SUB-ABA 3: METAS & REINVESTIMENTO EM ESTOQUE ======================= */}
       {subTab === 'goals_stock' && (
-        <div className="space-y-5">
+        <div key="tab-goals" className="space-y-5 apple-panel-enter">
           {/* Metas Financeiras & Reservas Separadas */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
             {/* Meta de Faturamento Mensal */}
@@ -1706,68 +1706,51 @@ export default function FinancialPlanningView({
             </div>
 
             <form onSubmit={handleSavePots} className="p-5 overflow-y-auto space-y-4 text-xs">
-              <div className="grid grid-cols-2 gap-1 bg-[#EFE8DF] p-1 rounded-full">
-                {(
-                  [
-                    { id: 'revenue', label: 'Sobre Faturamento' },
-                    { id: 'profit', label: 'Sobre Lucro / Sobra' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => handleSwitchDraftBase(m.id as AllocationBaseMode)}
-                    className={`py-2 rounded-full font-semibold cursor-pointer transition-all ${
-                      potDraft.allocationBase === m.id
-                        ? 'bg-[#241208] text-white'
-                        : 'text-[#6A5545]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
-                ))}
-              </div>
+              <SlidingTabs
+                idPrefix="pots-base"
+                variant="espresso"
+                fullWidth
+                value={potDraft.allocationBase}
+                onChange={(next) => handleSwitchDraftBase(next as AllocationBaseMode)}
+                options={[
+                  { id: 'revenue', label: 'Sobre Faturamento' },
+                  { id: 'profit', label: 'Sobre Lucro / Sobra' },
+                ]}
+              />
 
               {isDraftProfitMode && (
                 <div className="p-3 rounded-2xl bg-[#FAF2E6]/85 border border-[#E8D4BA] text-[11px] text-[#5B3918] leading-relaxed">
-                  Neste modo, <strong>Insumos e Custos Fixos são pagos primeiro</strong> com base nos seus gastos reais. Você define abaixo apenas como dividir <strong>100% do que sobra</strong>.
+                  Insumos e custos fixos saem primeiro; abaixo você divide <strong>100% da sobra</strong>.
                 </div>
               )}
 
               {(isDraftProfitMode
                 ? ([
-                    { key: 'emergencyReservePercent', label: 'Reserva de Emergência (%)' },
-                    { key: 'investmentsPercent', label: 'Fundo de Investimentos (%)' },
-                    { key: 'ownerDrawPercent', label: 'Retirada / Pró-Labore (%)' },
+                    { key: 'emergencyReservePercent', label: 'Reserva de Emergência' },
+                    { key: 'investmentsPercent', label: 'Fundo de Investimentos' },
+                    { key: 'ownerDrawPercent', label: 'Retirada / Pró-Labore' },
                   ] as const)
                 : ([
-                    { key: 'stockPercent', label: 'Reinvestimento — Estoque & Custos (%)' },
-                    { key: 'fixedCostsPercent', label: 'Custos Fixos & Operação (%)' },
-                    { key: 'emergencyReservePercent', label: 'Reserva de Emergência (%)' },
-                    { key: 'investmentsPercent', label: 'Fundo de Investimentos (%)' },
-                    { key: 'ownerDrawPercent', label: 'Retirada / Pró-Labore (%)' },
+                    { key: 'stockPercent', label: 'Reinvestimento — Estoque & Custos' },
+                    { key: 'fixedCostsPercent', label: 'Custos Fixos & Operação' },
+                    { key: 'emergencyReservePercent', label: 'Reserva de Emergência' },
+                    { key: 'investmentsPercent', label: 'Fundo de Investimentos' },
+                    { key: 'ownerDrawPercent', label: 'Retirada / Pró-Labore' },
                   ] as const)
               ).map((field) => (
-                <div key={field.key} className="space-y-1">
-                  <div className="flex items-center justify-between">
-                    <label className="font-semibold text-[#241208]">{field.label}</label>
-                    <span className="font-bold text-[#9B6B36] tabular-nums">{potDraft[field.key]}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={isDraftProfitMode ? 100 : 70}
-                    step={1}
-                    value={potDraft[field.key]}
-                    onChange={(e) =>
-                      setPotDraft((prev) => ({
-                        ...prev,
-                        [field.key]: parseInt(e.target.value, 10) || 0,
-                      }))
-                    }
-                    className="w-full accent-[#241208] cursor-pointer"
-                  />
-                </div>
+                <SpringPercentSlider
+                  key={field.key}
+                  label={field.label}
+                  min={0}
+                  max={isDraftProfitMode ? 100 : 70}
+                  value={potDraft[field.key]}
+                  onChange={(nextVal) =>
+                    setPotDraft((prev) => ({
+                      ...prev,
+                      [field.key]: nextVal,
+                    }))
+                  }
+                />
               ))}
 
               <div
@@ -2168,26 +2151,19 @@ export default function FinancialPlanningView({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-1 bg-[#EFE8DF] p-1 rounded-full">
-              <button
-                type="button"
-                onClick={() => setFundModal((prev) => (prev ? { ...prev, mode: 'deposit' } : null))}
-                className={`py-2 rounded-full font-semibold cursor-pointer transition-all ${
-                  fundModal.mode === 'deposit' ? 'bg-[#241208] text-white' : 'text-[#6A5545]'
-                }`}
-              >
-                + Guardar (Aporte)
-              </button>
-              <button
-                type="button"
-                onClick={() => setFundModal((prev) => (prev ? { ...prev, mode: 'withdraw' } : null))}
-                className={`py-2 rounded-full font-semibold cursor-pointer transition-all ${
-                  fundModal.mode === 'withdraw' ? 'bg-[#241208] text-white' : 'text-[#6A5545]'
-                }`}
-              >
-                − Usar / Resgatar
-              </button>
-            </div>
+            <SlidingTabs
+              idPrefix="fund-mode"
+              variant="espresso"
+              fullWidth
+              value={fundModal.mode}
+              onChange={(nextMode) =>
+                setFundModal((prev) => (prev ? { ...prev, mode: nextMode } : null))
+              }
+              options={[
+                { id: 'deposit', label: '+ Guardar' },
+                { id: 'withdraw', label: '− Usar / Resgatar' },
+              ]}
+            />
 
             <form onSubmit={handleSubmitFundMove} className="space-y-3">
               <div>
@@ -2221,25 +2197,27 @@ export default function FinancialPlanningView({
                 />
               </div>
 
-              <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={fundSyncCashflow}
-                  onChange={(e) => setFundSyncCashflow(e.target.checked)}
-                  className="mt-0.5 accent-[#241208] cursor-pointer"
-                />
+              <div
+                onClick={() => setFundSyncCashflow((v) => !v)}
+                className="flex items-start justify-between gap-3 p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] cursor-pointer select-none"
+              >
                 <span className="text-[11px] text-[#5A4435] leading-snug">
                   {fundModal.mode === 'deposit' ? (
                     <>
-                      <strong>Descontar do Caixa Operacional</strong> (marque se está transferindo da conta da loja para a Caixinha/CDB hoje, sem contar como custo fixo).
+                      <strong>Descontar do Caixa Operacional</strong> — transfere hoje da conta da loja sem contar como custo fixo.
                     </>
                   ) : (
                     <>
-                      <strong>Transferir de volta para o Caixa Operacional</strong> (marque se o dinheiro está voltando para a conta da loja; deixe desmarcado se você pagou direto da Caixinha).
+                      <strong>Devolver ao Caixa Operacional</strong> — registre entrada na conta da loja ao resgatar.
                     </>
                   )}
                 </span>
-              </label>
+                <ElasticSwitch
+                  checked={fundSyncCashflow}
+                  onChange={setFundSyncCashflow}
+                  ariaLabel="Sincronizar com Caixa Operacional"
+                />
+              </div>
 
               <div className="flex justify-end gap-2 pt-1">
                 <button

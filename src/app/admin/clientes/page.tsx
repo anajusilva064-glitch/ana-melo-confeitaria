@@ -24,6 +24,7 @@ import {
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
   AlertCircle,
   ArrowUpRight,
@@ -706,52 +707,25 @@ export default function AdminClientesPage() {
         </button>
       </div>
 
-      {/* Navegação em Pills (Estilo Apple) */}
+      {/* Navegação em Pills com deslizamento suave */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center rounded-full bg-[#EFE8DE] p-1 self-start max-w-full overflow-x-auto scrollbar-none">
-          <button
-            type="button"
-            onClick={() => setActiveTab('reminders')}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'reminders'
-                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                : 'text-[#7A6353] hover:text-[#241208]'
-            }`}
-          >
-            <Bell className="w-3.5 h-3.5" />
-            <span>Próximos Lembretes</span>
-            {dueRows.length > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C69255] text-white text-[10px] font-semibold inline-flex items-center justify-center tabular-nums">
-                {dueRows.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('directory')}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'directory'
-                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                : 'text-[#7A6353] hover:text-[#241208]'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Base de Clientes</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('automation')}
-            className={`px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all whitespace-nowrap cursor-pointer ${
-              activeTab === 'automation'
-                ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                : 'text-[#7A6353] hover:text-[#241208]'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5" />
-            <span>Mensagem & Automação</span>
-          </button>
+        <div className="overflow-x-auto scrollbar-none max-w-full">
+          <SlidingTabs
+            idPrefix="clientes-tabs"
+            variant="light"
+            size="sm"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              {
+                id: 'reminders',
+                label: dueRows.length > 0 ? `Lembretes (${dueRows.length})` : 'Próximos Lembretes',
+                icon: Bell,
+              },
+              { id: 'directory', label: 'Base de Clientes', icon: Users },
+              { id: 'automation', label: 'Mensagem & Automação', icon: Settings },
+            ]}
+          />
         </div>
 
         {/* Status discreto do Baileys */}

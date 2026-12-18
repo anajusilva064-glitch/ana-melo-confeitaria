@@ -25,8 +25,18 @@ import {
   splitInstallmentAmounts,
 } from '@/lib/utils';
 import { compressImageFile } from '@/lib/image-upload';
+import { supabase, isSupabaseConfigured } from '@/lib/supabase';
+import { ReceiptScanResult } from '@/lib/receipt-scanner';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import FinancialPlanningView from '@/components/FinancialPlanningView';
+import ReceiptReviewModal, { ReceiptReviewConfirmPayload } from '@/components/ReceiptReviewModal';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  APPLE_SPRING,
+  AnimatedCheckmark,
+  RollingCurrency,
+  SlidingTabs,
+} from '@/components/ui/MotionPrimitives';
 import {
   Activity,
   ArrowDownLeft,
@@ -46,9 +56,9 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  ScanLine,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   Undo2,
   Wallet,
@@ -277,6 +287,9 @@ export default function AdminFinanceiroPage() {
   const [txReceiptUrl, setTxReceiptUrl] = useState<string>('');
   const [isCompressingReceipt, setIsCompressingReceipt] = useState(false);
   const receiptInputRef = useRef<HTMLInputElement | null>(null);
+  const aiScanInputRef = useRef<HTMLInputElement | null>(null);
+  const [isScanningReceipt, setIsScanningReceipt] = useState(false);
+  const [receiptScanResult, setReceiptScanResult] = useState<ReceiptScanResult | null>(null);
 
   // Entrada direta no Estoque (ativa automaticamente em Insumos & Mercado e Embalagens & Forminhas)
   const [txStockItems, setTxStockItems] = useState<TransactionStockItem[]>([]);
@@ -1102,6 +1115,108 @@ export default function AdminFinanceiroPage() {
     }
   };
 
+  const scanReceiptImageDataUrl = async (imageDataUrl: string) => {
+    setIsScanningReceipt(true);
+    try {
+      const headersInit: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (isSupabaseConfigured && supabase) {
+        const { data } = await supabase.auth.getSession();
+        const token = data?.session?.access_token;
+        if (token) {
+          headersInit.Authorization = `Bearer ${token}`;
+        }
+      }
+
+      const res = await fetch('/api/financeiro/scan-receipt', {
+        method: 'POST',
+        headers: headersInit,
+        body: JSON.stringify({
+          imageDataUrl,
+          ingredients: ingredients.map((i) => ({
+            id: i.id,
+            name: i.name,
+            unit: i.unit,
+            packageQuantity: i.packageQuantity,
+            packageCost: i.packageCost,
+          })),
+          aliases: settings.receiptItemAliases || {},
+        }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success || !json?.data) {
+        showToast(json?.error || 'Não foi possível ler a notinha. Tente uma foto mais nítida.');
+        return;
+      }
+
+      setReceiptScanResult(json.data as ReceiptScanResult);
+    } catch {
+      showToast('Erro de conexão ao ler a notinha com IA.');
+    } finally {
+      setIsScanningReceipt(false);
+    }
+  };
+
+  const handleSelectAndScanReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setIsScanningReceipt(true);
+    try {
+      // Gera versão de alta nitidez para leitura de letras pequenas da notinha + versão leve para anexar no extrato
+      const [sharpForAi, lightForStorage] = await Promise.all([
+        compressImageFile(file, { maxWidth: 1600, maxHeight: 2400, quality: 0.86 }),
+        compressImageFile(file, { maxWidth: 900, maxHeight: 1200, quality: 0.72 }),
+      ]);
+      setTxReceiptUrl(lightForStorage);
+      await scanReceiptImageDataUrl(sharpForAi);
+    } catch {
+      showToast('Não foi possível preparar a foto da notinha para leitura.');
+      setIsScanningReceipt(false);
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleConfirmReceiptReview = (payload: ReceiptReviewConfirmPayload) => {
+    // Salva novos apelidos aprendidos para reconhecer automaticamente nas próximas notinhas
+    if (Object.keys(payload.learnedAliases).length > 0) {
+      updateSettings({
+        receiptItemAliases: {
+          ...(settings.receiptItemAliases || {}),
+          ...payload.learnedAliases,
+        },
+      });
+    }
+
+    if (payload.stockItems.length > 0) {
+      if (!STOCK_ELIGIBLE_CATEGORIES.has(txCategory)) {
+        setTxCategory('Insumos & Mercado');
+      }
+      setTxStockItems(payload.stockItems);
+    }
+
+    if (payload.supplier) {
+      setTxSupplier(payload.supplier);
+    }
+    if (payload.date) {
+      setTxDate(payload.date);
+    }
+    if (!editingTx && payload.paymentMethod) {
+      handleSelectPaymentMethod(payload.paymentMethod);
+    }
+    if (payload.totalAmount > 0) {
+      setTxAmount(payload.totalAmount.toFixed(2).replace('.', ','));
+      setAmountEditedManually(true);
+    }
+
+    setReceiptScanResult(null);
+    showToast(
+      payload.stockItems.length > 0
+        ? `${payload.stockItems.length} item(ns) aplicados da notinha! Confira os dados e salve.`
+        : 'Dados da notinha preenchidos! Confira e clique em Salvar.'
+    );
+  };
+
   const saveTransaction = (keepOpenForNext: boolean) => {
     // Se o usuário preencheu um novo insumo no mini-formulário "+" e clicou direto em Salvar, inclui automaticamente!
     const effectiveStockItems: TransactionStockItem[] = [...txStockItems];
@@ -1545,22 +1660,31 @@ export default function AdminFinanceiroPage() {
 
   return (
     <div className="space-y-6">
-      {toastMsg && (
-        <div className="apple-toast fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
-            <span className="leading-snug">{toastMsg}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToastMsg(null)}
-            className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
-            aria-label="Fechar aviso"
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            key="finance-toast"
+            initial={{ opacity: 0, y: 14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 10, scale: 0.96 }}
+            transition={APPLE_SPRING}
+            className="fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl bg-[#1C0E07]/94 backdrop-blur-xl border border-[#DDA96D]/25 shadow-[0_12px_32px_-8px_rgba(20,10,5,0.45)] text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AnimatedCheckmark size={18} className="text-[#DDA96D]" />
+              <span className="leading-snug">{toastMsg}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToastMsg(null)}
+              className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+              aria-label="Fechar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Cabeçalho Enxuto Cupertino Quiet Glass */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1592,26 +1716,17 @@ export default function AdminFinanceiroPage() {
             </button>
           </div>
 
-          <div className="inline-flex items-center bg-[#EFE8DF]/90 p-0.5 rounded-full border border-[#2E1609]/[0.05] shrink-0">
-            <button
-              type="button"
-              onClick={() => setScope('month')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                scope === 'month' ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]' : 'text-[#7A6353] hover:text-[#241208]'
-              }`}
-            >
-              Mês
-            </button>
-            <button
-              type="button"
-              onClick={() => setScope('all')}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                scope === 'all' ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]' : 'text-[#7A6353] hover:text-[#241208]'
-              }`}
-            >
-              Geral
-            </button>
-          </div>
+          <SlidingTabs
+            idPrefix="finance-scope"
+            variant="light"
+            size="sm"
+            value={scope}
+            onChange={setScope}
+            options={[
+              { id: 'month', label: 'Mês' },
+              { id: 'all', label: 'Geral' },
+            ]}
+          />
 
           {(scope !== 'month' || selectedMonth !== todayMonth || selectedYear !== todayYear) && (
             <button
@@ -1637,13 +1752,20 @@ export default function AdminFinanceiroPage() {
               <span>Opções</span>
             </button>
 
-            {isActionsMenuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-30"
-                  onClick={() => setIsActionsMenuOpen(false)}
-                />
-                <div className="apple-popover absolute left-0 md:left-auto md:right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-[20px] p-1.5 z-40 space-y-0.5 text-xs">
+            <AnimatePresence>
+              {isActionsMenuOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-30"
+                    onClick={() => setIsActionsMenuOpen(false)}
+                  />
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.92, y: -6 }}
+                    animate={{ opacity: 1, scale: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.94, y: -4 }}
+                    transition={APPLE_SPRING}
+                    className="origin-top-left md:origin-top-right bg-[#FFFDFA]/95 backdrop-blur-2xl border border-[#2E1609]/[0.09] shadow-[0_24px_48px_-14px_rgba(36,18,8,0.2)] absolute left-0 md:left-auto md:right-0 mt-2 w-64 max-w-[calc(100vw-2rem)] rounded-[20px] p-1.5 z-40 space-y-0.5 text-xs"
+                  >
                   <button
                     type="button"
                     onClick={() => {
@@ -1709,9 +1831,10 @@ export default function AdminFinanceiroPage() {
                     />
                     <span className="font-medium text-[#241208]">Sincronizar Planilha Parceiro</span>
                   </button>
-                </div>
+                </motion.div>
               </>
             )}
+            </AnimatePresence>
           </div>
 
           <button
@@ -1725,43 +1848,30 @@ export default function AdminFinanceiroPage() {
         </div>
       </div>
 
-      {/* Navegação Principal do Financeiro: Caixa & Lançamentos vs Planejamento & Raio-X */}
-      <div className="flex items-center gap-1.5 bg-[#EFE8DF]/90 p-1 rounded-full w-full sm:w-fit border border-[#2E1609]/[0.06]">
-        <button
-          type="button"
-          onClick={() => setMainSection('cashflow')}
-          className={`flex-1 sm:flex-none px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-            mainSection === 'cashflow'
-              ? 'bg-[#241208] text-white shadow-xs'
-              : 'text-[#6A5545] hover:text-[#241208]'
-          }`}
-        >
-          <Wallet className={`w-3.5 h-3.5 ${mainSection === 'cashflow' ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
-          <span>Caixa & Lançamentos</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setMainSection('planning')}
-          className={`flex-1 sm:flex-none px-4 py-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-            mainSection === 'planning'
-              ? 'bg-[#241208] text-white shadow-xs'
-              : 'text-[#6A5545] hover:text-[#241208]'
-          }`}
-        >
-          <Activity className={`w-3.5 h-3.5 ${mainSection === 'planning' ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
-          <span>Planejamento & Raio-X</span>
-        </button>
-      </div>
+      {/* Navegação Principal do Financeiro: Pílula deslizante com física de mola */}
+      <SlidingTabs
+        idPrefix="finance-main"
+        variant="espresso"
+        fullWidth
+        value={mainSection}
+        onChange={setMainSection}
+        options={[
+          { id: 'cashflow', label: 'Caixa & Lançamentos', icon: Wallet },
+          { id: 'planning', label: 'Planejamento & Raio-X', icon: Activity },
+        ]}
+      />
 
       {mainSection === 'planning' ? (
-        <FinancialPlanningView
-          currentCashBalance={companyRealizedCashBalance}
-          todayStr={todayStr}
-          onShowToast={showToast}
-          onLaunchExpenseForInvestment={openCreateTxFromInvestment}
-        />
+        <div key="section-planning" className="apple-panel-enter">
+          <FinancialPlanningView
+            currentCashBalance={companyRealizedCashBalance}
+            todayStr={todayStr}
+            onShowToast={showToast}
+            onLaunchExpenseForInvestment={openCreateTxFromInvestment}
+          />
+        </div>
       ) : (
-        <>
+        <div key="section-cashflow" className="space-y-6 apple-panel-enter">
       {/* HERO CARD ESPRESSO & OURO — RESUMO DO CAIXA */}
       <div className="apple-hero-espresso rounded-[28px] p-5 sm:p-6 lg:p-7 text-white space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
@@ -1779,12 +1889,12 @@ export default function AdminFinanceiroPage() {
                 metrics.realizedNetBalance >= 0 ? 'text-white' : 'text-rose-300'
               }`}
             >
-              {formatCurrency(metrics.realizedNetBalance)}
+              <RollingCurrency value={metrics.realizedNetBalance} />
             </div>
             <p className="text-xs text-[#CBB59F] tabular-nums">
               Saldo projetado após recebimentos e faturas:{' '}
               <strong className="text-[#F3D2A5] font-semibold">
-                {formatCurrency(metrics.projectedNetBalance)}
+                <RollingCurrency value={metrics.projectedNetBalance} />
               </strong>
             </p>
           </div>
@@ -1803,7 +1913,7 @@ export default function AdminFinanceiroPage() {
                 Entrou
               </span>
               <span className="text-sm sm:text-base font-semibold text-emerald-300 tabular-nums block truncate">
-                {formatCurrency(metrics.realizedIncome)}
+                <RollingCurrency value={metrics.realizedIncome} />
               </span>
               <span className="text-[10px] text-white/55 tabular-nums block">
                 {metrics.realizedPercent}% do previsto
@@ -1822,7 +1932,7 @@ export default function AdminFinanceiroPage() {
                 Saídas pagas
               </span>
               <span className="text-sm sm:text-base font-semibold text-rose-300 tabular-nums block truncate">
-                {formatCurrency(metrics.totalExpense)}
+                <RollingCurrency value={metrics.totalExpense} />
               </span>
               <span className="text-[10px] text-white/55 tabular-nums block">
                 {metrics.expensesCount} no caixa
@@ -1841,7 +1951,7 @@ export default function AdminFinanceiroPage() {
                 No crédito
               </span>
               <span className="text-sm sm:text-base font-semibold text-[#F6D5A7] tabular-nums block truncate">
-                {formatCurrency(totalPendingFutureAll)}
+                <RollingCurrency value={totalPendingFutureAll} />
               </span>
               <span className="text-[10px] text-white/55 tabular-nums block">
                 {allPendingFutureExpenses.length} futuro(s)
@@ -2299,45 +2409,35 @@ export default function AdminFinanceiroPage() {
             </div>
 
             <div className="overflow-x-auto scrollbar-none max-w-full">
-              <div className="inline-flex items-center gap-0.5 bg-[#F3EDE4] p-0.5 rounded-full">
-                {(
-                  [
-                    { id: 'all', label: 'Tudo' },
-                    { id: 'realized', label: 'Entrou' },
-                    { id: 'forecast', label: `A receber (${metrics.pendingOrdersCount})` },
-                    { id: 'partner', label: `Parceiro (${metrics.partnerCount})` },
-                    { id: 'expenses', label: `Saídas (${metrics.expensesCount})` },
-                    { id: 'future', label: `Futuros / Crédito (${allPendingFutureExpenses.length})` },
-                  ] as const
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(tab.id);
-                      if (tab.id !== 'expenses' && tab.id !== 'future' && tab.id !== 'all') {
-                        setCategoryFilter(null);
-                      }
-                    }}
-                    className={`px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
-                      activeTab === tab.id
-                        ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                        : 'text-[#7A6353] hover:text-[#241208]'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <SlidingTabs
+                idPrefix="extrato-tabs"
+                variant="light"
+                size="sm"
+                value={activeTab}
+                onChange={(nextTab) => {
+                  setActiveTab(nextTab);
+                  if (nextTab !== 'expenses' && nextTab !== 'future' && nextTab !== 'all') {
+                    setCategoryFilter(null);
+                  }
+                }}
+                options={[
+                  { id: 'all', label: 'Tudo' },
+                  { id: 'realized', label: 'Entrou' },
+                  { id: 'forecast', label: `A receber (${metrics.pendingOrdersCount})` },
+                  { id: 'partner', label: `Parceiro (${metrics.partnerCount})` },
+                  { id: 'expenses', label: `Saídas (${metrics.expensesCount})` },
+                  { id: 'future', label: `Futuros / Crédito (${allPendingFutureExpenses.length})` },
+                ]}
+              />
             </div>
           </div>
 
-          {/* Busca rápida no extrato */}
-          <div className="relative max-w-md">
+          {/* Busca rápida no extrato (expande suavemente ao focar) */}
+          <div className="relative w-full max-w-[280px] focus-within:max-w-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
             <Search className="w-3.5 h-3.5 text-[#9A8472] absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Buscar por cliente, notinha, loja/fornecedor, ferramenta..."
+              placeholder="Buscar cliente, notinha, loja..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="w-full pl-9 pr-3.5 py-2 rounded-full apple-input text-xs text-[#241208]"
@@ -2346,11 +2446,11 @@ export default function AdminFinanceiroPage() {
         </div>
 
         {unifiedRows.length === 0 ? (
-          <div className="py-12 text-center text-xs text-[#8E7765]">
+          <div key={`extrato-empty-${activeTab}`} className="py-12 text-center text-xs text-[#8E7765] apple-panel-enter">
             Nenhum lançamento encontrado neste filtro.
           </div>
         ) : (
-          <div className="divide-y divide-[#2E1609]/[0.06]">
+          <div key={`extrato-list-${activeTab}`} className="divide-y divide-[#2E1609]/[0.06] apple-panel-enter">
             {unifiedRows.map((row) => {
               if (row.kind === 'order') {
                 const { order, receivedAmount, pendingAmount, status, effectiveDate } = row;
@@ -2663,7 +2763,7 @@ export default function AdminFinanceiroPage() {
           </div>
         )}
       </div>
-        </>
+        </div>
       )}
 
       {/* ======================= MODAL: SOLICITAR / REGISTRAR SAQUE DO PARCEIRO ======================= */}
@@ -2967,6 +3067,50 @@ export default function AdminFinanceiroPage() {
                 </button>
               </div>
 
+              {/* Leitura de notinha por foto */}
+              {txType === 'expense' && !editingTx && (
+                <div className="px-4 py-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.09] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <input
+                    ref={aiScanInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={(e) => void handleSelectAndScanReceipt(e)}
+                    className="hidden"
+                  />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-white border border-[#2E1609]/[0.08] text-[#9B6B36] flex items-center justify-center shrink-0">
+                      <ScanLine className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="font-semibold text-[#241208] block leading-tight">
+                        Ler notinha por foto
+                      </span>
+                      <span className="text-[11px] text-[#7A6353] block">
+                        Extrai mercado, itens e preços automaticamente
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isScanningReceipt}
+                    onClick={() => aiScanInputRef.current?.click()}
+                    className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] disabled:opacity-60 text-white text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 shrink-0 transition-all cursor-pointer"
+                  >
+                    {isScanningReceipt ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 text-[#DDA96D] animate-spin" />
+                        <span>Lendo cupom...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Camera className="w-3.5 h-3.5 text-[#DDA96D]" />
+                        <span>Enviar foto</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {/* 1. Categoria (define automaticamente se entra no Estoque!) */}
               <div className="space-y-1.5">
                 <label className="block font-semibold text-[#241208]">Categoria</label>
@@ -3066,7 +3210,7 @@ export default function AdminFinanceiroPage() {
 
                   {/* LISTA EXPANSÍVEL E ROLÁVEL (suporta 100+ insumos com busca + multi-seleção!) */}
                   {isStockPickerOpen && (
-                    <div className="rounded-2xl bg-white border border-[#E5D5C3] shadow-[0_8px_24px_-12px_rgba(36,18,8,0.14)] overflow-hidden">
+                    <div className="apple-expand rounded-2xl bg-white border border-[#E5D5C3] shadow-[0_8px_24px_-12px_rgba(36,18,8,0.14)] overflow-hidden">
                       <div className="p-2.5 border-b border-[#2E1609]/[0.07] bg-[#FAF7F2]/60 flex items-center gap-2">
                         <div className="relative flex-1">
                           <Search className="w-3.5 h-3.5 text-[#9A8472] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -3180,13 +3324,12 @@ export default function AdminFinanceiroPage() {
                     </div>
                   )}
 
-                  {/* MINI-FORMULÁRIO "+" PARA CADASTRAR NOVO INSUMO DIRETO NA COMPRA (ex: Nutella) */}
+                  {/* MINI-FORMULÁRIO "+" PARA CADASTRAR NOVO INSUMO DIRETO NA COMPRA */}
                   {isNewIngredientFormOpen && (
-                    <div className="p-3.5 rounded-2xl bg-white border border-[#C69255]/60 shadow-xs space-y-3">
+                    <div className="apple-expand p-3.5 rounded-2xl bg-white border border-[#C69255]/55 shadow-xs space-y-3">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold text-[#241208] inline-flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-[#C69255]" />
-                          Cadastrar novo item no Estoque + adicionar à compra
+                        <span className="text-xs font-semibold text-[#241208]">
+                          Novo item no estoque
                         </span>
                         <button
                           type="button"
@@ -3341,9 +3484,15 @@ export default function AdminFinanceiroPage() {
                       </div>
 
                       <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                        <AnimatePresence initial={false}>
                         {txStockItems.map((si, idx) => (
-                          <div
+                          <motion.div
                             key={`draft-si-${si.ingredientId || si.name}-${idx}`}
+                            layout
+                            initial={{ opacity: 0, y: -4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, height: 0, marginBottom: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                             className="p-2.5 rounded-xl bg-white border border-[#2E1609]/[0.08] space-y-2 text-[11px]"
                           >
                             <div className="flex items-center justify-between gap-2">
@@ -3417,8 +3566,9 @@ export default function AdminFinanceiroPage() {
                                 </span>
                               </div>
                             </div>
-                          </div>
+                          </motion.div>
                         ))}
+                        </AnimatePresence>
                       </div>
                     </div>
                   )}
@@ -3660,16 +3810,29 @@ export default function AdminFinanceiroPage() {
               </div>
 
               {txReceiptUrl && (
-                <div className="relative w-24 h-24 rounded-xl overflow-hidden bg-white ring-1 ring-[#2E1609]/[0.1]">
-                  <img src={txReceiptUrl} alt="Notinha anexada" className="w-full h-full object-cover" />
-                  <button
-                    type="button"
-                    onClick={() => setTxReceiptUrl('')}
-                    title="Remover foto"
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                <div className="flex items-center gap-3">
+                  <div className="relative w-24 h-24 rounded-xl overflow-hidden bg-white ring-1 ring-[#2E1609]/[0.1] shrink-0">
+                    <img src={txReceiptUrl} alt="Notinha anexada" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setTxReceiptUrl('')}
+                      title="Remover foto"
+                      className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/65 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                  {txType === 'expense' && (
+                    <button
+                      type="button"
+                      disabled={isScanningReceipt}
+                      onClick={() => void scanReceiptImageDataUrl(txReceiptUrl)}
+                      className="apple-pill-btn px-3.5 py-2 text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      <ScanLine className={`w-3.5 h-3.5 text-[#9B6B36] ${isScanningReceipt ? 'animate-pulse' : ''}`} />
+                      <span>{isScanningReceipt ? 'Lendo cupom...' : 'Ler itens da foto'}</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -4045,6 +4208,14 @@ export default function AdminFinanceiroPage() {
         confirmLabel="Sim, desfazer saque"
         onConfirm={confirmUndoPayoutGroup}
         onCancel={() => setUndoPayoutDialog(null)}
+      />
+
+      <ReceiptReviewModal
+        open={Boolean(receiptScanResult)}
+        scanResult={receiptScanResult}
+        ingredients={ingredients}
+        onCancel={() => setReceiptScanResult(null)}
+        onConfirm={handleConfirmReceiptReview}
       />
     </div>
   );

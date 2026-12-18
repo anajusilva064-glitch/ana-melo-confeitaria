@@ -5,6 +5,7 @@ import { useStore } from '@/context/StoreContext';
 import { CustomOrderOption, CustomOptionType } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { SlidingTabs } from '@/components/ui/MotionPrimitives';
 import { Plus, Pencil, Trash2, Check, X } from 'lucide-react';
 
 const tabs: { type: CustomOptionType; label: string }[] = [
@@ -98,38 +99,25 @@ export default function AdminEncomendasPage() {
         </button>
       </div>
 
-      {/* Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-1">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.type;
-          const count = customOptions.filter((o) => o.type === tab.type).length;
-
-          return (
-            <button
-              key={tab.type}
-              type="button"
-              onClick={() => setActiveTab(tab.type)}
-              className={`px-4 py-2 rounded-full text-xs font-medium whitespace-nowrap transition-all cursor-pointer ${
-                isActive
-                  ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.18)]'
-                  : 'bg-white hover:bg-[#FAF7F2] text-[#665141] border border-[#2E1609]/[0.08]'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`ml-1.5 px-1.5 py-0.5 rounded-full text-[10px] tabular-nums ${
-                  isActive ? 'bg-white/20 text-white' : 'bg-[#FAF7F2] text-[#8E7765]'
-                }`}
-              >
-                {count}
-              </span>
-            </button>
-          );
-        })}
+      {/* Tabs com pílula deslizante */}
+      <div className="overflow-x-auto scrollbar-none pb-1">
+        <SlidingTabs
+          idPrefix="sabores-tabs"
+          variant="espresso"
+          value={activeTab}
+          onChange={setActiveTab}
+          options={tabs.map((tab) => {
+            const count = customOptions.filter((o) => o.type === tab.type).length;
+            return {
+              id: tab.type,
+              label: `${tab.label} (${count})`,
+            };
+          })}
+        />
       </div>
 
       {/* Options Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div key={activeTab} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 apple-panel-enter">
         {filteredOptions.map((opt) => (
           <div
             key={opt.id}

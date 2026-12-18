@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { Product } from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import { compressImageFiles, getProductImages } from '@/lib/image-upload';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { APPLE_SPRING, AnimatedCheckmark, ElasticSwitch } from '@/components/ui/MotionPrimitives';
 import {
   Plus,
   Pencil,
@@ -331,24 +333,28 @@ export default function AdminCardapioPage() {
                 </div>
 
                 <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                  <div className="text-right">
-                    <span className="text-base font-semibold text-[#241208] tabular-nums block">
-                      {formatCurrency(product.price)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => updateProduct(product.id, { isAvailable: !product.isAvailable })}
-                      className={`inline-flex items-center gap-1.5 text-[11px] font-medium mt-0.5 cursor-pointer ${
-                        product.isAvailable ? 'text-emerald-700' : 'text-[#9A8472]'
-                      }`}
-                    >
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <span className="text-base font-semibold text-[#241208] tabular-nums block">
+                        {formatCurrency(product.price)}
+                      </span>
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          product.isAvailable ? 'bg-emerald-500' : 'bg-stone-300'
+                        className={`text-[10.5px] font-medium block mt-0.5 ${
+                          product.isAvailable ? 'text-emerald-700' : 'text-[#9A8472]'
                         }`}
-                      />
-                      <span>{product.isAvailable ? 'Disponível' : 'Oculto na Loja'}</span>
-                    </button>
+                      >
+                        {product.isAvailable ? 'Disponível' : 'Oculto na Loja'}
+                      </span>
+                    </div>
+                    <ElasticSwitch
+                      checked={product.isAvailable}
+                      onChange={(next) => updateProduct(product.id, { isAvailable: next })}
+                      ariaLabel={
+                        product.isAvailable
+                          ? `Ocultar ${product.name} na loja`
+                          : `Disponibilizar ${product.name} na loja`
+                      }
+                    />
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -767,20 +773,29 @@ export default function AdminCardapioPage() {
         onCancel={() => setConfirmDialog(null)}
       />
 
-      {toastMsg && (
-        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
-          <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
-          <span className="leading-snug">{toastMsg}</span>
-          <button
-            type="button"
-            onClick={() => setToastMsg(null)}
-            className="ml-1 text-white/60 hover:text-white cursor-pointer shrink-0"
-            aria-label="Fechar aviso"
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            key="cardapio-toast"
+            initial={{ opacity: 0, y: 18, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.95 }}
+            transition={APPLE_SPRING}
+            className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            <AnimatedCheckmark size={18} className="text-[#DDA96D]" />
+            <span className="leading-snug">{toastMsg}</span>
+            <button
+              type="button"
+              onClick={() => setToastMsg(null)}
+              className="ml-1 text-white/60 hover:text-white cursor-pointer shrink-0"
+              aria-label="Fechar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

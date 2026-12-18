@@ -8,11 +8,12 @@ import ProductCard from '@/components/ProductCard';
 import CartDrawer from '@/components/CartDrawer';
 import CustomOrderModal from '@/components/CustomOrderModal';
 import { useStore } from '@/context/StoreContext';
-import { formatCurrency } from '@/lib/utils';
+import { AnimatePresence, motion } from 'motion/react';
 import { sanitizeHttpUrl } from '@/lib/url-safety';
 import { GALLERY_CATEGORY_LABELS, getProductImages } from '@/lib/image-upload';
 import { Cake, ChevronRight, MapPin, Phone, Candy, Camera, ArrowUpRight } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
+import { APPLE_SPRING, RollingCurrency, SlidingTabs } from '@/components/ui/MotionPrimitives';
 
 export default function Home() {
   const {
@@ -240,44 +241,32 @@ export default function Home() {
 
             {/* Abas de categoria: sticky frosted no celular, estática e limpa no desktop (sem sobrepor cards) */}
             <div className="sticky top-16 z-30 -mx-4 px-4 py-3 apple-glass border-b border-[#2E1609]/[0.06] sm:static sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:backdrop-blur-none sm:border-none">
-              <div className="flex items-center gap-2 overflow-x-auto sm:flex-wrap scrollbar-none pb-0.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveCategoryId('all')}
-                  className={`px-4 py-2 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
-                    activeCategoryId === 'all'
-                      ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.2)]'
-                      : 'bg-white/90 text-[#665141] border border-[#2E1609]/[0.08] hover:border-[#C69255]/50 hover:text-[#241208]'
-                  }`}
-                >
-                  Todos <span className="opacity-65 ml-0.5 tabular-nums">({availableProducts.length})</span>
-                </button>
-
-                {categories.map((cat) => {
-                  const count = availableProducts.filter((p) => p.categoryId === cat.id).length;
-                  if (count === 0) return null;
-                  const isActive = activeCategoryId === cat.id;
-
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setActiveCategoryId(cat.id)}
-                      className={`px-4 py-2 rounded-full text-xs font-medium transition-all whitespace-nowrap cursor-pointer ${
-                        isActive
-                          ? 'bg-[#241208] text-white shadow-[0_4px_12px_rgba(36,18,8,0.2)]'
-                          : 'bg-white/90 text-[#665141] border border-[#2E1609]/[0.08] hover:border-[#C69255]/50 hover:text-[#241208]'
-                      }`}
-                    >
-                      {cat.name} <span className="opacity-65 ml-0.5 tabular-nums">({count})</span>
-                    </button>
-                  );
-                })}
+              <div className="overflow-x-auto scrollbar-none pb-0.5">
+                <SlidingTabs
+                  idPrefix="store-categories"
+                  variant="espresso"
+                  value={activeCategoryId}
+                  onChange={setActiveCategoryId}
+                  options={[
+                    { id: 'all', label: `Todos (${availableProducts.length})` },
+                    ...categories
+                      .map((cat) => ({
+                        id: cat.id,
+                        count: availableProducts.filter((p) => p.categoryId === cat.id).length,
+                        name: cat.name,
+                      }))
+                      .filter((c) => c.count > 0)
+                      .map((c) => ({ id: c.id, label: `${c.name} (${c.count})` })),
+                  ]}
+                />
               </div>
             </div>
 
             {/* Grade de Produtos */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+            <div
+              key={activeCategoryId}
+              className="apple-panel-enter grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"
+            >
               {filteredProducts.map((product) => (
                 <ProductCard key={product.id} product={product} />
               ))}
@@ -387,28 +376,42 @@ export default function Home() {
       </main>
 
       {/* Cápsula flutuante da sacola no celular */}
-      {totalCartItems > 0 && (
-        <div className="fixed bottom-4 left-4 right-4 z-40 sm:hidden">
-          <button
-            type="button"
-            onClick={() => {
-              setCartCheckoutStep('cart');
-              setIsCartOpen(true);
-            }}
-            className="w-full px-4 py-3.5 rounded-full apple-glass-dark text-white border border-white/10 shadow-[0_14px_32px_rgba(24,10,4,0.4)] flex items-center justify-between active:scale-[0.98] transition-transform cursor-pointer"
+      <AnimatePresence>
+        {totalCartItems > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.96 }}
+            transition={APPLE_SPRING}
+            className="fixed bottom-4 left-4 right-4 z-40 sm:hidden"
           >
-            <div className="flex items-center gap-2.5">
-              <span className="min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#C69255] text-white text-xs font-bold flex items-center justify-center tabular-nums">
-                {totalCartItems}
+            <button
+              type="button"
+              onClick={() => {
+                setCartCheckoutStep('cart');
+                setIsCartOpen(true);
+              }}
+              className="w-full px-4 py-3.5 rounded-full apple-glass-dark text-white border border-white/10 shadow-[0_14px_32px_rgba(24,10,4,0.4)] flex items-center justify-between active:scale-[0.98] transition-transform cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5">
+                <motion.span
+                  key={totalCartItems}
+                  initial={{ scale: 0.72 }}
+                  animate={{ scale: 1 }}
+                  transition={APPLE_SPRING}
+                  className="min-w-[26px] h-[26px] px-1.5 rounded-full bg-[#C69255] text-white text-xs font-bold flex items-center justify-center tabular-nums"
+                >
+                  {totalCartItems}
+                </motion.span>
+                <span className="text-sm font-semibold tracking-[-0.01em]">Ver sacola</span>
+              </div>
+              <span className="text-sm font-semibold tabular-nums pr-1">
+                <RollingCurrency value={cartTotal} />
               </span>
-              <span className="text-sm font-semibold tracking-[-0.01em]">Ver sacola</span>
-            </div>
-            <span className="text-sm font-semibold tabular-nums pr-1">
-              {formatCurrency(cartTotal)}
-            </span>
-          </button>
-        </div>
-      )}
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <Footer />
       <CartDrawer />

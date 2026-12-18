@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
 import { isSupabaseConfigured } from '@/lib/supabase';
+import { ElasticSwitch } from '@/components/ui/MotionPrimitives';
 import {
   listAdminUsers,
   approveUserAccess,
@@ -16,7 +17,6 @@ import {
   Settings,
   Save,
   Check,
-  Sparkles,
   Store,
   ShieldCheck,
   Calendar,
@@ -428,15 +428,11 @@ export default function AdminConfiguracoesPage() {
                     Oculte a rua e número na loja pública para proteger a residência. O endereço completo só é enviado privadamente na confirmação do pedido pelo WhatsApp.
                   </p>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={!formData.showExactAddressPublicly}
-                    onChange={(e) => setFormData({ ...formData, showExactAddressPublicly: !e.target.checked })}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
-                </label>
+                <ElasticSwitch
+                  checked={!formData.showExactAddressPublicly}
+                  onChange={(checked) => setFormData({ ...formData, showExactAddressPublicly: !checked })}
+                  ariaLabel="Modo Residencial (Privacidade de Endereço)"
+                />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#E8D5C4]">
@@ -724,17 +720,11 @@ export default function AdminConfiguracoesPage() {
                     Adiciona a taxa automaticamente no pagamento com cartão para você receber 100% líquido.
                   </span>
                 </div>
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={formData.passCardFeeToCustomer ?? true}
-                    onChange={(e) =>
-                      setFormData({ ...formData, passCardFeeToCustomer: e.target.checked })
-                    }
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
-                </label>
+                <ElasticSwitch
+                  checked={formData.passCardFeeToCustomer ?? true}
+                  onChange={(checked) => setFormData({ ...formData, passCardFeeToCustomer: checked })}
+                  ariaLabel="Repassar taxa do cartão para o cliente"
+                />
               </div>
 
               {(formData.passCardFeeToCustomer ?? true) && (
@@ -812,15 +802,11 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 Regra de Sinal (50% no Pedido + 50% na Véspera)
               </h2>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer shrink-0">
-              <input
-                type="checkbox"
-                checked={formData.enableHalfDepositForPreOrders}
-                onChange={(e) => setFormData({ ...formData, enableHalfDepositForPreOrders: e.target.checked })}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
-            </label>
+            <ElasticSwitch
+              checked={formData.enableHalfDepositForPreOrders}
+              onChange={(checked) => setFormData({ ...formData, enableHalfDepositForPreOrders: checked })}
+              ariaLabel="Regra de Sinal 50%"
+            />
           </div>
 
           <p className="text-xs text-[#7A5A43] leading-relaxed">
@@ -1104,15 +1090,11 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 Sincronização com Planilha do Parceiro (Excel / OneDrive)
               </h2>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer shrink-0">
-              <input
-                type="checkbox"
-                checked={formData.partnerSyncEnabled}
-                onChange={(e) => setFormData({ ...formData, partnerSyncEnabled: e.target.checked })}
-                className="sr-only peer"
-              />
-              <div className="w-11 h-6 bg-stone-300 peer-focus:outline-hidden rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-stone-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#2E1609]"></div>
-            </label>
+            <ElasticSwitch
+              checked={formData.partnerSyncEnabled}
+              onChange={(checked) => setFormData({ ...formData, partnerSyncEnabled: checked })}
+              ariaLabel="Sincronização com Planilha do Parceiro"
+            />
           </div>
 
           <div className="space-y-3 text-xs">
@@ -1392,8 +1374,8 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 </div>
               )}
 
-              <div className="p-3 rounded-xl bg-[#FAF7F3] border border-[#EFE4D8] text-[11px] text-[#7A5A43] flex items-center justify-between">
-                <span>💡 <strong>Dica de Segurança:</strong> Você também pode aprovar usuários manualmente no SQL Editor do Supabase usando o arquivo <code>supabase_setup.sql</code>.</span>
+              <div className="p-3 rounded-xl bg-[#FAF7F3] border border-[#EFE4D8] text-[11px] text-[#7A5A43]">
+                <span><strong>Segurança:</strong> Você também pode aprovar usuários no SQL Editor do Supabase via <code>supabase_setup.sql</code>.</span>
               </div>
             </div>
           )}

@@ -429,6 +429,9 @@ export type StoreSettings = {
 
   // Composição padrão do Pacote de 120 doces do Parceiro (para baixa automática proporcional no Estoque)
   partnerPackageComposition?: PartnerPackageCompositionItem[];
+
+  // Memória de apelidos de notinhas fiscais (texto abreviado normalizado -> ingredientId)
+  receiptItemAliases?: Record<string, string>;
 };
 
 export type CustomerEventType =

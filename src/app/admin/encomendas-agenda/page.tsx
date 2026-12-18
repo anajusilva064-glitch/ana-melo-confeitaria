@@ -4,6 +4,7 @@ import React, { useState, useMemo } from 'react';
 import { useStore } from '@/context/StoreContext';
 import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate, CustomerEventType } from '@/types';
 import { CUSTOMER_EVENT_TYPE_LABELS } from '@/lib/loyalty';
+import { SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
   formatCurrency,
   formatDateTime,
@@ -22,7 +23,6 @@ import {
   MapPin,
   X,
   Send,
-  Sparkles,
   Cake,
   Boxes,
   Check,
@@ -846,30 +846,17 @@ export default function AdminEncomendasAgendaPage() {
 
         {/* Controles Apple Pill */}
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-full bg-[#F3EDE4] p-0.5 shrink-0">
-            <button
-              onClick={() => setViewMode('calendar')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'calendar'
-                  ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                  : 'text-[#7A6353] hover:text-[#241208]'
-              }`}
-            >
-              <LayoutGrid className="w-3.5 h-3.5" />
-              <span>Calendário</span>
-            </button>
-            <button
-              onClick={() => setViewMode('kanban')}
-              className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
-                viewMode === 'kanban'
-                  ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                  : 'text-[#7A6353] hover:text-[#241208]'
-              }`}
-            >
-              <Columns3 className="w-3.5 h-3.5" />
-              <span>Kanban</span>
-            </button>
-          </div>
+          <SlidingTabs
+            idPrefix="agenda-view"
+            variant="light"
+            size="sm"
+            value={viewMode}
+            onChange={setViewMode}
+            options={[
+              { id: 'calendar', label: 'Calendário', icon: LayoutGrid },
+              { id: 'kanban', label: 'Kanban', icon: Columns3 },
+            ]}
+          />
 
           <button
             onClick={handleSyncPartner}

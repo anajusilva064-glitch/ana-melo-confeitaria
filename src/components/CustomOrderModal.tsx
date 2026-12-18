@@ -6,6 +6,7 @@ import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
 import { X, Check, ShoppingBag, Plus, Minus, ChevronDown } from 'lucide-react';
 import { CustomOrderOption } from '@/types';
+import { RollingCurrency } from '@/components/ui/MotionPrimitives';
 
 const easeOut = [0.22, 1, 0.36, 1] as const;
 const softSpring = { type: 'spring' as const, bounce: 0.05, visualDuration: 0.25 };
@@ -1336,7 +1337,7 @@ export default function CustomOrderModal() {
               <div className="flex items-baseline justify-between gap-3">
                 <span className="text-sm text-stone-500">Subtotal</span>
                 <span className="text-xl font-bold text-[#2E1609] tabular-nums">
-                  {formatCurrency(finalPrice)}
+                  <RollingCurrency value={finalPrice} />
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -1373,7 +1374,7 @@ export default function CustomOrderModal() {
                     : sizeOption?.name || 'Monte seu bolo'}
                 </span>
                 <span className="text-lg sm:text-xl font-bold text-[#2E1609] tabular-nums">
-                  {formatCurrency(finalPrice)}
+                  <RollingCurrency value={finalPrice} />
                 </span>
               </div>
 

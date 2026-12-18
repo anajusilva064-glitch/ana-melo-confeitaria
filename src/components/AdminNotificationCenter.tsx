@@ -13,17 +13,19 @@ import {
   isScheduledOrder,
 } from '@/lib/utils';
 import { DEFAULT_LOYALTY_REMINDER_DAYS, formatDayMonthBR, getEventUpcomingInfo } from '@/lib/loyalty';
+import { AnimatePresence, motion } from 'motion/react';
+import { APPLE_SPRING, AnimatedCheckmark, SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
   AlertTriangle,
   Bell,
   Boxes,
   Calendar,
   CheckCheck,
+  CheckCircle2,
   ChevronRight,
   ClipboardList,
   CreditCard,
   Heart,
-  Sparkles,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -376,14 +378,22 @@ export default function AdminNotificationCenter() {
         )}
       </button>
 
-      {isOpen && (
-        <>
-          <div
-            className="fixed inset-0 z-40"
-            onClick={() => setIsOpen(false)}
-          />
+      <AnimatePresence>
+        {isOpen && (
+          <>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => setIsOpen(false)}
+            />
 
-          <div className="apple-popover fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2.5 sm:w-[392px] z-50 rounded-[24px] overflow-hidden">
+            <motion.div
+              key="notif-popover"
+              initial={{ opacity: 0, scale: 0.92, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: -4 }}
+              transition={APPLE_SPRING}
+              className="origin-top-right bg-[#FFFDFA]/95 backdrop-blur-2xl border border-[#2E1609]/[0.09] shadow-[0_24px_48px_-14px_rgba(36,18,8,0.22)] fixed inset-x-3 top-16 sm:inset-x-auto sm:absolute sm:right-0 sm:top-auto sm:mt-2.5 sm:w-[392px] z-50 rounded-[24px] overflow-hidden"
+            >
             {/* Topo do Popover */}
             <div className="px-4 py-3.5 border-b border-[#2E1609]/[0.07] bg-[#FAF7F2]/80 flex items-center justify-between gap-2">
               <div className="min-w-0">
@@ -414,30 +424,17 @@ export default function AdminNotificationCenter() {
             {/* Barra de Filtros + Marcar tudo como lido */}
             {alerts.length > 0 && (
               <div className="px-4 py-2 border-b border-[#2E1609]/[0.06] bg-white/70 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center bg-[#EFE8DF] p-0.5 rounded-full text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => setFilterMode('all')}
-                    className={`px-2.5 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
-                      filterMode === 'all'
-                        ? 'bg-white text-[#241208] shadow-2xs'
-                        : 'text-[#7A6353]'
-                    }`}
-                  >
-                    Todos ({alerts.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setFilterMode('unread')}
-                    className={`px-2.5 py-0.5 rounded-full font-medium transition-all cursor-pointer ${
-                      filterMode === 'unread'
-                        ? 'bg-white text-[#241208] shadow-2xs'
-                        : 'text-[#7A6353]'
-                    }`}
-                  >
-                    Não lidos ({unreadAlerts.length})
-                  </button>
-                </div>
+                <SlidingTabs
+                  idPrefix="notif-filter"
+                  variant="light"
+                  size="sm"
+                  value={filterMode}
+                  onChange={setFilterMode}
+                  options={[
+                    { id: 'all', label: `Todos (${alerts.length})` },
+                    { id: 'unread', label: `Não lidos (${unreadAlerts.length})` },
+                  ]}
+                />
 
                 {unreadAlerts.length > 0 && (
                   <button
@@ -456,8 +453,8 @@ export default function AdminNotificationCenter() {
             <div className="max-h-[min(62vh,400px)] overflow-y-auto divide-y divide-[#2E1609]/[0.06] bg-white/60">
               {visibleAlerts.length === 0 ? (
                 <div className="py-10 px-6 text-center space-y-2">
-                  <div className="w-10 h-10 rounded-2xl bg-[#FAF2E6] border border-[#EED9BD] flex items-center justify-center text-[#9B6B36] mx-auto">
-                    <Sparkles className="w-5 h-5" />
+                  <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200/80 flex items-center justify-center text-emerald-700 mx-auto">
+                    <AnimatedCheckmark size={22} className="text-emerald-700" />
                   </div>
                   <p className="text-xs font-semibold text-[#241208]">
                     {alerts.length === 0 ? 'Tudo em dia por aqui!' : 'Todos os alertas foram lidos'}
@@ -508,9 +505,10 @@ export default function AdminNotificationCenter() {
                 })
               )}
             </div>
-          </div>
-        </>
-      )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -466,7 +466,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         )}
 
-        <div className="px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 pb-28 md:pb-12 max-w-7xl mx-auto">{children}</div>
+        <div
+          key={pathname}
+          className="apple-page-enter px-3.5 sm:px-6 lg:px-8 py-4 sm:py-6 lg:py-8 pb-28 md:pb-12 max-w-7xl mx-auto"
+        >
+          {children}
+        </div>
       </main>
 
       {/* Tab Bar iOS Fixa no Celular */}

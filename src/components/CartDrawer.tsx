@@ -10,6 +10,12 @@ import { CustomerEventType } from '@/types';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import MercadoPagoCardBrick, { MercadoPagoCardSubmitData } from '@/components/MercadoPagoCardBrick';
+import {
+  AnimatedCheckmark,
+  AnimatedCollapse,
+  RollingCurrency,
+  SlidingTabs,
+} from '@/components/ui/MotionPrimitives';
 import QRCode from 'qrcode';
 import {
   X,
@@ -847,7 +853,7 @@ export default function CartDrawer() {
             className="p-4 sm:p-6 overflow-y-auto flex-1 flex flex-col items-center justify-start space-y-5 text-center"
           >
             <div className="w-16 h-16 rounded-full bg-emerald-100 border border-emerald-300 text-emerald-700 flex items-center justify-center">
-              <CheckCircle2 className="w-8 h-8" />
+              <AnimatedCheckmark size={34} className="text-emerald-700" />
             </div>
 
             <div className="space-y-1">
@@ -966,10 +972,11 @@ export default function CartDrawer() {
             {cart.map((item) => (
               <motion.div
                 key={item.id}
+                layout
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={fadeTransition}
+                exit={{ opacity: 0, height: 0, marginTop: 0, paddingTop: 0, paddingBottom: 0, overflow: 'hidden' }}
+                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                 className="p-3.5 rounded-xl border border-stone-200 bg-white space-y-2"
               >
                 <div className="flex items-start justify-between gap-2">
@@ -978,7 +985,7 @@ export default function CartDrawer() {
                       {item.productName}
                     </h4>
                     <span className="text-xs font-semibold text-[#C69255]">
-                      {formatCurrency(item.totalPrice)}
+                      <RollingCurrency value={item.totalPrice} />
                     </span>
                   </div>
                   <button
@@ -1134,7 +1141,7 @@ export default function CartDrawer() {
                       Salvar meus dados com uma senha para próximos pedidos (opcional)
                     </span>
                   </label>
-                  {createQuickAccount && (
+                  <AnimatedCollapse open={createQuickAccount}>
                     <input
                       type="password"
                       minLength={6}
@@ -1143,33 +1150,25 @@ export default function CartDrawer() {
                       onChange={(e) => setQuickAccountPassword(e.target.value)}
                       className="w-full px-3.5 py-2 rounded-xl border border-stone-200 bg-white focus:outline-hidden focus:border-[#2E1609]"
                     />
-                  )}
+                  </AnimatedCollapse>
                 </div>
               )}
             </div>
 
             {/* Para pronta entrega: opção de hoje ou agendar */}
             {!isAutoPreOrderCart && (
-              <div className="grid grid-cols-2 gap-1.5 bg-stone-100 p-1 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setScheduleReadyItem(false)}
-                  className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-                    !scheduleReadyItem ? 'bg-white text-[#2E1609] shadow-2xs' : 'text-stone-500'
-                  }`}
-                >
-                  Pronta entrega (hoje)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScheduleReadyItem(true)}
-                  className={`py-2 rounded-lg text-xs font-semibold cursor-pointer ${
-                    scheduleReadyItem ? 'bg-white text-[#2E1609] shadow-2xs' : 'text-stone-500'
-                  }`}
-                >
-                  Agendar outra data
-                </button>
-              </div>
+              <SlidingTabs
+                idPrefix="cart-schedule-mode"
+                variant="light"
+                size="sm"
+                fullWidth
+                value={scheduleReadyItem ? 'schedule' : 'today'}
+                onChange={(v) => setScheduleReadyItem(v === 'schedule')}
+                options={[
+                  { id: 'today', label: 'Pronta entrega (hoje)' },
+                  { id: 'schedule', label: 'Agendar outra data' },
+                ]}
+              />
             )}
 
             {/* Data/Hora (Encomenda) ou Entrega/Balcão (Pronta Entrega) */}
@@ -1312,8 +1311,8 @@ export default function CartDrawer() {
                   </button>
                 </div>
 
-                {deliveryType === 'delivery' && (
-                  <div className="space-y-2">
+                <AnimatedCollapse open={deliveryType === 'delivery'}>
+                  <div className="space-y-2 pt-0.5">
                     <input
                       type="text"
                       placeholder="Endereço (Rua, Número, Apto) *"
@@ -1329,7 +1328,7 @@ export default function CartDrawer() {
                       className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:outline-hidden focus:border-[#2E1609]"
                     />
                   </div>
-                )}
+                </AnimatedCollapse>
               </div>
             )}
 
@@ -1429,7 +1428,7 @@ export default function CartDrawer() {
               <div className="flex justify-between pt-1.5 border-t border-[#E8D5C4] font-bold text-sm text-[#2E1609]">
                 <span>Total a pagar agora</span>
                 <span>
-                  {formatCurrency(paymentMethod === 'card' ? cardCharge.grossAmount : amountToPayNow)}
+                  <RollingCurrency value={paymentMethod === 'card' ? cardCharge.grossAmount : amountToPayNow} />
                 </span>
               </div>
               {isHalfDeposit && (
@@ -1644,7 +1643,7 @@ export default function CartDrawer() {
                     {step === 'details' && isHalfDeposit ? 'Sinal 50% agora' : 'Subtotal'}
                   </span>
                   <span className="text-xl font-bold text-[#2E1609] tabular-nums">
-                    {formatCurrency(step === 'details' ? amountToPayNow : grandTotal)}
+                    <RollingCurrency value={step === 'details' ? amountToPayNow : grandTotal} />
                   </span>
                 </div>
 

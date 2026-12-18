@@ -121,6 +121,38 @@ button:active:not(:disabled) {
   box-shadow: 0 0 0 3px rgba(198, 146, 85, 0.16);
 }
 
+/* Padronização elegante de selects nativos (sem seta dura de navegador) */
+select.apple-input,
+.apple-select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: #FFFFFF;
+  border: 1px solid rgba(46, 22, 9, 0.12);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%237A6353' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 14px 14px;
+  padding-right: 2.1rem;
+  transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+select.apple-input:hover,
+.apple-select:hover {
+  border-color: rgba(198, 146, 85, 0.55);
+}
+
+select.apple-input:focus,
+.apple-select:focus {
+  outline: none;
+  border-color: #C69255;
+  box-shadow: 0 0 0 3px rgba(198, 146, 85, 0.16);
+}
+
+input[type="checkbox"] {
+  accent-color: #241208;
+  transition: transform 140ms var(--apple-ease);
+}
+
 /* Cupertino Quiet Glass — Paleta Ana Melo Chocolate & Caramelo */
 .apple-pill-btn {
   background: rgba(46, 22, 9, 0.045);
@@ -146,7 +178,7 @@ button:active:not(:disabled) {
   box-shadow:
     0 4px 12px rgba(36, 18, 8, 0.06),
     0 24px 48px -14px rgba(36, 18, 8, 0.18);
-  animation: appleScaleIn 220ms var(--apple-ease) both;
+  animation: appleScaleIn 200ms var(--apple-ease) backwards;
 }
 
 .apple-hero-espresso {
@@ -161,11 +193,25 @@ button:active:not(:disabled) {
 }
 
 .apple-modal-backdrop {
-  animation: appleFadeIn 200ms ease both;
+  animation: appleFadeIn 200ms var(--apple-ease);
 }
 
 .apple-modal-panel {
-  animation: appleScaleIn 260ms var(--apple-ease) both;
+  animation: appleScaleIn 240ms var(--apple-ease) backwards;
+}
+
+/* Transição de página/seção sem transform (nunca quebra position: fixed de modais filhos!) */
+.apple-page-enter {
+  animation: appleFadeIn 220ms var(--apple-ease);
+}
+
+.apple-panel-enter {
+  animation: appleFadeIn 200ms var(--apple-ease);
+}
+
+.apple-expand {
+  animation: appleExpandIn 200ms var(--apple-ease) backwards;
+  transform-origin: top center;
 }
 
 .apple-toast {
@@ -195,7 +241,30 @@ button:active:not(:disabled) {
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: none;
+  }
+}
+
+@keyframes appleExpandIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apple-modal-backdrop,
+  .apple-modal-panel,
+  .apple-page-enter,
+  .apple-panel-enter,
+  .apple-expand,
+  .apple-popover,
+  .apple-toast {
+    animation: none !important;
   }
 }
 

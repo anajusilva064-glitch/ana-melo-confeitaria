@@ -19,6 +19,7 @@ import {
   findMatchingRecipe,
 } from '@/lib/stock-engine';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { RollingCurrency, SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
   Plus,
   Minus,
@@ -459,41 +460,29 @@ export default function AdminEstoquePage() {
         </div>
       </div>
 
-      {/* Resumo compacto + Abas Cupertino */}
+      {/* Resumo compacto + Abas Cupertino (pílula deslizante) */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 bg-[#EFE8DF]/90 p-1 rounded-full overflow-x-auto no-scrollbar max-w-full">
-          {(
-            [
+        <div className="overflow-x-auto no-scrollbar max-w-full">
+          <SlidingTabs
+            idPrefix="estoque-tabs"
+            variant="espresso"
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
               { id: 'ingredients', label: `Insumos (${ingredients.length})`, icon: Boxes },
               { id: 'waste', label: `Desperdícios (${wasteMonthStats.count})`, icon: Flame },
               { id: 'inventory', label: 'Inventário', icon: ClipboardCheck },
               { id: 'movements', label: 'Movimentações', icon: History },
-            ] as const
-          ).map((tab) => {
-            const Icon = tab.icon;
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-3.5 py-2 rounded-full text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer shrink-0 ${
-                  active
-                    ? 'bg-[#241208] text-white shadow-xs'
-                    : 'text-[#6A5545] hover:text-[#241208]'
-                }`}
-              >
-                <Icon className={`w-3.5 h-3.5 ${active ? 'text-[#DDA96D]' : 'text-[#8E7765]'}`} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
+            ]}
+          />
         </div>
 
         <div className="flex items-center gap-3 text-xs text-[#6A5545] tabular-nums">
           <span>
             Valor em estoque:{' '}
-            <strong className="text-[#241208]">{formatCurrency(totalInventoryValue)}</strong>
+            <strong className="text-[#241208]">
+              <RollingCurrency value={totalInventoryValue} />
+            </strong>
           </span>
           {lowStockCount > 0 && (
             <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200/80 text-amber-800 text-[11px] font-semibold inline-flex items-center gap-1">
@@ -506,8 +495,8 @@ export default function AdminEstoquePage() {
 
       {/* ======================= ABA 1: INSUMOS ======================= */}
       {activeTab === 'ingredients' && (
-        <div className="space-y-4">
-          <div className="relative w-full max-w-md">
+        <div key="tab-ingredients" className="space-y-4 apple-panel-enter">
+          <div className="relative w-full max-w-[280px] focus-within:max-w-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
             <Search className="w-4 h-4 text-[#9A8472] absolute left-4 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -720,7 +709,7 @@ export default function AdminEstoquePage() {
 
       {/* ======================= ABA 2: DESPERDÍCIOS & PERDAS ======================= */}
       {activeTab === 'waste' && (
-        <div className="space-y-5">
+        <div key="tab-waste" className="space-y-5 apple-panel-enter">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div className="apple-card rounded-[22px] p-4 space-y-1">
               <span className="text-[11px] uppercase tracking-[0.06em] font-semibold text-[#8E7765]">
@@ -842,7 +831,7 @@ export default function AdminEstoquePage() {
 
       {/* ======================= ABA 3: INVENTÁRIO (CONFERÊNCIA FÍSICA) ======================= */}
       {activeTab === 'inventory' && (
-        <div className="space-y-5">
+        <div key="tab-inventory" className="space-y-5 apple-panel-enter">
           {/* Painel de Conferência Ativa */}
           <div className="apple-card rounded-[24px] overflow-hidden">
             <div className="px-5 py-4 bg-[#FAF7F2]/80 border-b border-[#2E1609]/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1120,7 +1109,7 @@ export default function AdminEstoquePage() {
 
       {/* ======================= ABA 4: MOVIMENTAÇÕES (EXTRATO COMPLETO) ======================= */}
       {activeTab === 'movements' && (
-        <div className="space-y-4">
+        <div key="tab-movements" className="space-y-4 apple-panel-enter">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
               {(

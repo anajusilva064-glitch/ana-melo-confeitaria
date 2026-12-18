@@ -2,7 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
+import {
+  APPLE_SPRING,
+  AnimatedCheckmark,
+  AnimatedCollapse,
+  ElasticSwitch,
+  SlidingTabs,
+} from '@/components/ui/MotionPrimitives';
 import { CustomerEventType } from '@/types';
 import { CUSTOMER_EVENT_TYPE_LABELS, formatDayMonthBR } from '@/lib/loyalty';
 import { formatCurrency } from '@/lib/utils';
@@ -130,8 +138,6 @@ export default function CustomerAccountModal() {
     regEmail,
     loginEmail,
   ]);
-
-  if (!isAccountModalOpen) return null;
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -289,16 +295,27 @@ export default function CustomerAccountModal() {
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
-      onClick={() => setIsAccountModalOpen(false)}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="w-full max-w-md bg-white rounded-[28px] border border-[#2E1609]/[0.1] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <AnimatePresence>
+      {isAccountModalOpen && (
+        <motion.div
+          key="account-modal-overlay"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18 }}
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/55 backdrop-blur-xs"
+          onClick={() => setIsAccountModalOpen(false)}
+        >
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={APPLE_SPRING}
+            className="w-full max-w-md bg-white rounded-[28px] border border-[#2E1609]/[0.1] shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
         {/* Header */}
         <div className="bg-[#241208] text-white px-5 py-4 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -333,7 +350,11 @@ export default function CustomerAccountModal() {
                   : 'bg-rose-50 border-rose-200 text-rose-800'
               }`}
             >
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              {feedback.type === 'success' ? (
+                <AnimatedCheckmark size={16} className="text-emerald-600 mt-0.5" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              )}
               <span>{feedback.text}</span>
             </div>
           )}
@@ -341,36 +362,20 @@ export default function CustomerAccountModal() {
           {!customerAccount ? (
             <>
               {/* Pills Entrar / Criar conta */}
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-full bg-[#F3EDE4]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFeedback(null);
-                    setAccountModalTab('login');
-                  }}
-                  className={`py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                    accountModalTab === 'login'
-                      ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                      : 'text-[#7A6353] hover:text-[#241208]'
-                  }`}
-                >
-                  Entrar
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFeedback(null);
-                    setAccountModalTab('register');
-                  }}
-                  className={`py-2 rounded-full text-xs font-semibold transition-all cursor-pointer ${
-                    accountModalTab === 'register'
-                      ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                      : 'text-[#7A6353] hover:text-[#241208]'
-                  }`}
-                >
-                  Criar conta
-                </button>
-              </div>
+              <SlidingTabs
+                idPrefix="customer-auth-mode"
+                variant="light"
+                fullWidth
+                value={accountModalTab === 'register' ? 'register' : 'login'}
+                onChange={(next) => {
+                  setFeedback(null);
+                  setAccountModalTab(next);
+                }}
+                options={[
+                  { id: 'login', label: 'Entrar' },
+                  { id: 'register', label: 'Criar conta' },
+                ]}
+              />
 
               {accountModalTab === 'login' ? (
                 <form onSubmit={handleLoginSubmit} className="space-y-3">
@@ -552,35 +557,25 @@ export default function CustomerAccountModal() {
           ) : (
             <>
               {/* Abas do Cliente Logado */}
-              <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#F3EDE4]">
-                {(
-                  [
-                    { id: 'orders', label: 'Pedidos', icon: ShoppingBag },
-                    { id: 'dates', label: 'Datas', icon: Heart },
-                    { id: 'profile', label: 'Dados', icon: User },
-                  ] as const
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setFeedback(null);
-                        setAccountModalTab(tab.id);
-                      }}
-                      className={`py-2 px-2 rounded-full text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        accountModalTab === tab.id
-                          ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                          : 'text-[#7A6353] hover:text-[#241208]'
-                      }`}
-                    >
-                      <Icon className="w-3.5 h-3.5" />
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <SlidingTabs
+                idPrefix="customer-logged-tabs"
+                variant="light"
+                fullWidth
+                value={
+                  accountModalTab === 'dates' || accountModalTab === 'profile'
+                    ? accountModalTab
+                    : 'orders'
+                }
+                onChange={(next) => {
+                  setFeedback(null);
+                  setAccountModalTab(next);
+                }}
+                options={[
+                  { id: 'orders', label: 'Pedidos', icon: ShoppingBag },
+                  { id: 'dates', label: 'Datas', icon: Heart },
+                  { id: 'profile', label: 'Dados', icon: User },
+                ]}
+              />
 
               {/* ABA: MEUS PEDIDOS */}
               {accountModalTab === 'orders' && (
@@ -672,7 +667,7 @@ export default function CustomerAccountModal() {
                     </button>
                   </div>
 
-                  {showAddDate && (
+                  <AnimatedCollapse open={showAddDate}>
                     <form
                       onSubmit={handleAddDate}
                       className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] space-y-2.5"
@@ -735,7 +730,7 @@ export default function CustomerAccountModal() {
                         </button>
                       </div>
                     </form>
-                  )}
+                  </AnimatedCollapse>
 
                   {customerAccount.savedEvents.length === 0 ? (
                     <div className="p-6 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.07] text-center space-y-1">
@@ -811,18 +806,20 @@ export default function CustomerAccountModal() {
                   </div>
 
                   {/* Preferência LGPD de lembretes */}
-                  <label className="flex items-start gap-2.5 p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={profileMarketingOptIn}
-                      onChange={(e) => setProfileMarketingOptIn(e.target.checked)}
-                      className="mt-0.5 rounded accent-[#241208]"
-                    />
+                  <div
+                    onClick={() => setProfileMarketingOptIn((v) => !v)}
+                    className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] cursor-pointer"
+                  >
                     <span className="text-[11px] text-[#5A4435] leading-relaxed">
                       <strong className="text-[#241208] block">Lembretes anuais pelo WhatsApp</strong>
                       Autorizo receber aviso antecipado das minhas datas comemorativas salvas.
                     </span>
-                  </label>
+                    <ElasticSwitch
+                      checked={profileMarketingOptIn}
+                      onChange={setProfileMarketingOptIn}
+                      ariaLabel="Ativar lembretes anuais pelo WhatsApp"
+                    />
+                  </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E1609]/[0.07]">
                     <button
@@ -873,7 +870,9 @@ export default function CustomerAccountModal() {
             </>
           )}
         </div>
-      </div>
-    </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

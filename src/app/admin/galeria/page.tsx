@@ -2,10 +2,12 @@
 
 import React, { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { AnimatePresence, motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { GalleryCategory, GalleryPhoto } from '@/types';
 import { compressImageFiles, GALLERY_CATEGORY_LABELS } from '@/lib/image-upload';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { APPLE_SPRING, AnimatedCheckmark, SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
   Camera,
   CheckCircle2,
@@ -157,22 +159,31 @@ export default function AdminGaleriaPage() {
 
   return (
     <div className="space-y-6">
-      {toast && (
-        <div className="apple-toast fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
-            <span className="leading-snug">{toast}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
-            aria-label="Fechar aviso"
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            key="admin-gallery-toast"
+            initial={{ opacity: 0, y: 18, scale: 0.94 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.95 }}
+            transition={APPLE_SPRING}
+            className="apple-toast fixed inset-x-3 bottom-24 sm:inset-x-auto sm:right-6 md:bottom-6 z-50 sm:max-w-sm px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center justify-between gap-3"
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <AnimatedCheckmark size={18} className="text-[#DDA96D]" />
+              <span className="leading-snug">{toast}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToast(null)}
+              className="p-1 rounded-full text-white/60 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+              aria-label="Fechar aviso"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Cabeçalho */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
@@ -260,35 +271,24 @@ export default function AdminGaleriaPage() {
 
       {/* Filtros + Busca */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
-          <button
-            type="button"
-            onClick={() => setSelectedCategory('all')}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer ${
-              selectedCategory === 'all'
-                ? 'bg-[#241208] text-white'
-                : 'bg-white text-[#6A5545] border border-[#2E1609]/[0.09] hover:bg-[#FAF7F2]'
-            }`}
-          >
-            Todas ({galleryPhotos.length})
-          </button>
-          {CATEGORY_LIST.map((cat) => {
-            const count = galleryPhotos.filter((p) => p.category === cat).length;
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap cursor-pointer ${
-                  selectedCategory === cat
-                    ? 'bg-[#241208] text-white'
-                    : 'bg-white text-[#6A5545] border border-[#2E1609]/[0.09] hover:bg-[#FAF7F2]'
-                }`}
-              >
-                {GALLERY_CATEGORY_LABELS[cat]} ({count})
-              </button>
-            );
-          })}
+        <div className="overflow-x-auto scrollbar-none pb-0.5">
+          <SlidingTabs
+            idPrefix="admin-gallery-cats"
+            variant="espresso"
+            size="sm"
+            value={selectedCategory}
+            onChange={setSelectedCategory}
+            options={[
+              { id: 'all' as const, label: `Todas (${galleryPhotos.length})` },
+              ...CATEGORY_LIST.map((cat) => {
+                const count = galleryPhotos.filter((p) => p.category === cat).length;
+                return {
+                  id: cat,
+                  label: `${GALLERY_CATEGORY_LABELS[cat]} (${count})`,
+                };
+              }),
+            ]}
+          />
         </div>
 
         <div className="relative w-full sm:w-64 shrink-0">

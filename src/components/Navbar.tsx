@@ -2,12 +2,13 @@
 
 import React from 'react';
 import Link from 'next/link';
+import { motion } from 'motion/react';
 import { useStore } from '@/context/StoreContext';
 import { useCustomerAuth } from '@/context/CustomerAuthContext';
-import { formatCurrency } from '@/lib/utils';
 import { sanitizeHttpUrl } from '@/lib/url-safety';
 import { ShoppingBag, ArrowUpRight, User } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
+import { APPLE_SPRING, RollingCurrency } from '@/components/ui/MotionPrimitives';
 
 export default function Navbar() {
   const { settings, cart, cartTotal, setIsCartOpen, setCartCheckoutStep } = useStore();
@@ -95,13 +96,19 @@ export default function Navbar() {
             <ShoppingBag className="w-3.5 h-3.5 text-[#D8A972]" />
             <span>Sacola</span>
             {totalItems > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none">
+              <motion.span
+                key={totalItems}
+                initial={{ scale: 0.65 }}
+                animate={{ scale: 1 }}
+                transition={APPLE_SPRING}
+                className="min-w-[18px] h-[18px] px-1.5 rounded-full bg-[#C69255] text-white text-[10px] font-bold tabular-nums inline-flex items-center justify-center leading-none"
+              >
                 {totalItems}
-              </span>
+              </motion.span>
             )}
             {cartTotal > 0 && (
               <span className="hidden sm:inline text-[11px] text-[#E6D3BF] tabular-nums pl-2 border-l border-white/15">
-                {formatCurrency(cartTotal)}
+                <RollingCurrency value={cartTotal} />
               </span>
             )}
           </button>

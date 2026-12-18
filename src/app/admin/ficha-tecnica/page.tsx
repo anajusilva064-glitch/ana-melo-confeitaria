@@ -6,6 +6,11 @@ import { Ingredient, Recipe, RecipeCategory, RecipeIngredientItem } from '@/type
 import { formatCurrency } from '@/lib/utils';
 import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 import {
+  AnimatedCollapse,
+  RollingNumber,
+  SlidingTabs,
+} from '@/components/ui/MotionPrimitives';
+import {
   Plus,
   Trash2,
   Copy,
@@ -772,7 +777,7 @@ export default function AdminFichaTecnicaPage() {
         </div>
 
         {/* Seletor pesquisável: o usuário escolhe exatamente quais insumos/embalagens adicionar (zero pré-seleção!) */}
-        {isPickerOpen && (
+        <AnimatedCollapse open={isPickerOpen}>
           <div className="rounded-2xl bg-white border border-[#E5D5C3] shadow-[0_8px_24px_-12px_rgba(36,18,8,0.16)] overflow-hidden">
             <div className="p-2.5 border-b border-[#2E1609]/[0.07] bg-[#FAF7F2]/80 flex items-center gap-2">
               <div className="relative flex-1">
@@ -864,7 +869,7 @@ export default function AdminFichaTecnicaPage() {
               </button>
             </div>
           </div>
-        )}
+        </AnimatedCollapse>
 
         {rows.length === 0 ? (
           <div className="p-3.5 rounded-xl border border-dashed border-[#D5BFA8] bg-[#FAF7F3]/70 text-center text-xs text-[#7A5A43]">
@@ -970,35 +975,21 @@ export default function AdminFichaTecnicaPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex rounded-full bg-[#F3EDE4] p-0.5 text-xs">
-            {(
-              [
-                { id: 'recipes', label: 'Receitas', icon: BookOpen },
-                { id: 'compare', label: 'Ranking', icon: TrendingUp },
-                { id: 'simulator', label: 'Produção', icon: Calculator },
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveView(tab.id);
-                    setIsEditing(false);
-                  }}
-                  className={`px-3.5 py-1.5 rounded-full font-medium flex items-center gap-1.5 transition-all cursor-pointer ${
-                    activeView === tab.id
-                      ? 'bg-white text-[#241208] shadow-[0_1px_3px_rgba(46,22,9,0.08)]'
-                      : 'text-[#7A6353] hover:text-[#241208]'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <SlidingTabs
+            idPrefix="ficha-main-view"
+            variant="light"
+            size="sm"
+            value={activeView}
+            onChange={(next) => {
+              setActiveView(next);
+              setIsEditing(false);
+            }}
+            options={[
+              { id: 'recipes', label: 'Receitas', icon: BookOpen },
+              { id: 'compare', label: 'Ranking', icon: TrendingUp },
+              { id: 'simulator', label: 'Produção', icon: Calculator },
+            ]}
+          />
 
           <button
             type="button"
@@ -1018,7 +1009,7 @@ export default function AdminFichaTecnicaPage() {
           {managementOverview.avgMargin !== null ? (
             <>
               <span className="text-lg font-bold text-[#2E1609] tabular-nums mt-0.5 block">
-                {managementOverview.avgMargin.toFixed(1)}%
+                <RollingNumber value={managementOverview.avgMargin} decimals={1} suffix="%" />
               </span>
               <span className="text-[10px] text-stone-400">
                 CMV médio: {managementOverview.avgCmv?.toFixed(1)}%
@@ -1091,39 +1082,28 @@ export default function AdminFichaTecnicaPage() {
 
       {/* ======================= VIEW 1: RECEITAS (VISUALIZAR vs EDITAR) ======================= */}
       {activeView === 'recipes' && (
-        <div className="space-y-4">
+        <div className="apple-panel-enter space-y-4">
           {/* Filtro de Categoria */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-            {CATEGORY_TABS.map((tab) => {
-              const st = categoryStats[tab.id];
-              const isActive = activeCategory === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setActiveCategory(tab.id);
-                    setIsEditing(false);
-                    const firstInCat = catalogEntries.find((e) => e.category === tab.id);
-                    if (firstInCat) setSelectedEntryId(firstInCat.id);
-                  }}
-                  className={`px-3 py-2 rounded-xl border text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
-                    isActive
-                      ? 'bg-[#2E1609] text-white border-[#2E1609]'
-                      : 'bg-white text-[#5A3821] border-[#D5BFA8] hover:bg-[#FAF7F3]'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span
-                    className={`text-[10px] px-1.5 py-0.2 rounded-md ${
-                      isActive ? 'bg-white/20 text-white' : 'bg-[#FAF7F3] text-[#7A5A43]'
-                    }`}
-                  >
-                    {st.saved}/{st.total}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="overflow-x-auto scrollbar-none pb-1">
+            <SlidingTabs
+              idPrefix="ficha-category"
+              variant="espresso"
+              size="sm"
+              value={activeCategory}
+              onChange={(next) => {
+                setActiveCategory(next);
+                setIsEditing(false);
+                const firstInCat = catalogEntries.find((e) => e.category === next);
+                if (firstInCat) setSelectedEntryId(firstInCat.id);
+              }}
+              options={CATEGORY_TABS.map((tab) => {
+                const st = categoryStats[tab.id];
+                return {
+                  id: tab.id,
+                  label: `${tab.label} (${st.saved}/${st.total})`,
+                };
+              })}
+            />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">

@@ -10,6 +10,7 @@ import {
   calculateIngredientsForSingleRecipe,
   findRecipeForProduct,
 } from '@/lib/stock-engine';
+import { AnimatedCollapse } from '@/components/ui/MotionPrimitives';
 import {
   Printer,
   ChevronRight,
@@ -300,7 +301,7 @@ export default function AdminPedidosKanbanPage() {
           </span>
         </div>
 
-        {isMiniStockExpanded && (
+        <AnimatedCollapse open={isMiniStockExpanded}>
           <div className="p-4 sm:p-5">
             {readyProducts.length === 0 ? (
               <div className="p-6 rounded-2xl bg-[#FAF7F2] border border-dashed border-[#2E1609]/[0.12] text-center space-y-2 text-xs text-[#7A6353]">
@@ -388,7 +389,7 @@ export default function AdminPedidosKanbanPage() {
               </div>
             )}
           </div>
-        )}
+        </AnimatedCollapse>
       </div>
 
       {/* Kanban Board */}

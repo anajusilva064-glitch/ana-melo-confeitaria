@@ -5,7 +5,8 @@ import { Product } from '@/types';
 import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
 import { getProductImages } from '@/lib/image-upload';
-import { Plus, Check, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Plus, SlidersHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
+import { AnimatedCheckmark } from '@/components/ui/MotionPrimitives';
 
 export default function ProductCard({ product }: { product: Product }) {
   const { addToCart, openCustomizer } = useStore();
@@ -224,7 +225,7 @@ export default function ProductCard({ product }: { product: Product }) {
               </>
             ) : justAdded ? (
               <>
-                <Check className="w-3.5 h-3.5" />
+                <AnimatedCheckmark size={15} className="text-white" />
                 <span>Adicionado</span>
               </>
             ) : (
