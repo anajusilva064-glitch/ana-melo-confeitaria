@@ -121,16 +121,16 @@ export default function PublicQuotePage() {
   const fullWa = rawDigits.startsWith('55') ? rawDigits : `55${rawDigits}`;
 
   const approveMessage = quote
-    ? `Olá! Acabei de visualizar o orçamento *${quote.quoteNumber}* (${formatCurrency(
+    ? `Olá. Visualizei a Proposta de Encomenda *${quote.quoteNumber}* (${formatCurrency(
         quote.totalAmount
       )}${
-        quote.eventDate ? ` · evento em ${formatDateBR(quote.eventDate)}` : ''
-      }) e gostaria de aprovar e reservar minha data!`
-    : 'Olá! Gostaria de falar sobre meu orçamento.';
+        quote.eventDate ? ` · ${formatDateBR(quote.eventDate)}` : ''
+      }) e gostaria de confirmar a reserva da data.`
+    : 'Olá. Gostaria de falar sobre minha Proposta de Encomenda.';
 
   const questionMessage = quote
-    ? `Olá! Vi o orçamento *${quote.quoteNumber}* e gostaria de tirar uma dúvida / ajustar um detalhe.`
-    : 'Olá! Gostaria de tirar uma dúvida sobre o orçamento.';
+    ? `Olá. Visualizei a Proposta de Encomenda *${quote.quoteNumber}* e gostaria de esclarecer uma dúvida.`
+    : 'Olá. Gostaria de esclarecer uma dúvida sobre a proposta.';
 
   return (
     <div className="min-h-screen bg-[#F6F1EA] text-[#241208] selection:bg-[#C69255]/25">
@@ -223,7 +223,7 @@ export default function PublicQuotePage() {
             {/* Ações no rodapé para desktop */}
             <div className="no-print hidden sm:flex items-center justify-between gap-3 p-4 rounded-[22px] bg-white/90 border border-[#2E1609]/[0.08] shadow-xs">
               <div className="text-xs text-[#6A5545]">
-                Pronto para reservar sua data ou prefere ajustar algum detalhe?
+                Deseja confirmar a reserva da data ou ajustar algum detalhe?
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <a

@@ -86,7 +86,7 @@ export default function QuoteProposalDocument({
             </div>
             <div className="min-w-0">
               <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[#DDA96D] block">
-                Proposta de Orçamento
+                Proposta de Encomenda
               </span>
               <h1 className="font-serif text-xl sm:text-2xl font-semibold text-white tracking-[-0.015em] leading-tight mt-0.5">
                 {store.storeName}
@@ -139,10 +139,7 @@ export default function QuoteProposalDocument({
 
         {/* APRESENTAÇÃO PERSONALIZADA + DADOS DO EVENTO */}
         <section className="quote-avoid-break space-y-4">
-          <div className="space-y-2">
-            <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#9B6B36] block">
-              Preparado especialmente para
-            </span>
+          <div className="space-y-1.5">
             <h2 className="font-serif text-2xl sm:text-[26px] font-semibold text-[#241208] tracking-[-0.02em] leading-tight">
               {quote.customerName || 'Cliente'}
             </h2>
@@ -206,15 +203,10 @@ export default function QuoteProposalDocument({
 
         {/* ITENS DA PROPOSTA */}
         <section className="space-y-3">
-          <div className="flex items-end justify-between border-b border-[#2E1609]/[0.08] pb-2.5">
-            <div>
-              <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9B6B36] block">
-                Detalhamento do pedido
-              </span>
-              <h3 className="font-serif text-lg font-semibold text-[#241208]">
-                Itens selecionados
-              </h3>
-            </div>
+          <div className="flex items-end justify-between border-b border-[#2E1609]/[0.08] pb-2">
+            <h3 className="font-serif text-lg font-semibold text-[#241208]">
+              Itens da Encomenda
+            </h3>
             <span className="text-[11px] font-medium text-[#8E7765] tabular-nums">
               {quote.items.length} {quote.items.length === 1 ? 'item' : 'itens'}
             </span>
@@ -225,109 +217,132 @@ export default function QuoteProposalDocument({
               Nenhum item adicionado ainda.
             </div>
           ) : (
-            <div className="rounded-2xl border border-[#2E1609]/[0.08] overflow-hidden">
-              <div className="hidden sm:grid grid-cols-12 gap-3 px-4 py-2.5 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#8E7765]">
-                <span className="col-span-6">Descrição</span>
-                <span className="col-span-2 text-center">Qtd.</span>
-                <span className="col-span-2 text-right">Valor Unit.</span>
-                <span className="col-span-2 text-right">Subtotal</span>
-              </div>
+            <div className="space-y-3">
+              {quote.items.map((item, idx) => {
+                const parsedFlavors = (item.customDetails?.selectedFlavors || []).map((raw) => {
+                  const cleaned = raw.replace(/\s*\(R\$\s*[\d.,]+\s*\/\s*un\)\s*/gi, '').trim();
+                  const m = cleaned.match(/^(\d+\s*x)\s+(.+)$/i);
+                  return m ? { qty: m[1].replace(/\s+/g, ''), name: m[2].trim() } : { qty: '', name: cleaned };
+                });
 
-              <div className="divide-y divide-[#2E1609]/[0.06]">
-                {quote.items.map((item, idx) => (
+                return (
                   <div
                     key={item.id || idx}
-                    className="quote-avoid-break px-4 py-3.5 sm:grid sm:grid-cols-12 sm:gap-3 sm:items-start space-y-2 sm:space-y-0"
+                    className="quote-avoid-break relative p-4 sm:p-5 rounded-2xl bg-white border border-[#2E1609]/[0.08] overflow-hidden space-y-3"
                   >
-                    <div className="sm:col-span-6 space-y-1 min-w-0">
-                      <div className="font-semibold text-[#241208] text-[13px] sm:text-sm leading-snug">
-                        {item.title}
-                      </div>
-                      {item.description?.trim() && (
-                        <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
-                          {item.description}
-                        </p>
-                      )}
-                      {item.customDetails && (
-                        <div className="pt-0.5 text-[11px] text-[#7A6353] space-y-0.5">
-                          {item.customDetails.selectedFlavors?.length ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Sabores:</strong>{' '}
-                              {item.customDetails.selectedFlavors.join(' · ')}
-                            </div>
-                          ) : null}
-                          {item.customDetails.wrapperType ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Forminhas:</strong>{' '}
-                              {item.customDetails.wrapperType}
-                            </div>
-                          ) : null}
-                          {item.customDetails.size ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Tamanho:</strong>{' '}
-                              {item.customDetails.size}
-                            </div>
-                          ) : null}
-                          {item.customDetails.dough ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Massa:</strong>{' '}
-                              {item.customDetails.dough}
-                            </div>
-                          ) : null}
-                          {item.customDetails.fillings?.length ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Recheios:</strong>{' '}
-                              {item.customDetails.fillings.join(' + ')}
-                            </div>
-                          ) : null}
-                          {item.customDetails.topping ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Cobertura:</strong>{' '}
-                              {item.customDetails.topping}
-                            </div>
-                          ) : null}
-                          {item.customDetails.extras?.length ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Adicionais:</strong>{' '}
-                              {item.customDetails.extras.join(', ')}
-                            </div>
-                          ) : null}
-                          {item.customDetails.cakeMessage ? (
-                            <div>
-                              <strong className="text-[#4F3727]">Frase/Topo:</strong> &ldquo;
-                              {item.customDetails.cakeMessage}&rdquo;
-                            </div>
-                          ) : null}
+                    <span
+                      aria-hidden="true"
+                      className="absolute left-0 top-4 bottom-4 w-[3px] rounded-r-full bg-[#C69255]"
+                    />
+
+                    <div className="flex items-start justify-between gap-3 pl-1">
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#241208] text-sm sm:text-[15px] leading-snug">
+                          {item.title}
                         </div>
-                      )}
+                        {item.description?.trim() && (
+                          <p className="text-xs text-[#6A5545] leading-relaxed mt-0.5 whitespace-pre-line">
+                            {item.description}
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-semibold text-[#241208] text-sm sm:text-[15px] tabular-nums block">
+                          {formatCurrency(item.totalPrice)}
+                        </span>
+                        {(item.kind === 'product' || item.kind === 'custom') && item.quantity > 1 && (
+                          <span className="text-[10.5px] text-[#8E7765] tabular-nums block">
+                            {item.quantity} {item.unitLabel} · {formatCurrency(item.unitPrice)}/{item.unitLabel}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:contents text-xs">
-                      <span className="sm:col-span-2 sm:text-center text-[#6A5545] tabular-nums">
-                        <span className="sm:hidden text-[#9A8472] mr-1">Qtd:</span>
-                        {item.quantity} {item.unitLabel}
-                      </span>
-                      <span className="sm:col-span-2 sm:text-right text-[#6A5545] tabular-nums">
-                        <span className="sm:hidden text-[#9A8472] mr-1">Unit:</span>
-                        {formatCurrency(item.unitPrice)}
-                      </span>
-                      <span className="sm:col-span-2 sm:text-right font-semibold text-[#241208] tabular-nums">
-                        {formatCurrency(item.totalPrice)}
-                      </span>
-                    </div>
+                    {parsedFlavors.length > 0 && (
+                      <div className="pt-2.5 border-t border-[#2E1609]/[0.06] pl-1 space-y-2">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[#9B6B36] block">
+                          Sabores
+                        </span>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5">
+                          {parsedFlavors.map((fl, fIdx) => (
+                            <div key={fIdx} className="flex items-center gap-2 text-xs text-[#5E4A3B]">
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#C69255] shrink-0" />
+                              {fl.qty && (
+                                <span className="font-semibold text-[#241208] tabular-nums shrink-0">
+                                  {fl.qty}
+                                </span>
+                              )}
+                              <span className="truncate">{fl.name}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {item.customDetails &&
+                      (item.customDetails.wrapperType ||
+                        item.customDetails.size ||
+                        item.customDetails.dough ||
+                        item.customDetails.fillings?.length ||
+                        item.customDetails.topping ||
+                        item.customDetails.extras?.length ||
+                        item.customDetails.cakeMessage) && (
+                        <div className="pt-2 border-t border-[#2E1609]/[0.06] pl-1 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#6A5545]">
+                          {item.customDetails.size && (
+                            <span>
+                              <strong className="text-[#241208]">Tamanho:</strong> {item.customDetails.size}
+                            </span>
+                          )}
+                          {item.customDetails.dough && (
+                            <span>
+                              <strong className="text-[#241208]">Massa:</strong> {item.customDetails.dough}
+                            </span>
+                          )}
+                          {item.customDetails.fillings?.length ? (
+                            <span>
+                              <strong className="text-[#241208]">Recheios:</strong>{' '}
+                              {item.customDetails.fillings.join(' + ')}
+                            </span>
+                          ) : null}
+                          {item.customDetails.topping && (
+                            <span>
+                              <strong className="text-[#241208]">Cobertura:</strong>{' '}
+                              {item.customDetails.topping}
+                            </span>
+                          )}
+                          {item.customDetails.extras?.length ? (
+                            <span>
+                              <strong className="text-[#241208]">Adicionais:</strong>{' '}
+                              {item.customDetails.extras.join(', ')}
+                            </span>
+                          ) : null}
+                          {item.customDetails.cakeMessage && (
+                            <span>
+                              <strong className="text-[#241208]">Tema / Frase:</strong> &ldquo;
+                              {item.customDetails.cakeMessage}&rdquo;
+                            </span>
+                          )}
+                          {item.customDetails.wrapperType && (
+                            <span>
+                              <strong className="text-[#241208]">Forminhas:</strong>{' '}
+                              {item.customDetails.wrapperType}
+                            </span>
+                          )}
+                        </div>
+                      )}
                   </div>
-                ))}
-              </div>
+                );
+              })}
             </div>
           )}
         </section>
 
-        {/* RESUMO DE INVESTIMENTO & CONDIÇÃO DE PAGAMENTO */}
+        {/* RESUMO FINANCEIRO & CONDIÇÕES DE PAGAMENTO */}
         <section className="quote-avoid-break rounded-[22px] bg-[#FAF7F2] border border-[#2E1609]/[0.08] p-5 sm:p-6 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div className="space-y-1.5 text-xs text-[#6A5545] min-w-[210px]">
               <div className="flex items-center justify-between gap-6">
-                <span>Subtotal dos itens</span>
+                <span>Subtotal</span>
                 <span className="font-medium text-[#241208] tabular-nums">
                   {formatCurrency(quote.subtotal)}
                 </span>
@@ -335,7 +350,7 @@ export default function QuoteProposalDocument({
               {quote.discountAmount > 0 && (
                 <div className="flex items-center justify-between gap-6 text-emerald-700">
                   <span>
-                    Desconto especial
+                    Desconto
                     {quote.discountType === 'percent' ? ` (${quote.discountValue}%)` : ''}
                   </span>
                   <span className="font-semibold tabular-nums">
@@ -345,7 +360,7 @@ export default function QuoteProposalDocument({
               )}
               {quote.deliveryType === 'delivery' && (
                 <div className="flex items-center justify-between gap-6">
-                  <span>Taxa de entrega</span>
+                  <span>Entrega</span>
                   <span className="font-medium text-[#241208] tabular-nums">
                     {quote.deliveryFee > 0 ? formatCurrency(quote.deliveryFee) : 'Cortesia'}
                   </span>
@@ -355,7 +370,7 @@ export default function QuoteProposalDocument({
 
             <div className="sm:text-right pt-3 sm:pt-0 border-t sm:border-t-0 border-[#2E1609]/[0.08]">
               <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#9B6B36] block">
-                Investimento Total
+                Valor Total
               </span>
               <span className="font-serif text-3xl font-semibold text-[#241208] tabular-nums tracking-[-0.02em] block mt-0.5">
                 {formatCurrency(quote.totalAmount)}
@@ -363,16 +378,16 @@ export default function QuoteProposalDocument({
             </div>
           </div>
 
-          {/* Destaque do Sinal 50% + Restante */}
+          {/* Destaque do Sinal para Reserva + Saldo Restante */}
           {quote.enableHalfDeposit && quote.totalAmount > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-[#2E1609]/[0.08]">
               <div className="p-3.5 rounded-2xl bg-[#241208] text-white flex items-center justify-between gap-3">
                 <div>
                   <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#DDA96D] block">
-                    1ª Etapa · Reserva da Data ({quote.depositPercent}%)
+                    Sinal para Reserva ({quote.depositPercent}%)
                   </span>
                   <span className="text-[11px] text-white/75 block mt-0.5">
-                    Pago na confirmação para travar a agenda
+                    Na confirmação da data
                   </span>
                 </div>
                 <span className="text-lg font-bold text-white tabular-nums shrink-0">
@@ -383,10 +398,10 @@ export default function QuoteProposalDocument({
               <div className="p-3.5 rounded-2xl bg-white border border-[#2E1609]/[0.09] flex items-center justify-between gap-3">
                 <div>
                   <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[#8E7765] block">
-                    2ª Etapa · Restante ({100 - quote.depositPercent}%)
+                    Saldo Restante ({100 - quote.depositPercent}%)
                   </span>
                   <span className="text-[11px] text-[#6A5545] block mt-0.5">
-                    Acertado até a véspera da retirada
+                    Até a véspera da retirada
                   </span>
                 </div>
                 <span className="text-lg font-bold text-[#241208] tabular-nums shrink-0">
@@ -402,9 +417,9 @@ export default function QuoteProposalDocument({
               <div className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span>
-                  <strong className="text-[#241208]">Pix sem taxa:</strong>{' '}
+                  <strong className="text-[#241208]">Pix (sem taxa):</strong>{' '}
                   {quote.enableHalfDeposit
-                    ? `Sinal de ${formatCurrency(quote.depositAmount)} · Total ${formatCurrency(
+                    ? `Sinal ${formatCurrency(quote.depositAmount)} · Total ${formatCurrency(
                         quote.totalAmount
                       )}`
                     : formatCurrency(quote.totalAmount)}
@@ -421,24 +436,21 @@ export default function QuoteProposalDocument({
                       )}`
                     : formatCurrency(cardTotal.grossAmount)}
                   {quote.passCardFeeToCustomer && cardTotal.feeAmount > 0
-                    ? ` (inclui taxa de ${(quote.cardFeePercent || 4.99)
+                    ? ` (taxa ${(quote.cardFeePercent || 4.99)
                         .toFixed(2)
                         .replace('.', ',')}%)`
-                    : ' (sem acréscimo)'}
+                    : ''}
                 </span>
               </div>
             </div>
           )}
         </section>
 
-        {/* EXPLICAÇÃO COMPLETA (COMO FUNCIONA) */}
+        {/* CONDIÇÕES DA ENCOMENDA */}
         <section className="space-y-3">
           <div className="border-b border-[#2E1609]/[0.08] pb-2">
-            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#9B6B36] block">
-              Transparência e cuidado em cada detalhe
-            </span>
             <h3 className="font-serif text-lg font-semibold text-[#241208]">
-              Como funciona sua encomenda
+              Condições da Encomenda
             </h3>
           </div>
 
@@ -447,7 +459,7 @@ export default function QuoteProposalDocument({
               <div className="quote-avoid-break p-4 rounded-2xl bg-[#FCF9F4] border border-[#2E1609]/[0.07] space-y-1.5">
                 <h4 className="text-xs font-semibold text-[#241208] flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-[#C69255]" />
-                  <span>Reserva da Data</span>
+                  <span>Sinal para Reserva</span>
                 </h4>
                 <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
                   {quote.reservationTerms}
@@ -459,7 +471,7 @@ export default function QuoteProposalDocument({
               <div className="quote-avoid-break p-4 rounded-2xl bg-[#FCF9F4] border border-[#2E1609]/[0.07] space-y-1.5">
                 <h4 className="text-xs font-semibold text-[#241208] flex items-center gap-1.5">
                   <CreditCard className="w-3.5 h-3.5 text-[#C69255]" />
-                  <span>Formas de Pagamento</span>
+                  <span>Condições de Pagamento</span>
                 </h4>
                 <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
                   {quote.paymentTerms}
@@ -471,14 +483,16 @@ export default function QuoteProposalDocument({
               <div className="quote-avoid-break p-4 rounded-2xl bg-[#FCF9F4] border border-[#2E1609]/[0.07] space-y-1.5">
                 <h4 className="text-xs font-semibold text-[#241208] flex items-center gap-1.5">
                   <MapPin className="w-3.5 h-3.5 text-[#C69255]" />
-                  <span>Retirada, Transporte & Conservação</span>
+                  <span>Retirada e Cuidados</span>
                 </h4>
                 <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
                   {quote.pickupCareTerms}
                 </p>
-                <p className="text-[11px] font-medium text-[#8A5A2B] pt-0.5">
-                  Local: {locationDisplay}
-                </p>
+                {(quote.deliveryType === 'delivery' && quote.deliveryAddress?.trim()) || store.address?.trim() ? (
+                  <p className="text-[11px] font-medium text-[#8A5A2B] pt-0.5">
+                    Endereço: {locationDisplay}
+                  </p>
+                ) : null}
               </div>
             )}
 
@@ -486,7 +500,7 @@ export default function QuoteProposalDocument({
               <div className="quote-avoid-break p-4 rounded-2xl bg-[#FCF9F4] border border-[#2E1609]/[0.07] space-y-1.5">
                 <h4 className="text-xs font-semibold text-[#241208] flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-[#C69255]" />
-                  <span>Alterações & Cancelamento</span>
+                  <span>Alterações e Cancelamentos</span>
                 </h4>
                 <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
                   {quote.cancellationTerms}

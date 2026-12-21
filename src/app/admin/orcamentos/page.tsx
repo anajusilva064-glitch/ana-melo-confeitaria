@@ -2061,7 +2061,7 @@ export default function AdminOrcamentosPage() {
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="font-semibold text-[#5A4435] block">Reserva da Data</label>
+                        <label className="font-semibold text-[#5A4435] block">Sinal para Reserva</label>
                         <textarea
                           rows={3}
                           value={reservationTerms}
@@ -2070,7 +2070,7 @@ export default function AdminOrcamentosPage() {
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="font-semibold text-[#5A4435] block">Formas de Pagamento</label>
+                        <label className="font-semibold text-[#5A4435] block">Condições de Pagamento</label>
                         <textarea
                           rows={3}
                           value={paymentTerms}
@@ -2080,7 +2080,7 @@ export default function AdminOrcamentosPage() {
                       </div>
                       <div className="space-y-1">
                         <label className="font-semibold text-[#5A4435] block">
-                          Retirada & Conservação
+                          Retirada e Cuidados
                         </label>
                         <textarea
                           rows={3}
@@ -2091,7 +2091,7 @@ export default function AdminOrcamentosPage() {
                       </div>
                       <div className="space-y-1">
                         <label className="font-semibold text-[#5A4435] block">
-                          Alterações & Cancelamento
+                          Alterações e Cancelamentos
                         </label>
                         <textarea
                           rows={3}
@@ -2352,7 +2352,7 @@ export default function AdminOrcamentosPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
-                Reserva da Data (explicação do sinal)
+                Sinal para Reserva
               </label>
               <textarea
                 rows={4}
@@ -2366,7 +2366,7 @@ export default function AdminOrcamentosPage() {
 
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
-                Formas de Pagamento (Pix, Cartão, 50/50)
+                Condições de Pagamento
               </label>
               <textarea
                 rows={4}
@@ -2380,7 +2380,7 @@ export default function AdminOrcamentosPage() {
 
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
-                Retirada, Transporte & Conservação
+                Retirada e Cuidados
               </label>
               <textarea
                 rows={4}
@@ -2394,7 +2394,7 @@ export default function AdminOrcamentosPage() {
 
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
-                Alterações & Cancelamento
+                Alterações e Cancelamentos
               </label>
               <textarea
                 rows={4}

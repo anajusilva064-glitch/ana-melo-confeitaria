@@ -15,17 +15,16 @@ import { formatCurrency, getLocalDateString } from '@/lib/utils';
 export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
   defaultValidityDays: 7,
   introMessage:
-    'Preparamos esta proposta sob medida para a sua comemoração, com produção 100% artesanal, ingredientes selecionados e acabamento cuidadoso para encantar seus convidados.',
+    'Uma seleção preparada especialmente para sua ocasião, com produção artesanal e atenção aos detalhes.',
   reservationTerms:
-    'A vaga na agenda do ateliê é garantida exclusivamente mediante confirmação do sinal de 50% do valor total. Enquanto o sinal não for confirmado, a data permanece sujeita à disponibilidade.',
+    'A data é confirmada mediante o pagamento de 50% do valor total. Até a confirmação, permanece sujeita à disponibilidade.',
   paymentTerms:
-    'Aceitamos Pix (sem taxas adicionais) e Cartão de Crédito. Para encomendas, trabalhamos com 50% de sinal na confirmação da data e os 50% restantes acertados até a véspera da retirada.',
+    'Pagamento via Pix ou cartão de crédito. O valor é dividido em 50% na confirmação e 50% até a véspera da retirada.',
   pickupCareTerms:
-    'Retirada no ateliê em horário combinado (Umuarama - PR). Recomendamos transportar doces e bolos em superfície plana, de preferência no assoalho do carro com ar-condicionado ligado, evitando exposição direta ao sol.',
+    'Retirada no ateliê, em horário combinado. O endereço será enviado após a confirmação da encomenda. Transporte em superfície plana, em local refrigerado e longe do sol.',
   cancellationTerms:
-    'Ajustes de sabores ou quantidades podem ser solicitados com até 5 dias de antecedência. Em caso de cancelamento com menos de 5 dias, o sinal cobre os insumos e a reserva exclusiva da data.',
-  footerNote:
-    'Ficou com alguma dúvida ou deseja ajustar sabores, quantidades ou incluir outro item? É só responder pelo WhatsApp — teremos o maior carinho em adaptar tudo para o seu evento.',
+    'Ajustes de sabores ou quantidades podem ser solicitados com até 5 dias de antecedência. Em cancelamentos fora desse prazo, o sinal não é reembolsável.',
+  footerNote: 'Para dúvidas ou ajustes, entre em contato pelo WhatsApp.',
 };
 
 export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): QuoteDefaults {
@@ -346,67 +345,64 @@ export function sanitizeQuoteForPublic(quote: Quote): PublicQuoteData {
   return safe;
 }
 
-/** Gera texto limpo e elegante pronto para enviar no WhatsApp junto com o link online da proposta */
+/** Gera texto minimalista e elegante pronto para envio pelo WhatsApp com o link da proposta */
 export function buildQuoteWhatsAppMessage(
   quote: Quote,
   settings: Pick<StoreSettings, 'storeName' | 'whatsapp'>,
   publicUrl?: string
 ): string {
-  const firstName = quote.customerName.trim().split(/\s+/)[0] || 'Olá';
+  const firstName = quote.customerName.trim().split(/\s+/)[0] || '';
   const lines: string[] = [];
 
-  lines.push(`Olá, ${firstName}! Tudo bem?`);
+  lines.push(firstName ? `Olá, ${firstName}.` : 'Olá.');
   lines.push(
-    `Preparamos com muito carinho o seu orçamento da *${settings.storeName || 'Ana Melo Confeitaria'}* (${quote.quoteNumber}):`
+    `Segue sua Proposta de Encomenda da *${settings.storeName || 'Ana Melo Confeitaria'}* (${quote.quoteNumber}).`
   );
   lines.push('');
 
   if (quote.eventLabel || quote.eventDate) {
     const eventParts: string[] = [];
     if (quote.eventLabel) eventParts.push(quote.eventLabel);
-    if (quote.eventDate) eventParts.push(`Data: ${formatDateBR(quote.eventDate)}`);
-    if (quote.eventTime) eventParts.push(`Horário: ${quote.eventTime}`);
-    lines.push(`*Evento:* ${eventParts.join(' · ')}`);
+    if (quote.eventDate) eventParts.push(formatDateBR(quote.eventDate));
+    if (quote.eventTime) eventParts.push(quote.eventTime);
+    lines.push(`*Ocasião:* ${eventParts.join(' · ')}`);
     lines.push('');
   }
 
-  lines.push('*Resumo dos itens:*');
+  lines.push('*Itens da Encomenda:*');
   for (const item of quote.items) {
-    lines.push(`• ${item.quantity} ${item.unitLabel} — ${item.title}: ${formatCurrency(item.totalPrice)}`);
-    if (item.description?.trim()) {
-      lines.push(`   _${item.description.trim()}_`);
-    }
+    lines.push(`• ${item.title}: ${formatCurrency(item.totalPrice)}`);
   }
 
   lines.push('');
   if (quote.discountAmount > 0) {
     lines.push(`Subtotal: ${formatCurrency(quote.subtotal)}`);
-    lines.push(`Desconto especial: -${formatCurrency(quote.discountAmount)}`);
+    lines.push(`Desconto: -${formatCurrency(quote.discountAmount)}`);
   }
   if (quote.deliveryType === 'delivery' && quote.deliveryFee > 0) {
     lines.push(`Entrega: ${formatCurrency(quote.deliveryFee)}`);
   }
 
-  lines.push(`*Total: ${formatCurrency(quote.totalAmount)}*`);
+  lines.push(`*Valor Total: ${formatCurrency(quote.totalAmount)}*`);
   if (quote.enableHalfDeposit && quote.depositAmount > 0) {
     lines.push(
-      `Sinal para reservar a data (${quote.depositPercent}%): *${formatCurrency(quote.depositAmount)}*`
+      `Sinal para Reserva (${quote.depositPercent}%): ${formatCurrency(quote.depositAmount)}`
     );
-    lines.push(`Restante na véspera: ${formatCurrency(quote.remainingAmount)}`);
+    lines.push(`Saldo Restante: ${formatCurrency(quote.remainingAmount)}`);
   }
 
   if (quote.validUntil) {
-    lines.push(`Validade da proposta: até ${formatDateBR(quote.validUntil)}`);
+    lines.push(`Validade: até ${formatDateBR(quote.validUntil)}`);
   }
 
   if (publicUrl) {
     lines.push('');
-    lines.push('Veja a proposta completa e todos os detalhes pelo link abaixo:');
+    lines.push('Visualizar proposta online:');
     lines.push(publicUrl);
   }
 
   lines.push('');
-  lines.push('Qualquer dúvida ou ajuste nos sabores e quantidades, é só me chamar por aqui!');
+  lines.push('Para dúvidas ou ajustes, fico à disposição por aqui.');
 
   return lines.join('\n');
 }
