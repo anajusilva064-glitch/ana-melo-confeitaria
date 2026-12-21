@@ -278,6 +278,20 @@ export type InventorySession = {
   items: InventorySessionItem[];
 };
 
+export type ShoppingListCategory = 'ingredient' | 'packaging' | 'disposables' | 'other';
+
+export type ShoppingListItem = {
+  id: string;
+  name: string;
+  ingredientId?: string;
+  quantityLabel?: string; // ex: "2 pct", "1 cx", "500g"
+  category: ShoppingListCategory;
+  notes?: string;
+  checked: boolean;
+  createdAt: string;
+  checkedAt?: string;
+};
+
 export type InvestmentHorizon = 'short' | 'medium' | 'long';
 export type InvestmentPriority = 'essential' | 'important' | 'nice_to_have';
 export type AllocationBaseMode = 'revenue' | 'profit';

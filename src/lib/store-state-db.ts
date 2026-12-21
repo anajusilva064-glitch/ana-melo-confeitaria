@@ -32,6 +32,7 @@ export type PrivateStateKey =
   | 'customers'
   | 'stock_movements'
   | 'inventory_sessions'
+  | 'shopping_list'
   | 'financial_plan'
   | 'quotes';
 
@@ -97,6 +98,7 @@ export const STATE_KEY_SCOPE: Record<StoreStateKey, StoreStateScope> = {
   customers: 'private',
   stock_movements: 'private',
   inventory_sessions: 'private',
+  shopping_list: 'private',
   financial_plan: 'private',
   quotes: 'private',
 };

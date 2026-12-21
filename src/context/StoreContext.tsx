@@ -29,6 +29,7 @@ import {
   WasteReason,
   InventorySession,
   InventorySessionItem,
+  ShoppingListItem,
   FinancialPlan,
   InvestmentGoal,
   Quote,
@@ -217,7 +218,9 @@ type StoreContextType = {
   ingredients: Ingredient[];
   stockMovements: StockMovement[];
   inventorySessions: InventorySession[];
+  shoppingList: ShoppingListItem[];
   addIngredient: (ing: Omit<Ingredient, 'id' | 'costPerUnit'>) => void;
+  addIngredientsBatch: (items: Array<Omit<Ingredient, 'id' | 'costPerUnit'>>) => number;
   updateIngredient: (id: string, updates: Partial<Ingredient>) => void;
   deleteIngredient: (id: string) => void;
   adjustStock: (id: string, deltaQuantity: number, reason: string) => void;
@@ -258,6 +261,19 @@ type StoreContextType = {
     countedByIngredientId: Record<string, number>,
     notes?: string
   ) => InventorySession | null;
+  addShoppingItem: (
+    item: Omit<ShoppingListItem, 'id' | 'checked' | 'createdAt' | 'checkedAt'>
+  ) => ShoppingListItem;
+  addShoppingItemsBatch: (
+    items: Array<Omit<ShoppingListItem, 'id' | 'checked' | 'createdAt' | 'checkedAt'>>
+  ) => number;
+  toggleShoppingItem: (id: string) => void;
+  updateShoppingItem: (
+    id: string,
+    updates: Partial<Pick<ShoppingListItem, 'name' | 'quantityLabel' | 'category' | 'notes'>>
+  ) => void;
+  deleteShoppingItem: (id: string) => void;
+  clearCheckedShoppingItems: () => number;
 
   // Receitas & Fichas Técnicas por Sabor / Produto
   recipes: Recipe[];
@@ -422,6 +438,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [ingredients, setIngredients] = useState<Ingredient[]>(initialIngredients);
   const [stockMovements, setStockMovements] = useState<StockMovement[]>([]);
   const [inventorySessions, setInventorySessions] = useState<InventorySession[]>([]);
+  const [shoppingList, setShoppingList] = useState<ShoppingListItem[]>([]);
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
@@ -504,6 +521,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     ingredients,
     stockMovements,
     inventorySessions,
+    shoppingList,
     recipes,
     orders,
     partnerEvents,
@@ -525,6 +543,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     ingredients,
     stockMovements,
     inventorySessions,
+    shoppingList,
     recipes,
     orders,
     partnerEvents,
@@ -940,6 +959,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedShoppingList = localStorage.getItem('ana_melo_shopping_list_v1');
+      if (savedShoppingList) {
+        const parsedShop = JSON.parse(savedShoppingList);
+        if (Array.isArray(parsedShop)) {
+          setShoppingList(parsedShop);
+        }
+      }
+
       const savedFinancialPlan = localStorage.getItem('ana_melo_financial_plan_v1');
       if (savedFinancialPlan) {
         const parsedPlan = JSON.parse(savedFinancialPlan);
@@ -1091,6 +1118,17 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       scheduleCloudWrite('inventory_sessions', inventorySessions);
     }
   }, [inventorySessions, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_shopping_list_v1', JSON.stringify(shoppingList));
+    } catch {}
+    if (dirtyKeysRef.current.has('shopping_list')) {
+      dirtyKeysRef.current.delete('shopping_list');
+      scheduleCloudWrite('shopping_list', shoppingList);
+    }
+  }, [shoppingList, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -1355,6 +1393,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         keysToAutoSeed.push({ key: 'inventory_sessions', data: snapshot.inventorySessions });
       }
 
+      if (privRows.shopping_list?.data && Array.isArray(privRows.shopping_list.data)) {
+        if (canHydrateKey('shopping_list')) {
+          setShoppingList(privRows.shopping_list.data as ShoppingListItem[]);
+        }
+      } else if (snapshot.shoppingList.length > 0) {
+        keysToAutoSeed.push({ key: 'shopping_list', data: snapshot.shoppingList });
+      }
+
       if (privRows.recipes?.data && Array.isArray(privRows.recipes.data)) {
         if (canHydrateKey('recipes')) setRecipes(privRows.recipes.data as Recipe[]);
       } else if (snapshot.recipes.length > 0) {
@@ -1512,6 +1558,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       { key: 'ingredients', data: snap.ingredients },
       { key: 'stock_movements', data: snap.stockMovements },
       { key: 'inventory_sessions', data: snap.inventorySessions },
+      { key: 'shopping_list', data: snap.shoppingList },
       { key: 'recipes', data: snap.recipes },
       { key: 'transactions', data: snap.transactions },
       { key: 'financial_plan', data: snap.financialPlan },
@@ -1654,6 +1701,154 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     const newIng: Ingredient = { ...ing, id: `ing-${Date.now()}`, costPerUnit };
     markDirty('ingredients');
     setIngredients((prev) => [...prev, newIng]);
+  };
+
+  const addIngredientsBatch = (items: Array<Omit<Ingredient, 'id' | 'costPerUnit'>>): number => {
+    if (!Array.isArray(items) || items.length === 0) return 0;
+    const normalizeName = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const existingNames = new Set(latestStateRef.current.ingredients.map((i) => normalizeName(i.name)));
+    const now = Date.now();
+    const toAdd: Ingredient[] = [];
+
+    items.forEach((raw, idx) => {
+      const cleanName = (raw.name || '').trim();
+      if (!cleanName) return;
+      const norm = normalizeName(cleanName);
+      if (existingNames.has(norm)) return;
+      existingNames.add(norm);
+      const pkgQty = Math.max(0.001, Number(raw.packageQuantity) || 1);
+      const pkgCost = Math.max(0, Number(raw.packageCost) || 0);
+      toAdd.push({
+        ...raw,
+        name: cleanName,
+        packageQuantity: pkgQty,
+        packageCost: pkgCost,
+        currentStock: Math.max(0, Number(raw.currentStock) || 0),
+        minStockAlert: Math.max(0, Number(raw.minStockAlert) || 0),
+        id: `ing-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        costPerUnit: pkgQty > 0 ? pkgCost / pkgQty : 0,
+      });
+    });
+
+    if (toAdd.length === 0) return 0;
+    markDirty('ingredients');
+    setIngredients((prev) => [...prev, ...toAdd]);
+    return toAdd.length;
+  };
+
+  // Funções da Lista de Compras (Checklist sincronizado)
+  const addShoppingItem = (
+    item: Omit<ShoppingListItem, 'id' | 'checked' | 'createdAt' | 'checkedAt'>
+  ): ShoppingListItem => {
+    const newItem: ShoppingListItem = {
+      ...item,
+      id: `shop-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: item.name.trim(),
+      quantityLabel: item.quantityLabel?.trim() || undefined,
+      notes: item.notes?.trim() || undefined,
+      checked: false,
+      createdAt: new Date().toISOString(),
+    };
+    markDirty('shopping_list');
+    setShoppingList((prev) => [newItem, ...prev]);
+    return newItem;
+  };
+
+  const addShoppingItemsBatch = (
+    items: Array<Omit<ShoppingListItem, 'id' | 'checked' | 'createdAt' | 'checkedAt'>>
+  ): number => {
+    if (!Array.isArray(items) || items.length === 0) return 0;
+    const normalizeName = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const activeNames = new Set(
+      latestStateRef.current.shoppingList
+        .filter((s) => !s.checked)
+        .map((s) => normalizeName(s.name))
+    );
+    const activeIngredientIds = new Set(
+      latestStateRef.current.shoppingList
+        .filter((s) => !s.checked && s.ingredientId)
+        .map((s) => s.ingredientId as string)
+    );
+
+    const nowIso = new Date().toISOString();
+    const nowTs = Date.now();
+    const toAdd: ShoppingListItem[] = [];
+
+    items.forEach((raw, idx) => {
+      const cleanName = (raw.name || '').trim();
+      if (!cleanName) return;
+      const norm = normalizeName(cleanName);
+      if (activeNames.has(norm)) return;
+      if (raw.ingredientId && activeIngredientIds.has(raw.ingredientId)) return;
+      activeNames.add(norm);
+      if (raw.ingredientId) activeIngredientIds.add(raw.ingredientId);
+      toAdd.push({
+        ...raw,
+        id: `shop-${nowTs}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: cleanName,
+        quantityLabel: raw.quantityLabel?.trim() || undefined,
+        notes: raw.notes?.trim() || undefined,
+        checked: false,
+        createdAt: nowIso,
+      });
+    });
+
+    if (toAdd.length === 0) return 0;
+    markDirty('shopping_list');
+    setShoppingList((prev) => [...toAdd, ...prev]);
+    return toAdd.length;
+  };
+
+  const toggleShoppingItem = (id: string) => {
+    markDirty('shopping_list');
+    setShoppingList((prev) =>
+      prev.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              checked: !item.checked,
+              checkedAt: !item.checked ? new Date().toISOString() : undefined,
+            }
+          : item
+      )
+    );
+  };
+
+  const updateShoppingItem = (
+    id: string,
+    updates: Partial<Pick<ShoppingListItem, 'name' | 'quantityLabel' | 'category' | 'notes'>>
+  ) => {
+    markDirty('shopping_list');
+    setShoppingList((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, ...updates } : item))
+    );
+  };
+
+  const deleteShoppingItem = (id: string) => {
+    markDirty('shopping_list');
+    setShoppingList((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const clearCheckedShoppingItems = (): number => {
+    const count = latestStateRef.current.shoppingList.filter((i) => i.checked).length;
+    if (count === 0) return 0;
+    markDirty('shopping_list');
+    setShoppingList((prev) => prev.filter((item) => !item.checked));
+    return count;
   };
 
   const updateIngredient = (id: string, updates: Partial<Ingredient>) => {
@@ -3439,6 +3634,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         case 'inventory_sessions':
           if (isAdminRoute && Array.isArray(data)) setInventorySessions(data as InventorySession[]);
           break;
+        case 'shopping_list':
+          if (isAdminRoute && Array.isArray(data)) setShoppingList(data as ShoppingListItem[]);
+          break;
         case 'recipes':
           if (isAdminRoute && Array.isArray(data)) setRecipes(data as Recipe[]);
           break;
@@ -4204,7 +4402,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         ingredients,
         stockMovements,
         inventorySessions,
+        shoppingList,
         addIngredient,
+        addIngredientsBatch,
         updateIngredient,
         deleteIngredient,
         adjustStock,
@@ -4216,6 +4416,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         registerStockWaste,
         revertStockMovement,
         applyInventoryCount,
+        addShoppingItem,
+        addShoppingItemsBatch,
+        toggleShoppingItem,
+        updateShoppingItem,
+        deleteShoppingItem,
+        clearCheckedShoppingItems,
         recipes,
         saveRecipe,
         deleteRecipe,

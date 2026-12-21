@@ -21,6 +21,13 @@ import {
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { RollingCurrency, SlidingTabs } from '@/components/ui/MotionPrimitives';
 import AppleSelect from '@/components/ui/AppleSelect';
+import ShoppingListPanel from '@/components/admin/ShoppingListPanel';
+import {
+  SHOPPING_CATEGORY_LABELS,
+  STARTER_CONFEITARIA_ITEMS,
+  inferShoppingCategory,
+  normalizeItemName,
+} from '@/lib/starter-ingredients';
 import {
   Plus,
   Minus,
@@ -40,9 +47,11 @@ import {
   ChevronUp,
   Package,
   ArrowUpRight,
+  ShoppingCart,
+  ListChecks,
 } from 'lucide-react';
 
-type EstoqueTab = 'ingredients' | 'waste' | 'inventory' | 'movements';
+type EstoqueTab = 'ingredients' | 'shopping' | 'inventory' | 'waste' | 'movements';
 
 export default function AdminEstoquePage() {
   const {
@@ -53,13 +62,20 @@ export default function AdminEstoquePage() {
     updateSettings,
     stockMovements,
     inventorySessions,
+    shoppingList,
     addIngredient,
+    addIngredientsBatch,
     updateIngredient,
     deleteIngredient,
     adjustStock,
     registerStockWaste,
     revertStockMovement,
     applyInventoryCount,
+    addShoppingItem,
+    addShoppingItemsBatch,
+    toggleShoppingItem,
+    deleteShoppingItem,
+    clearCheckedShoppingItems,
   } = useStore();
 
   const [activeTab, setActiveTab] = useState<EstoqueTab>('ingredients');
@@ -100,6 +116,10 @@ export default function AdminEstoquePage() {
   const [movementFilter, setMovementFilter] = useState<'all' | StockMovementType>('all');
   const [movementSearch, setMovementSearch] = useState('');
 
+  // Modal Cadastro Rápido (14 itens sugeridos com preço e qtd em aberto)
+  const [isStarterModalOpen, setIsStarterModalOpen] = useState(false);
+  const [starterSelection, setStarterSelection] = useState<Record<string, boolean>>({});
+
   // Modal Composição Padrão do Pacote Parceiro (120 un)
   const [isPartnerCompModalOpen, setIsPartnerCompModalOpen] = useState(false);
   const [partnerCompDraft, setPartnerCompDraft] = useState<PartnerPackageCompositionItem[]>([]);
@@ -122,9 +142,9 @@ export default function AdminEstoquePage() {
     setName('');
     setUnit('g');
     setPackageQuantity('1000');
-    setPackageCost('10.00');
-    setCurrentStock('2000');
-    setMinStockAlert('1000');
+    setPackageCost('');
+    setCurrentStock('');
+    setMinStockAlert('');
     setIsModalOpen(true);
   };
 
@@ -133,9 +153,9 @@ export default function AdminEstoquePage() {
     setName(ing.name);
     setUnit(ing.unit);
     setPackageQuantity(ing.packageQuantity.toString());
-    setPackageCost(ing.packageCost.toString());
-    setCurrentStock(ing.currentStock.toString());
-    setMinStockAlert(ing.minStockAlert.toString());
+    setPackageCost(ing.packageCost > 0 ? ing.packageCost.toString() : '');
+    setCurrentStock(ing.currentStock > 0 ? ing.currentStock.toString() : '');
+    setMinStockAlert(ing.minStockAlert > 0 ? ing.minStockAlert.toString() : '');
     setIsModalOpen(true);
   };
 
@@ -204,9 +224,110 @@ export default function AdminEstoquePage() {
   );
 
   const lowStockCount = useMemo(
-    () => ingredients.filter((i) => i.currentStock <= i.minStockAlert).length,
+    () =>
+      ingredients.filter(
+        (i) =>
+          (i.minStockAlert > 0 && i.currentStock <= i.minStockAlert) ||
+          (i.currentStock === 0 && i.packageCost > 0)
+      ).length,
     [ingredients]
   );
+
+  const openPriceCount = useMemo(
+    () => ingredients.filter((i) => (Number(i.packageCost) || 0) <= 0).length,
+    [ingredients]
+  );
+
+  const pendingShoppingCount = useMemo(
+    () => shoppingList.filter((i) => !i.checked).length,
+    [shoppingList]
+  );
+
+  const pendingShoppingIngredientIds = useMemo(
+    () =>
+      new Set(
+        shoppingList
+          .filter((i) => !i.checked && i.ingredientId)
+          .map((i) => i.ingredientId as string)
+      ),
+    [shoppingList]
+  );
+
+  const pendingShoppingNormalizedNames = useMemo(
+    () => new Set(shoppingList.filter((i) => !i.checked).map((i) => normalizeItemName(i.name))),
+    [shoppingList]
+  );
+
+  const existingNormalizedIngredientNames = useMemo(
+    () => new Set(ingredients.map((i) => normalizeItemName(i.name))),
+    [ingredients]
+  );
+
+  const missingStarterItems = useMemo(
+    () =>
+      STARTER_CONFEITARIA_ITEMS.filter(
+        (item) => !existingNormalizedIngredientNames.has(normalizeItemName(item.name))
+      ),
+    [existingNormalizedIngredientNames]
+  );
+
+  const isIngredientInShoppingList = (ing: Ingredient) =>
+    pendingShoppingIngredientIds.has(ing.id) ||
+    pendingShoppingNormalizedNames.has(normalizeItemName(ing.name));
+
+  const handleQuickAddToShoppingList = (ing: Ingredient) => {
+    if (isIngredientInShoppingList(ing)) {
+      showToast(`"${ing.name}" já está na Lista de Compras.`);
+      return;
+    }
+    addShoppingItem({
+      name: ing.name,
+      ingredientId: ing.id,
+      quantityLabel: `1 pct (${ing.packageQuantity} ${ing.unit})`,
+      category: inferShoppingCategory(ing.name),
+      notes:
+        ing.packageCost <= 0
+          ? 'Anotar preço na compra'
+          : `Saldo: ${ing.currentStock.toLocaleString('pt-BR')} ${ing.unit}`,
+    });
+    showToast(`"${ing.name}" enviado para a Lista de Compras!`);
+  };
+
+  const openStarterModal = () => {
+    const initialMap: Record<string, boolean> = {};
+    for (const item of STARTER_CONFEITARIA_ITEMS) {
+      const alreadyExists = existingNormalizedIngredientNames.has(normalizeItemName(item.name));
+      initialMap[item.name] = !alreadyExists;
+    }
+    setStarterSelection(initialMap);
+    setIsStarterModalOpen(true);
+  };
+
+  const handleConfirmStarterBatch = (onlySelected: boolean) => {
+    const chosen = onlySelected
+      ? STARTER_CONFEITARIA_ITEMS.filter((item) => starterSelection[item.name])
+      : missingStarterItems;
+
+    const added = addIngredientsBatch(
+      chosen.map(({ name: itemName, unit: itemUnit, packageQuantity: pkgQ, packageCost: pkgC, currentStock: currS, minStockAlert: minA }) => ({
+        name: itemName,
+        unit: itemUnit,
+        packageQuantity: pkgQ,
+        packageCost: pkgC,
+        currentStock: currS,
+        minStockAlert: minA,
+      }))
+    );
+
+    setIsStarterModalOpen(false);
+    if (added > 0) {
+      showToast(
+        `${added} item(ns) cadastrado(s) com preço e quantidade em aberto! Atualize quando fizer a próxima compra.`
+      );
+    } else {
+      showToast('Todos os itens selecionados já estão cadastrados no estoque.');
+    }
+  };
 
   const totalInventoryValue = useMemo(
     () =>
@@ -471,8 +592,16 @@ export default function AdminEstoquePage() {
             onChange={setActiveTab}
             options={[
               { id: 'ingredients', label: `Insumos (${ingredients.length})`, icon: Boxes },
-              { id: 'waste', label: `Desperdícios (${wasteMonthStats.count})`, icon: Flame },
+              {
+                id: 'shopping',
+                label:
+                  pendingShoppingCount > 0
+                    ? `Lista de Compras (${pendingShoppingCount})`
+                    : 'Lista de Compras',
+                icon: ShoppingCart,
+              },
               { id: 'inventory', label: 'Inventário', icon: ClipboardCheck },
+              { id: 'waste', label: `Desperdícios (${wasteMonthStats.count})`, icon: Flame },
               { id: 'movements', label: 'Movimentações', icon: History },
             ]}
           />
@@ -491,12 +620,53 @@ export default function AdminEstoquePage() {
               {lowStockCount} baixo(s)
             </span>
           )}
+          {openPriceCount > 0 && (
+            <span className="px-2.5 py-1 rounded-full bg-[#FAF2E6] border border-[#EED9BD] text-[#8A5A2B] text-[11px] font-semibold">
+              {openPriceCount} preço em aberto
+            </span>
+          )}
         </div>
       </div>
 
       {/* ======================= ABA 1: INSUMOS ======================= */}
       {activeTab === 'ingredients' && (
         <div key="tab-ingredients" className="space-y-4 apple-panel-enter">
+          {/* Card de Cadastro Rápido dos 14 itens sugeridos (preço e qtd em aberto) */}
+          {missingStarterItems.length > 0 && (
+            <div className="p-4 sm:p-5 rounded-[22px] bg-[#FAF4EC] border border-[#E5CFAF] flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-start gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-2xl bg-[#241208] text-[#DDA96D] flex items-center justify-center shrink-0 mt-0.5">
+                  <ListChecks className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs sm:text-[13px] font-semibold text-[#241208]">
+                    Cadastro rápido de insumos & descartáveis ({missingStarterItems.length} pendente{missingStarterItems.length > 1 ? 's' : ''})
+                  </div>
+                  <p className="text-[11px] text-[#6E5643] mt-0.5 leading-relaxed">
+                    Sua lista (coco ralado, granulado, paçoca, amendoim, corante, açúcar, forminhas, caixas, luvas, toucas, papel-filme e alumínio) pronta para entrar com <strong>preço e quantidade em aberto</strong>. Quando comprar, é só atualizar ou lançar a notinha no Financeiro.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={openStarterModal}
+                  className="apple-pill-btn px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                >
+                  Revisar lista
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConfirmStarterBatch(false)}
+                  className="px-4 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all active:scale-[0.98]"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#DDA96D]" />
+                  <span>Cadastrar todos ({missingStarterItems.length})</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="relative w-full max-w-[280px] focus-within:max-w-md transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]">
             <Search className="w-4 h-4 text-[#9A8472] absolute left-4 top-1/2 -translate-y-1/2" />
             <input
@@ -516,7 +686,12 @@ export default function AdminEstoquePage() {
               </div>
             ) : (
               filtered.map((item) => {
-                const isLow = item.currentStock <= item.minStockAlert;
+                const isOpenPrice = (Number(item.packageCost) || 0) <= 0;
+                const isLow =
+                  !isOpenPrice &&
+                  ((item.minStockAlert > 0 && item.currentStock <= item.minStockAlert) ||
+                    item.currentStock === 0);
+                const inShoppingList = isIngredientInShoppingList(item);
                 return (
                   <div
                     key={`mob-${item.id}`}
@@ -526,10 +701,16 @@ export default function AdminEstoquePage() {
                       <div className="min-w-0">
                         <div className="text-sm font-semibold text-[#241208] truncate">{item.name}</div>
                         <span className="text-[11px] text-[#8E7765] tabular-nums block mt-0.5">
-                          Pct {item.packageQuantity} {item.unit} · {formatCurrency(item.packageCost)} ({formatCurrency(item.costPerUnit)}/{item.unit})
+                          {isOpenPrice
+                            ? `Pct ${item.packageQuantity} ${item.unit} · Preço em aberto (definir na compra)`
+                            : `Pct ${item.packageQuantity} ${item.unit} · ${formatCurrency(item.packageCost)} (${formatCurrency(item.costPerUnit)}/${item.unit})`}
                         </span>
                       </div>
-                      {isLow ? (
+                      {isOpenPrice ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#FAF2E6] text-[#8A5A2B] border border-[#EED9BD] shrink-0">
+                          Em aberto
+                        </span>
+                      ) : isLow ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 inline-flex items-center gap-1 shrink-0">
                           <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
                           Baixo
@@ -552,6 +733,19 @@ export default function AdminEstoquePage() {
                       </div>
 
                       <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAddToShoppingList(item)}
+                          className={`p-2 rounded-full border cursor-pointer transition-colors ${
+                            inShoppingList
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#7A5A43] border-[#2E1609]/[0.08]'
+                          }`}
+                          aria-label="Adicionar à lista de compras"
+                          title={inShoppingList ? 'Já está na lista de compras' : 'Enviar para lista de compras'}
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => setAdjustingItem({ item, isAdding: true })}
@@ -617,7 +811,12 @@ export default function AdminEstoquePage() {
                 </thead>
                 <tbody className="divide-y divide-[#2E1609]/[0.06] text-[#5E4A3B]">
                   {filtered.map((item) => {
-                    const isLow = item.currentStock <= item.minStockAlert;
+                    const isOpenPrice = (Number(item.packageCost) || 0) <= 0;
+                    const isLow =
+                      !isOpenPrice &&
+                      ((item.minStockAlert > 0 && item.currentStock <= item.minStockAlert) ||
+                        item.currentStock === 0);
+                    const inShoppingList = isIngredientInShoppingList(item);
 
                     return (
                       <tr key={item.id} className="hover:bg-[#FAF7F2]/60 transition-colors">
@@ -628,13 +827,34 @@ export default function AdminEstoquePage() {
                           </span>
                         </td>
                         <td className="px-5 py-4 tabular-nums">
-                          <div className="font-medium text-[#241208]">{formatCurrency(item.packageCost)}</div>
-                          <span className="text-[11px] text-[#9A8472]">
-                            Pct {item.packageQuantity} {item.unit}
-                          </span>
+                          {isOpenPrice ? (
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(item)}
+                              className="text-left group cursor-pointer"
+                            >
+                              <div className="font-semibold text-[#9B6B36] group-hover:underline">
+                                Preço em aberto
+                              </div>
+                              <span className="text-[11px] text-[#9A8472]">
+                                Pct {item.packageQuantity} {item.unit}
+                              </span>
+                            </button>
+                          ) : (
+                            <>
+                              <div className="font-medium text-[#241208]">{formatCurrency(item.packageCost)}</div>
+                              <span className="text-[11px] text-[#9A8472]">
+                                Pct {item.packageQuantity} {item.unit}
+                              </span>
+                            </>
+                          )}
                         </td>
                         <td className="px-5 py-4 font-mono font-medium text-[#241208] tabular-nums">
-                          {formatCurrency(item.costPerUnit)} / {item.unit}
+                          {isOpenPrice ? (
+                            <span className="text-[11px] font-sans text-[#9A8472]">Definir na compra</span>
+                          ) : (
+                            `${formatCurrency(item.costPerUnit)} / ${item.unit}`
+                          )}
                         </td>
                         <td className="px-5 py-4 tabular-nums">
                           <span className="text-sm font-semibold text-[#241208]">
@@ -643,7 +863,11 @@ export default function AdminEstoquePage() {
                           <span className="text-xs text-[#8E7765]">{item.unit}</span>
                         </td>
                         <td className="px-5 py-4 whitespace-nowrap">
-                          {isLow ? (
+                          {isOpenPrice ? (
+                            <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-[#FAF2E6] text-[#8A5A2B] border border-[#EED9BD] whitespace-nowrap">
+                              Em aberto
+                            </span>
+                          ) : isLow ? (
                             <span className="px-2.5 py-1 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200/80 inline-flex items-center gap-1 whitespace-nowrap">
                               <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />
                               Estoque Baixo
@@ -656,6 +880,18 @@ export default function AdminEstoquePage() {
                         </td>
                         <td className="px-5 py-4 text-right whitespace-nowrap">
                           <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleQuickAddToShoppingList(item)}
+                              title={inShoppingList ? 'Já está na Lista de Compras' : 'Enviar para Lista de Compras'}
+                              className={`p-1.5 rounded-full border cursor-pointer transition-colors ${
+                                inShoppingList
+                                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                  : 'bg-[#FAF7F2] hover:bg-[#EFE6DA] text-[#7A5A43] border-[#2E1609]/[0.07]'
+                              }`}
+                            >
+                              <ShoppingCart className="w-3.5 h-3.5" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => setAdjustingItem({ item, isAdding: true })}
@@ -705,6 +941,22 @@ export default function AdminEstoquePage() {
               </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* ======================= ABA: LISTA DE COMPRAS (CHECKLIST) ======================= */}
+      {activeTab === 'shopping' && (
+        <div key="tab-shopping" className="space-y-5 apple-panel-enter">
+          <ShoppingListPanel
+            shoppingList={shoppingList}
+            ingredients={ingredients}
+            onAddItem={addShoppingItem}
+            onAddBatch={addShoppingItemsBatch}
+            onToggleItem={toggleShoppingItem}
+            onDeleteItem={deleteShoppingItem}
+            onClearChecked={clearCheckedShoppingItems}
+            onShowToast={showToast}
+          />
         </div>
       )}
 
@@ -945,6 +1197,24 @@ export default function AdminEstoquePage() {
                           <span>Confere</span>
                         </button>
 
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAddToShoppingList(ing)}
+                          className={`px-2.5 py-1.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            isIngredientInShoppingList(ing)
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-white hover:bg-[#FAF2E6] border border-[#2E1609]/[0.1] text-[#7A5A43]'
+                          }`}
+                          title={
+                            isIngredientInShoppingList(ing)
+                              ? 'Já está na Lista de Compras'
+                              : 'Adicionar este item na Lista de Compras'
+                          }
+                        >
+                          <ShoppingCart className="w-3 h-3" />
+                          <span>{isIngredientInShoppingList(ing) ? 'Na lista' : '+ Compras'}</span>
+                        </button>
+
                         {validCount && Math.abs(delta) >= 0.01 && (
                           <span
                             className={`px-2.5 py-1 rounded-full text-[10.5px] font-semibold tabular-nums whitespace-nowrap ${
@@ -1009,6 +1279,19 @@ export default function AdminEstoquePage() {
               </div>
             </div>
           </div>
+
+          {/* Lista de Compras integrada ao Inventário */}
+          <ShoppingListPanel
+            compact
+            shoppingList={shoppingList}
+            ingredients={ingredients}
+            onAddItem={addShoppingItem}
+            onAddBatch={addShoppingItemsBatch}
+            onToggleItem={toggleShoppingItem}
+            onDeleteItem={deleteShoppingItem}
+            onClearChecked={clearCheckedShoppingItems}
+            onShowToast={showToast}
+          />
 
           {/* Histórico de Inventários Anteriores */}
           <div className="apple-card rounded-[24px] overflow-hidden">
@@ -1300,8 +1583,7 @@ export default function AdminEstoquePage() {
                   </label>
                   <input
                     type="text"
-                    required
-                    placeholder="Ex: 7.50"
+                    placeholder="0,00 (ou deixe em aberto)"
                     value={packageCost}
                     onChange={(e) => setPackageCost(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
@@ -1313,14 +1595,16 @@ export default function AdminEstoquePage() {
                   <input
                     type="number"
                     step="any"
-                    required
-                    placeholder="Ex: 3950"
+                    placeholder="0 (ou deixe em aberto)"
                     value={currentStock}
                     onChange={(e) => setCurrentStock(e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208] tabular-nums"
                   />
                 </div>
               </div>
+              <p className="text-[11px] text-[#8E7765] -mt-1">
+                Você pode deixar preço e quantidade em branco (0) para atualizar automaticamente quando registrar a compra.
+              </p>
 
               <div>
                 <label className="block font-medium text-[#5E4A3B] mb-1.5">
@@ -1613,6 +1897,118 @@ export default function AdminEstoquePage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ======================= MODAL: CADASTRO RÁPIDO (14 ITENS EM ABERTO) ======================= */}
+      {isStarterModalOpen && (
+        <div
+          className="apple-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#140A05]/50 backdrop-blur-md"
+          onClick={() => setIsStarterModalOpen(false)}
+        >
+          <div
+            className="apple-modal-panel w-full max-w-lg bg-[#FFFDFA] rounded-t-[28px] sm:rounded-[26px] shadow-[0_28px_72px_rgba(20,10,5,0.34)] border border-[#2E1609]/[0.09] overflow-hidden max-h-[88dvh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 bg-[#FAF7F2] border-b border-[#2E1609]/[0.07] flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-[#241208]">
+                  Cadastro Rápido — Itens em Aberto
+                </h3>
+                <p className="text-[11px] text-[#7A6353]">
+                  Todos entram com preço e estoque zerados para você preencher quando comprar.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsStarterModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white hover:bg-[#EFE6DA] border border-[#2E1609]/[0.08] flex items-center justify-center text-[#5E4A3B] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-2 text-xs">
+              {STARTER_CONFEITARIA_ITEMS.map((item) => {
+                const alreadyExists = existingNormalizedIngredientNames.has(
+                  normalizeItemName(item.name)
+                );
+                const checked = !alreadyExists && Boolean(starterSelection[item.name]);
+                return (
+                  <label
+                    key={item.name}
+                    className={`p-3 rounded-2xl border flex items-center justify-between gap-3 transition-colors ${
+                      alreadyExists
+                        ? 'bg-[#FAF7F2]/60 border-[#2E1609]/[0.06] opacity-60 cursor-not-allowed'
+                        : checked
+                        ? 'bg-[#FAF4EC] border-[#D8B88C] cursor-pointer'
+                        : 'bg-white border-[#2E1609]/[0.08] hover:border-[#C69255]/50 cursor-pointer'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        disabled={alreadyExists}
+                        checked={alreadyExists ? true : checked}
+                        onChange={(e) =>
+                          setStarterSelection((prev) => ({
+                            ...prev,
+                            [item.name]: e.target.checked,
+                          }))
+                        }
+                        className="w-4 h-4 rounded-sm"
+                      />
+                      <div className="min-w-0">
+                        <div className="font-semibold text-[#241208] truncate">{item.name}</div>
+                        <div className="text-[10.5px] text-[#7A6353]">
+                          {SHOPPING_CATEGORY_LABELS[item.category]} · {item.packageHint}
+                        </div>
+                      </div>
+                    </div>
+
+                    {alreadyExists ? (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[10px] font-semibold shrink-0">
+                        Já cadastrado
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-[#E5CFAF] text-[#8A5A2B] text-[10px] font-semibold shrink-0">
+                        Preço em aberto
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+
+            <div className="px-5 py-3.5 bg-[#FAF7F2] border-t border-[#2E1609]/[0.07] flex items-center justify-between gap-2">
+              <span className="text-[11px] text-[#6A5545] tabular-nums">
+                {
+                  STARTER_CONFEITARIA_ITEMS.filter(
+                    (i) =>
+                      !existingNormalizedIngredientNames.has(normalizeItemName(i.name)) &&
+                      starterSelection[i.name]
+                  ).length
+                }{' '}
+                selecionado(s)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsStarterModalOpen(false)}
+                  className="apple-pill-btn px-4 py-2 text-xs font-medium cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleConfirmStarterBatch(true)}
+                  className="px-5 py-2 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-xs font-semibold cursor-pointer"
+                >
+                  Cadastrar selecionados
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
