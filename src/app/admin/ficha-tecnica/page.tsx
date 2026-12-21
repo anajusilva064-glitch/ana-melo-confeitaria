@@ -951,7 +951,7 @@ export default function AdminFichaTecnicaPage() {
   return (
     <div className="space-y-5">
       {toast && (
-        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
+        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 sm:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center gap-2.5">
           <span>{toast}</span>
           <button
             type="button"

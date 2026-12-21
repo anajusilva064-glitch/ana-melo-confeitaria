@@ -774,7 +774,7 @@ export default function AdminCardapioPage() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.95 }}
             transition={APPLE_SPRING}
-            className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5"
+            className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center gap-2.5"
           >
             <AnimatedCheckmark size={18} className="text-[#DDA96D]" />
             <span className="leading-snug">{toastMsg}</span>

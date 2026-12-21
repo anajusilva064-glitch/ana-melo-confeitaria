@@ -1521,7 +1521,7 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
       />
 
       {toastMsg && (
-        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-xs font-medium flex items-center gap-2.5">
+        <div className="apple-toast fixed bottom-24 md:bottom-6 right-4 md:right-6 z-50 max-w-[calc(100vw-2rem)] px-4 py-3 rounded-2xl text-[#FAF7F2] text-xs font-medium flex items-center gap-2.5">
           <CheckCircle2 className="w-4 h-4 text-[#DDA96D] shrink-0" />
           <span className="leading-snug">{toastMsg}</span>
         </div>
