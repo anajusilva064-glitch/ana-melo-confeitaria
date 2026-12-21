@@ -282,3 +282,38 @@ input[type="checkbox"] {
   -webkit-backdrop-filter: saturate(180%) blur(18px);
   border: 1px solid rgba(198, 146, 85, 0.25);
 }
+
+/* ============================================================================
+ * IMPRESSÃO / EXPORTAÇÃO PDF EDITORIAL DE ORÇAMENTOS (A4)
+ * ============================================================================ */
+@page {
+  size: A4;
+  margin: 10mm;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .quote-print-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+  }
+
+  .quote-avoid-break {
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+}

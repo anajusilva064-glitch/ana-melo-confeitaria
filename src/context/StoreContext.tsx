@@ -31,8 +31,14 @@ import {
   InventorySessionItem,
   FinancialPlan,
   InvestmentGoal,
+  Quote,
 } from '@/types';
 import { DEFAULT_FINANCIAL_PLAN } from '@/lib/financial-planning';
+import {
+  buildOrderPayloadFromQuote,
+  generateQuoteNumber,
+  generateQuoteToken,
+} from '@/lib/quotes';
 import {
   getLocalDateString,
   getPartnerIgnoredDatesSet,
@@ -318,6 +324,19 @@ type StoreContextType = {
   updateInvestmentGoal: (id: string, updates: Partial<Omit<InvestmentGoal, 'id'>>) => void;
   deleteInvestmentGoal: (id: string) => void;
 
+  // Orçamentos & Propostas CRM
+  quotes: Quote[];
+  addQuote: (
+    quote: Omit<Quote, 'id' | 'quoteNumber' | 'publicToken' | 'createdAt' | 'updatedAt'> & {
+      quoteNumber?: string;
+      publicToken?: string;
+    }
+  ) => Quote;
+  updateQuote: (id: string, updates: Partial<Omit<Quote, 'id' | 'createdAt'>>) => void;
+  deleteQuote: (id: string) => void;
+  duplicateQuote: (id: string) => Quote | null;
+  convertQuoteToOrder: (id: string) => Order | null;
+
   // To-Do Semanal de Produção
   productionTasks: ProductionTask[];
   addProductionTask: (task: Omit<ProductionTask, 'id' | 'createdAt' | 'completed'> & { completed?: boolean }) => void;
@@ -408,6 +427,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [partnerEvents, setPartnerEvents] = useState<PartnerCalendarEvent[]>([]);
   const [transactions, setTransactions] = useState<FinancialTransaction[]>(initialTransactions);
   const [financialPlan, setFinancialPlan] = useState<FinancialPlan>(DEFAULT_FINANCIAL_PLAN);
+  const [quotes, setQuotes] = useState<Quote[]>([]);
   const [productionTasks, setProductionTasks] = useState<ProductionTask[]>(initialProductionTasks);
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
@@ -489,6 +509,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     partnerEvents,
     transactions,
     financialPlan,
+    quotes,
     productionTasks,
     customers,
     galleryPhotos,
@@ -509,6 +530,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
     partnerEvents,
     transactions,
     financialPlan,
+    quotes,
     productionTasks,
     customers,
     galleryPhotos,
@@ -930,6 +952,14 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         }
       }
 
+      const savedQuotes = localStorage.getItem('ana_melo_quotes_v1');
+      if (savedQuotes) {
+        const parsedQuotes = JSON.parse(savedQuotes);
+        if (Array.isArray(parsedQuotes)) {
+          setQuotes(parsedQuotes);
+        }
+      }
+
       const savedCart = localStorage.getItem('ana_melo_cart');
       if (savedCart) setCart(JSON.parse(savedCart));
 
@@ -1125,6 +1155,17 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       scheduleCloudWrite('financial_plan', financialPlan);
     }
   }, [financialPlan, isClient]);
+
+  useEffect(() => {
+    if (!isClient) return;
+    try {
+      localStorage.setItem('ana_melo_quotes_v1', JSON.stringify(quotes));
+    } catch {}
+    if (dirtyKeysRef.current.has('quotes')) {
+      dirtyKeysRef.current.delete('quotes');
+      scheduleCloudWrite('quotes', quotes);
+    }
+  }, [quotes, isClient]);
 
   useEffect(() => {
     if (!isClient) return;
@@ -1339,6 +1380,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         keysToAutoSeed.push({ key: 'financial_plan', data: snapshot.financialPlan });
       }
 
+      if (privRows.quotes?.data && Array.isArray(privRows.quotes.data)) {
+        if (canHydrateKey('quotes')) setQuotes(privRows.quotes.data as Quote[]);
+      } else if (snapshot.quotes.length > 0) {
+        keysToAutoSeed.push({ key: 'quotes', data: snapshot.quotes });
+      }
+
       if (privRows.production_tasks?.data && Array.isArray(privRows.production_tasks.data)) {
         if (canHydrateKey('production_tasks')) setProductionTasks(privRows.production_tasks.data as ProductionTask[]);
       } else if (safeJsonDiff(snapshot.productionTasks, initialProductionTasks)) {
@@ -1468,6 +1515,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       { key: 'recipes', data: snap.recipes },
       { key: 'transactions', data: snap.transactions },
       { key: 'financial_plan', data: snap.financialPlan },
+      { key: 'quotes', data: snap.quotes },
       { key: 'production_tasks', data: snap.productionTasks },
       { key: 'customers', data: snap.customers },
       { key: 'partner_overrides', data: partnerPayload },
@@ -3407,6 +3455,9 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
             });
           }
           break;
+        case 'quotes':
+          if (isAdminRoute && Array.isArray(data)) setQuotes(data as Quote[]);
+          break;
         case 'production_tasks':
           if (isAdminRoute && Array.isArray(data)) setProductionTasks(data as ProductionTask[]);
           break;
@@ -3637,6 +3688,101 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       ...prev,
       investments: prev.investments.filter((g) => g.id !== id),
     }));
+  };
+
+  // Orçamentos & Propostas CRM
+  const addQuote = (
+    quote: Omit<Quote, 'id' | 'quoteNumber' | 'publicToken' | 'createdAt' | 'updatedAt'> & {
+      quoteNumber?: string;
+      publicToken?: string;
+    }
+  ): Quote => {
+    const nowIso = new Date().toISOString();
+    const created: Quote = {
+      ...quote,
+      id: `orc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      quoteNumber: quote.quoteNumber || generateQuoteNumber(latestStateRef.current.quotes),
+      publicToken: quote.publicToken || generateQuoteToken(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    markDirty('quotes');
+    setQuotes((prev) => [created, ...prev]);
+    return created;
+  };
+
+  const updateQuote = (id: string, updates: Partial<Omit<Quote, 'id' | 'createdAt'>>) => {
+    markDirty('quotes');
+    const nowIso = new Date().toISOString();
+    setQuotes((prev) =>
+      prev.map((q) => (q.id === id ? { ...q, ...updates, updatedAt: nowIso } : q))
+    );
+  };
+
+  const deleteQuote = (id: string) => {
+    markDirty('quotes');
+    setQuotes((prev) => prev.filter((q) => q.id !== id));
+  };
+
+  const duplicateQuote = (id: string): Quote | null => {
+    const original = latestStateRef.current.quotes.find((q) => q.id === id);
+    if (!original) return null;
+    const nowIso = new Date().toISOString();
+    const copy: Quote = {
+      ...original,
+      id: `orc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      quoteNumber: generateQuoteNumber(latestStateRef.current.quotes),
+      publicToken: generateQuoteToken(),
+      status: 'draft',
+      sentAt: undefined,
+      approvedAt: undefined,
+      convertedOrderId: undefined,
+      convertedOrderNumber: undefined,
+      items: original.items.map((it, idx) => ({
+        ...it,
+        id: `qi-${Date.now()}-${idx}`,
+      })),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    markDirty('quotes');
+    setQuotes((prev) => [copy, ...prev]);
+    return copy;
+  };
+
+  const convertQuoteToOrder = (id: string): Order | null => {
+    const quote = latestStateRef.current.quotes.find((q) => q.id === id);
+    if (!quote) return null;
+    const payload = buildOrderPayloadFromQuote(quote);
+    const createdOrder = addOrder(
+      {
+        ...payload,
+        orderStatus: 'received',
+      },
+      quote.eventLabel?.trim()
+        ? {
+            eventLabel: quote.eventLabel.trim(),
+            eventType: quote.eventType || 'birthday_kids',
+          }
+        : undefined
+    );
+    const nowIso = new Date().toISOString();
+    markDirty('quotes');
+    setQuotes((prev) =>
+      prev.map((q) =>
+        q.id === id
+          ? {
+              ...q,
+              status: 'approved',
+              approvedAt: q.approvedAt || nowIso,
+              convertedOrderId: createdOrder.id,
+              convertedOrderNumber: createdOrder.orderNumber,
+              updatedAt: nowIso,
+            }
+          : q
+      )
+    );
+    return createdOrder;
   };
 
   // Funções do To-Do Semanal de Produção
@@ -4109,6 +4255,12 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
         addInvestmentGoal,
         updateInvestmentGoal,
         deleteInvestmentGoal,
+        quotes,
+        addQuote,
+        updateQuote,
+        deleteQuote,
+        duplicateQuote,
+        convertQuoteToOrder,
         productionTasks,
         addProductionTask,
         addProductionTasksBulk,

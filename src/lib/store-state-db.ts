@@ -32,7 +32,8 @@ export type PrivateStateKey =
   | 'customers'
   | 'stock_movements'
   | 'inventory_sessions'
-  | 'financial_plan';
+  | 'financial_plan'
+  | 'quotes';
 
 export type StoreStateKey = PublicStateKey | PrivateStateKey;
 export type StoreStateScope = 'public' | 'private';
@@ -97,6 +98,7 @@ export const STATE_KEY_SCOPE: Record<StoreStateKey, StoreStateScope> = {
   stock_movements: 'private',
   inventory_sessions: 'private',
   financial_plan: 'private',
+  quotes: 'private',
 };
 
 export interface PublicStoreSettings {

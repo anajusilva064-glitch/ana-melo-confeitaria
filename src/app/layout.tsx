@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import { Geist, Geist_Mono, Playfair_Display } from 'next/font/google';
 import './globals.css';
 import { StoreProvider } from '@/context/StoreContext';
@@ -44,14 +45,16 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} ${playfairDisplay.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col font-sans bg-[#FAF7F2] text-[#241208] selection:bg-[#C69255]/25 selection:text-[#2E1609]">
-        <StoreProvider>
-          <CustomerAuthProvider>
-            <AuthRedirectHandler />
-            {children}
-            <CustomerAccountModal />
-            <CookieConsentBanner />
-          </CustomerAuthProvider>
-        </StoreProvider>
+        <Suspense fallback={null}>
+          <StoreProvider>
+            <CustomerAuthProvider>
+              <AuthRedirectHandler />
+              {children}
+              <CustomerAccountModal />
+              <CookieConsentBanner />
+            </CustomerAuthProvider>
+          </StoreProvider>
+        </Suspense>
       </body>
     </html>
   );

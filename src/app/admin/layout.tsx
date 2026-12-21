@@ -26,13 +26,14 @@ import {
   X,
   Heart,
   Camera,
+  FileText,
 } from 'lucide-react';
 
 type NavItem = {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
-  badgeCountKey?: 'readyDelivery' | 'scheduledPreOrder' | 'lowStock' | 'loyaltyDue';
+  badgeCountKey?: 'readyDelivery' | 'scheduledPreOrder' | 'openQuotes' | 'lowStock' | 'loyaltyDue';
 };
 
 const navGroups: { title: string; items: NavItem[] }[] = [
@@ -42,6 +43,7 @@ const navGroups: { title: string; items: NavItem[] }[] = [
       { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
       { label: 'Pronta Entrega', href: '/admin/pedidos', icon: ClipboardList, badgeCountKey: 'readyDelivery' },
       { label: 'Encomendas', href: '/admin/encomendas-agenda', icon: Calendar, badgeCountKey: 'scheduledPreOrder' },
+      { label: 'Orçamentos', href: '/admin/orcamentos', icon: FileText, badgeCountKey: 'openQuotes' },
     ],
   },
   {
@@ -69,7 +71,7 @@ const allNavItems = navGroups.flatMap((g) => g.items);
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const { settings, orders, ingredients, customers, cloudSyncState, cloudSyncError } = useStore();
+  const { settings, orders, ingredients, customers, quotes, cloudSyncState, cloudSyncError } = useStore();
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [currentUser, setCurrentUser] = useState<AdminUserProfile | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
@@ -231,6 +233,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const readyOrdersCount = orders.filter((o) => isImmediateOrder(o) && o.orderStatus === 'received').length;
   const scheduledOrdersCount = orders.filter((o) => isScheduledOrder(o) && o.orderStatus === 'received').length;
+  const openQuotesCount = quotes.filter((q) => q.status === 'sent').length;
   const lowStockCount = ingredients.filter((i) => i.currentStock <= i.minStockAlert).length;
   const loyaltyTodayStr = getLocalDateString();
   const loyaltyLeadDays = settings.loyaltyReminderDaysBefore ?? DEFAULT_LOYALTY_REMINDER_DAYS;
@@ -267,6 +270,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               badge = (
                 <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold bg-[#C69255]/25 text-[#E8BC84] inline-flex items-center justify-center tabular-nums">
                   {scheduledOrdersCount}
+                </span>
+              );
+            } else if (item.badgeCountKey === 'openQuotes' && openQuotesCount > 0) {
+              badge = (
+                <span className="ml-auto min-w-[20px] h-5 px-1.5 rounded-full text-[10px] font-semibold bg-[#C69255]/25 text-[#E8BC84] inline-flex items-center justify-center tabular-nums">
+                  {openQuotesCount}
                 </span>
               );
             } else if (item.badgeCountKey === 'lowStock' && lowStockCount > 0) {

@@ -432,7 +432,95 @@ export type StoreSettings = {
 
   // Memória de apelidos de notinhas fiscais (texto abreviado normalizado -> ingredientId)
   receiptItemAliases?: Record<string, string>;
+
+  // Textos explicativos padrão dos Orçamentos & Propostas (editáveis no painel)
+  quoteDefaults?: QuoteDefaults;
 };
+
+export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined' | 'expired';
+
+export type QuoteItemKind = 'sweets' | 'cake' | 'product' | 'custom';
+
+export type QuoteItem = {
+  id: string;
+  kind: QuoteItemKind;
+  title: string;
+  description?: string; // detalhes explicativos exibidos na proposta (sabores, massa, recheios, forminha...)
+  quantity: number;
+  unitLabel: string; // ex: 'un', 'kg', 'cx', 'pct'
+  unitPrice: number;
+  totalPrice: number;
+  productId?: string;
+  customDetails?: OrderItem['customDetails'];
+};
+
+export type QuoteDefaults = {
+  defaultValidityDays: number; // padrão: 7 dias
+  introMessage: string;
+  reservationTerms: string;
+  paymentTerms: string;
+  pickupCareTerms: string;
+  cancellationTerms: string;
+  footerNote: string;
+};
+
+export type Quote = {
+  id: string;
+  quoteNumber: string; // ex: "ORC-2026-001"
+  publicToken: string; // token aleatório longo para o link online /orcamento/[token]
+  status: QuoteStatus;
+
+  // Cliente & Evento
+  customerName: string;
+  customerPhone: string;
+  customerEmail?: string;
+  eventLabel?: string; // ex: "Aniversário do Miguel"
+  eventType?: CustomerEventType;
+  eventDate?: string; // YYYY-MM-DD
+  eventTime?: string; // HH:mm
+  guestCount?: number;
+
+  // Itens & Valores
+  items: QuoteItem[];
+  subtotal: number;
+  discountType: 'fixed' | 'percent';
+  discountValue: number; // valor em R$ (fixed) ou % (percent)
+  discountAmount: number; // valor efetivamente descontado em R$
+  deliveryType: DeliveryType;
+  deliveryAddress?: string;
+  deliveryFee: number;
+  totalAmount: number;
+
+  // Pagamento & Sinal
+  enableHalfDeposit: boolean;
+  depositPercent: number; // padrão 50
+  depositAmount: number;
+  remainingAmount: number;
+  showCardOption: boolean;
+  cardFeePercent: number;
+  passCardFeeToCustomer: boolean;
+
+  // Validade & Textos explicativos (herdados do padrão e editáveis por orçamento)
+  validityDays: number;
+  validUntil: string; // YYYY-MM-DD
+  introMessage: string;
+  reservationTerms: string;
+  paymentTerms: string;
+  pickupCareTerms: string;
+  cancellationTerms: string;
+  footerNote: string;
+
+  // Controle interno CRM (NUNCA exposto no link público nem no PDF)
+  internalNotes?: string;
+  sentAt?: string;
+  approvedAt?: string;
+  convertedOrderId?: string;
+  convertedOrderNumber?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PublicQuoteData = Omit<Quote, 'internalNotes' | 'convertedOrderId' | 'convertedOrderNumber'>;
 
 export type CustomerEventType =
   | 'birthday_kids'

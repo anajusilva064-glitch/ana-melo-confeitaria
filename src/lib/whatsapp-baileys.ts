@@ -8,6 +8,7 @@ import makeWASocket, {
   initAuthCreds,
   BufferJSON,
   proto,
+  fetchLatestBaileysVersion,
 } from '@whiskeysockets/baileys';
 import { getSupabaseAdmin } from '@/lib/supabase-server';
 
@@ -25,6 +26,8 @@ type WaGlobalState = {
   ultimoErro: string | null;
   saveTimeout: any | null;
   flushSave: (() => Promise<void>) | null;
+  waVersion?: [number, number, number] | null;
+  waVersionFetchedAt?: number;
 };
 
 // Mantém estado global na memória do processo Node.js entre hot reloads
@@ -348,8 +351,25 @@ export async function iniciarConexaoWhatsApp({
   waState.status = 'CONECTANDO';
   waState.ultimoErro = null;
 
+  // Busca automaticamente a versão mais recente do WhatsApp Web (evita erro 405 de protocolo obsoleto!)
+  let waVersion = waState.waVersion || undefined;
+  const sixHoursMs = 6 * 60 * 60 * 1000;
+  if (!waVersion || !waState.waVersionFetchedAt || Date.now() - waState.waVersionFetchedAt > sixHoursMs) {
+    try {
+      const latest = await fetchLatestBaileysVersion();
+      if (latest?.version) {
+        waVersion = latest.version;
+        waState.waVersion = latest.version;
+        waState.waVersionFetchedAt = Date.now();
+      }
+    } catch (verErr: any) {
+      console.warn('[WhatsApp] Aviso ao buscar versão mais recente do WA Web:', verErr?.message);
+    }
+  }
+
   const logger = pino({ level: 'silent' });
   const sock = makeWASocketFn({
+    ...(waVersion ? { version: waVersion } : {}),
     auth: state,
     logger,
     printQRInTerminal: false,
@@ -414,6 +434,11 @@ export async function iniciarConexaoWhatsApp({
           clearTimeout(timer);
           resolve();
           return;
+        }
+
+        if (statusCode === 405) {
+          waState.waVersion = null;
+          waState.waVersionFetchedAt = 0;
         }
 
         console.log(`[WhatsApp] Socket fechado (código ${statusCode}). Preservando credenciais salvas.`);
@@ -555,6 +580,49 @@ export async function enviarMensagemWhatsAppDireta(
   } catch (err: unknown) {
     const errorMsg = err instanceof Error ? err.message : 'Falha ao enviar';
     console.error('[WhatsApp Direct] Erro no envio:', errorMsg);
+    return {
+      success: false,
+      error: errorMsg,
+    };
+  }
+}
+
+/**
+ * Envia documento PDF (ex: Proposta de Orçamento) diretamente pelo WhatsApp com legenda opcional
+ */
+export async function enviarDocumentoWhatsAppDireto(params: {
+  telefone: string;
+  pdfBuffer: Buffer;
+  fileName: string;
+  caption?: string;
+}): Promise<{ success: boolean; messageId?: string; error?: string }> {
+  try {
+    const sock = await garantirSocketPronto();
+
+    const cleanPhone = normalizarNumeroWhatsApp(params.telefone);
+    if (!cleanPhone) {
+      return { success: false, error: 'Número de telefone inválido. Informe com DDD (ex: 44999739472).' };
+    }
+
+    const jid = await resolverJidParaNumero(sock, cleanPhone);
+    const res = await sock.sendMessage(jid, {
+      document: params.pdfBuffer,
+      mimetype: 'application/pdf',
+      fileName: params.fileName.endsWith('.pdf') ? params.fileName : `${params.fileName}.pdf`,
+      caption: params.caption || undefined,
+    });
+
+    if (waState.flushSave) {
+      await waState.flushSave().catch(() => {});
+    }
+
+    return {
+      success: true,
+      messageId: res?.key?.id || 'ok',
+    };
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : 'Falha ao enviar PDF';
+    console.error('[WhatsApp Direct PDF] Erro no envio:', errorMsg);
     return {
       success: false,
       error: errorMsg,
