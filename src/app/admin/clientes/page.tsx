@@ -23,6 +23,7 @@ import {
 } from '@/lib/loyalty';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
+import AppleSelect from '@/components/ui/AppleSelect';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { SlidingTabs } from '@/components/ui/MotionPrimitives';
 import {
@@ -1569,22 +1570,21 @@ export default function AdminClientesPage() {
                         </div>
                         <div>
                           <label className="block font-medium text-[#5A4435] mb-1">Tipo</label>
-                          <select
+                          <AppleSelect
+                            size="sm"
                             value={customerForm.eventType}
-                            onChange={(e) =>
+                            className="w-full"
+                            onChange={(val) =>
                               setCustomerForm({
                                 ...customerForm,
-                                eventType: e.target.value as CustomerEventType,
+                                eventType: val as CustomerEventType,
                               })
                             }
-                            className="w-full px-3 py-2 rounded-xl apple-input"
-                          >
-                            {EVENT_TYPE_OPTIONS.map((opt) => (
-                              <option key={opt.value} value={opt.value}>
-                                {opt.label}
-                              </option>
-                            ))}
-                          </select>
+                            options={EVENT_TYPE_OPTIONS.map((opt) => ({
+                              value: opt.value,
+                              label: opt.label,
+                            }))}
+                          />
                         </div>
                       </div>
 
@@ -1604,19 +1604,18 @@ export default function AdminClientesPage() {
                         </div>
                         <div>
                           <label className="block font-medium text-[#5A4435] mb-1">Mês</label>
-                          <select
-                            value={customerForm.eventMonth}
-                            onChange={(e) =>
-                              setCustomerForm({ ...customerForm, eventMonth: Number(e.target.value) })
+                          <AppleSelect
+                            size="sm"
+                            value={String(customerForm.eventMonth)}
+                            className="w-full"
+                            onChange={(val) =>
+                              setCustomerForm({ ...customerForm, eventMonth: Number(val) })
                             }
-                            className="w-full px-2.5 py-2 rounded-xl apple-input"
-                          >
-                            {MONTH_NAMES.map((m, idx) => (
-                              <option key={m} value={idx + 1}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
+                            options={MONTH_NAMES.map((m, idx) => ({
+                              value: String(idx + 1),
+                              label: m,
+                            }))}
+                          />
                         </div>
                         <div>
                           <label className="block font-medium text-[#5A4435] mb-1">Último ano</label>
@@ -1699,19 +1698,17 @@ export default function AdminClientesPage() {
 
               <div>
                 <label className="block font-semibold text-[#241208] mb-1">Tipo da data</label>
-                <select
+                <AppleSelect
                   value={eventForm.eventType}
-                  onChange={(e) =>
-                    setEventForm({ ...eventForm, eventType: e.target.value as CustomerEventType })
+                  className="w-full"
+                  onChange={(val) =>
+                    setEventForm({ ...eventForm, eventType: val as CustomerEventType })
                   }
-                  className="w-full px-3 py-2.5 rounded-xl apple-input"
-                >
-                  {EVENT_TYPE_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  options={EVENT_TYPE_OPTIONS.map((opt) => ({
+                    value: opt.value,
+                    label: opt.label,
+                  }))}
+                />
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
@@ -1729,17 +1726,15 @@ export default function AdminClientesPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Mês *</label>
-                  <select
-                    value={eventForm.eventMonth}
-                    onChange={(e) => setEventForm({ ...eventForm, eventMonth: Number(e.target.value) })}
-                    className="w-full px-2.5 py-2.5 rounded-xl apple-input"
-                  >
-                    {MONTH_NAMES.map((m, idx) => (
-                      <option key={m} value={idx + 1}>
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+                  <AppleSelect
+                    value={String(eventForm.eventMonth)}
+                    className="w-full"
+                    onChange={(val) => setEventForm({ ...eventForm, eventMonth: Number(val) })}
+                    options={MONTH_NAMES.map((m, idx) => ({
+                      value: String(idx + 1),
+                      label: m,
+                    }))}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Último ano</label>

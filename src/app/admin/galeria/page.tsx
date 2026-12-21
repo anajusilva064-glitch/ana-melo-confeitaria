@@ -8,6 +8,7 @@ import { GalleryCategory, GalleryPhoto } from '@/types';
 import { compressImageFiles, GALLERY_CATEGORY_LABELS } from '@/lib/image-upload';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { APPLE_SPRING, AnimatedCheckmark, SlidingTabs } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Camera,
   CheckCircle2,
@@ -236,17 +237,15 @@ export default function AdminGaleriaPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <select
+          <AppleSelect
             value={uploadCategory}
-            onChange={(e) => setUploadCategory(e.target.value as GalleryCategory)}
-            className="px-3.5 py-2.5 rounded-full apple-input text-xs font-medium text-[#241208]"
-          >
-            {CATEGORY_LIST.map((cat) => (
-              <option key={cat} value={cat}>
-                {GALLERY_CATEGORY_LABELS[cat]}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setUploadCategory(val as GalleryCategory)}
+            className="rounded-full min-w-[180px]"
+            options={CATEGORY_LIST.map((cat) => ({
+              value: cat,
+              label: GALLERY_CATEGORY_LABELS[cat],
+            }))}
+          />
 
           <input
             ref={fileInputRef}
@@ -471,17 +470,15 @@ export default function AdminGaleriaPage() {
 
               <div>
                 <label className="block font-semibold text-[#241208] mb-1">Categoria *</label>
-                <select
+                <AppleSelect
                   value={formCategory}
-                  onChange={(e) => setFormCategory(e.target.value as GalleryCategory)}
-                  className="w-full px-3.5 py-2.5 rounded-xl apple-input"
-                >
-                  {CATEGORY_LIST.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {GALLERY_CATEGORY_LABELS[cat]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setFormCategory(val as GalleryCategory)}
+                  className="w-full"
+                  options={CATEGORY_LIST.map((cat) => ({
+                    value: cat,
+                    label: GALLERY_CATEGORY_LABELS[cat],
+                  }))}
+                />
               </div>
 
               <div>

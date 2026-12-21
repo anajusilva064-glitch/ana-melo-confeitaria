@@ -26,6 +26,7 @@ import {
   SlidingTabs,
   SpringPercentSlider,
 } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Activity,
   AlertTriangle,
@@ -1828,44 +1829,41 @@ export default function FinancialPlanningView({
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Categoria</label>
-                  <select
+                  <AppleSelect
                     value={invCategory}
-                    onChange={(e) => setInvCategory(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    {INVESTMENT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setInvCategory}
+                    className="w-full"
+                    options={INVESTMENT_CATEGORIES.map((c) => ({ value: c, label: c }))}
+                  />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Horizonte</label>
-                  <select
+                  <AppleSelect
                     value={invHorizon}
-                    onChange={(e) => setInvHorizon(e.target.value as InvestmentHorizon)}
-                    className="w-full px-3 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    <option value="short">Curto prazo (até 3 meses)</option>
-                    <option value="medium">Médio prazo (3 a 12 meses)</option>
-                    <option value="long">Longo prazo (12+ meses)</option>
-                  </select>
+                    onChange={(val) => setInvHorizon(val as InvestmentHorizon)}
+                    className="w-full"
+                    options={[
+                      { value: 'short', label: 'Curto prazo (até 3 meses)' },
+                      { value: 'medium', label: 'Médio prazo (3 a 12 meses)' },
+                      { value: 'long', label: 'Longo prazo (12+ meses)' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Prioridade</label>
-                  <select
+                  <AppleSelect
                     value={invPriority}
-                    onChange={(e) => setInvPriority(e.target.value as InvestmentPriority)}
-                    className="w-full px-3 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    <option value="essential">Essencial (aumenta produção)</option>
-                    <option value="important">Importante</option>
-                    <option value="nice_to_have">Desejável</option>
-                  </select>
+                    onChange={(val) => setInvPriority(val as InvestmentPriority)}
+                    className="w-full"
+                    options={[
+                      { value: 'essential', label: 'Essencial (aumenta produção)' },
+                      { value: 'important', label: 'Importante' },
+                      { value: 'nice_to_have', label: 'Desejável' },
+                    ]}
+                  />
                 </div>
               </div>
 

@@ -14,6 +14,7 @@ import { formatCurrency, getLocalDateString } from '@/lib/utils';
 
 export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
   defaultValidityDays: 7,
+  weddingSurchargePercent: 20,
   introMessage:
     'Uma seleção preparada especialmente para sua ocasião, com produção artesanal e atenção aos detalhes.',
   reservationTerms:
@@ -34,6 +35,10 @@ export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): 
       typeof custom?.defaultValidityDays === 'number' && custom.defaultValidityDays >= 1
         ? Math.min(90, Math.round(custom.defaultValidityDays))
         : DEFAULT_QUOTE_DEFAULTS.defaultValidityDays,
+    weddingSurchargePercent:
+      typeof custom?.weddingSurchargePercent === 'number' && custom.weddingSurchargePercent >= 0
+        ? Math.min(200, Math.round(custom.weddingSurchargePercent * 10) / 10)
+        : DEFAULT_QUOTE_DEFAULTS.weddingSurchargePercent,
     introMessage:
       typeof custom?.introMessage === 'string' && custom.introMessage.trim()
         ? custom.introMessage
@@ -126,6 +131,7 @@ export function daysSinceIsoDate(iso?: string): number {
 
 export function calculateQuoteTotals(params: {
   items: QuoteItem[];
+  surchargePercent?: number;
   discountType: 'fixed' | 'percent';
   discountValue: number;
   deliveryType: 'pickup' | 'delivery';
@@ -135,21 +141,32 @@ export function calculateQuoteTotals(params: {
   passCardFeeToCustomer?: boolean;
   cardFeePercent?: number;
 }) {
-  const subtotal =
+  const baseSubtotal =
     Math.round(
       params.items.reduce((acc, item) => acc + (Number(item.totalPrice) || 0), 0) * 100
     ) / 100;
 
+  const safeSurchargePct = Math.max(0, Math.min(200, Number(params.surchargePercent) || 0));
+  const surchargeAmount =
+    safeSurchargePct > 0
+      ? Math.round(baseSubtotal * (safeSurchargePct / 100) * 100) / 100
+      : 0;
+
+  const subtotalWithSurcharge = Math.round((baseSubtotal + surchargeAmount) * 100) / 100;
+
   const rawDiscount = Math.max(0, Number(params.discountValue) || 0);
   const discountAmount =
     params.discountType === 'percent'
-      ? Math.round(subtotal * (Math.min(100, rawDiscount) / 100) * 100) / 100
-      : Math.min(subtotal, Math.round(rawDiscount * 100) / 100);
+      ? Math.round(subtotalWithSurcharge * (Math.min(100, rawDiscount) / 100) * 100) / 100
+      : Math.min(subtotalWithSurcharge, Math.round(rawDiscount * 100) / 100);
 
   const deliveryFee =
     params.deliveryType === 'delivery' ? Math.max(0, Math.round((Number(params.deliveryFee) || 0) * 100) / 100) : 0;
 
-  const totalAmount = Math.max(0, Math.round((subtotal - discountAmount + deliveryFee) * 100) / 100);
+  const totalAmount = Math.max(
+    0,
+    Math.round((subtotalWithSurcharge - discountAmount + deliveryFee) * 100) / 100
+  );
   const depositPercent = params.enableHalfDeposit ? Math.max(10, Math.min(90, params.depositPercent ?? 50)) : 100;
   const depositAmount = params.enableHalfDeposit
     ? Math.round(totalAmount * (depositPercent / 100) * 100) / 100
@@ -170,7 +187,10 @@ export function calculateQuoteTotals(params: {
     : { netAmount: depositAmount, feeAmount: 0, grossAmount: depositAmount };
 
   return {
-    subtotal,
+    baseSubtotal,
+    surchargePercent: safeSurchargePct,
+    surchargeAmount,
+    subtotal: subtotalWithSurcharge,
     discountAmount,
     deliveryFee,
     totalAmount,
@@ -179,6 +199,75 @@ export function calculateQuoteTotals(params: {
     remainingAmount,
     cardTotal,
     cardDeposit,
+  };
+}
+
+/**
+ * Retorna os itens e subtotal prontos para exibição ao cliente (PDF, link online e WhatsApp).
+ * Quando o acréscimo (ex: Casamento) está configurado como embutido (padrão), dilui proporcionalmente
+ * no valor dos itens para que a cliente veja apenas preços limpos, sem linha de "taxa de casamento".
+ */
+export function getCustomerVisibleQuoteBreakdown(
+  quote: Pick<Quote, 'items' | 'subtotal' | 'surchargePercent' | 'surchargeAmount' | 'surchargeEmbeddedInItems'>
+): {
+  items: QuoteItem[];
+  subtotal: number;
+  showSeparateSurcharge: boolean;
+  separateSurchargeAmount: number;
+} {
+  const surchargePct = Math.max(0, Number(quote.surchargePercent) || 0);
+  const rawItemsSum =
+    Math.round(quote.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0) * 100) / 100;
+  const surchargeAmt =
+    typeof quote.surchargeAmount === 'number' && quote.surchargeAmount > 0
+      ? quote.surchargeAmount
+      : surchargePct > 0
+      ? Math.round(rawItemsSum * (surchargePct / 100) * 100) / 100
+      : 0;
+
+  if (surchargeAmt <= 0 || quote.items.length === 0) {
+    return {
+      items: quote.items,
+      subtotal: rawItemsSum,
+      showSeparateSurcharge: false,
+      separateSurchargeAmount: 0,
+    };
+  }
+
+  const embed = quote.surchargeEmbeddedInItems !== false;
+  if (!embed) {
+    return {
+      items: quote.items,
+      subtotal: rawItemsSum,
+      showSeparateSurcharge: true,
+      separateSurchargeAmount: surchargeAmt,
+    };
+  }
+
+  const targetSubtotal = Math.round((rawItemsSum + surchargeAmt) * 100) / 100;
+  const factor = rawItemsSum > 0 ? targetSubtotal / rawItemsSum : 1;
+
+  let runningSum = 0;
+  const adjustedItems = quote.items.map((it, idx) => {
+    const isLast = idx === quote.items.length - 1;
+    const nextTotal = isLast
+      ? Math.max(0, Math.round((targetSubtotal - runningSum) * 100) / 100)
+      : Math.round(it.totalPrice * factor * 100) / 100;
+    runningSum = Math.round((runningSum + nextTotal) * 100) / 100;
+    const safeQty = it.quantity > 0 ? it.quantity : 1;
+    const nextUnit = Math.round((nextTotal / safeQty) * 100) / 100;
+    return {
+      ...it,
+      unitPrice: nextUnit,
+      totalPrice: nextTotal,
+    };
+  });
+
+  return {
+    items: adjustedItems,
+    subtotal: targetSubtotal,
+    showSeparateSurcharge: false,
+    separateSurchargeAmount: 0,
   };
 }
 
@@ -338,10 +427,23 @@ export function estimateQuoteInternalCost(
   };
 }
 
-/** Remove qualquer campo interno antes de expor o orçamento na API pública `/api/orcamentos/[token]` */
+/** Remove campos internos e dilui acréscimo embutido antes de expor o orçamento na API pública */
 export function sanitizeQuoteForPublic(quote: Quote): PublicQuoteData {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const { internalNotes, convertedOrderId, convertedOrderNumber, ...safe } = quote;
+  const visible = getCustomerVisibleQuoteBreakdown(safe);
+
+  if (!visible.showSeparateSurcharge && (safe.surchargeAmount || 0) > 0) {
+    return {
+      ...safe,
+      items: visible.items,
+      subtotal: visible.subtotal,
+      surchargePercent: undefined,
+      surchargeAmount: undefined,
+      surchargeEmbeddedInItems: undefined,
+    };
+  }
+
   return safe;
 }
 
@@ -352,6 +454,7 @@ export function buildQuoteWhatsAppMessage(
   publicUrl?: string
 ): string {
   const firstName = quote.customerName.trim().split(/\s+/)[0] || '';
+  const visible = getCustomerVisibleQuoteBreakdown(quote);
   const lines: string[] = [];
 
   lines.push(firstName ? `Olá, ${firstName}.` : 'Olá.');
@@ -370,13 +473,18 @@ export function buildQuoteWhatsAppMessage(
   }
 
   lines.push('*Itens da Encomenda:*');
-  for (const item of quote.items) {
+  for (const item of visible.items) {
     lines.push(`• ${item.title}: ${formatCurrency(item.totalPrice)}`);
   }
 
   lines.push('');
+  if (visible.showSeparateSurcharge || quote.discountAmount > 0 || (quote.deliveryType === 'delivery' && quote.deliveryFee > 0)) {
+    lines.push(`Subtotal: ${formatCurrency(visible.subtotal)}`);
+  }
+  if (visible.showSeparateSurcharge && visible.separateSurchargeAmount > 0) {
+    lines.push(`Produção especial: +${formatCurrency(visible.separateSurchargeAmount)}`);
+  }
   if (quote.discountAmount > 0) {
-    lines.push(`Subtotal: ${formatCurrency(quote.subtotal)}`);
     lines.push(`Desconto: -${formatCurrency(quote.discountAmount)}`);
   }
   if (quote.deliveryType === 'delivery' && quote.deliveryFee > 0) {
@@ -411,7 +519,8 @@ export function buildQuoteWhatsAppMessage(
 export function buildOrderPayloadFromQuote(
   quote: Quote
 ): Omit<Order, 'id' | 'orderNumber' | 'createdAt' | 'orderStatus'> {
-  const orderItems: OrderItem[] = quote.items.map((it, idx) => ({
+  const visible = getCustomerVisibleQuoteBreakdown(quote);
+  const orderItems: OrderItem[] = visible.items.map((it, idx) => ({
     id: `qitem-${Date.now()}-${idx}`,
     productId: it.productId || `quote-item-${idx}`,
     productName:

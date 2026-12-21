@@ -29,6 +29,7 @@ import { buildQuotePdfBase64, downloadQuotePdf } from '@/lib/quote-pdf';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 import QuoteProposalDocument, { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   APPLE_SPRING,
   AnimatedCheckmark,
@@ -196,6 +197,8 @@ export default function AdminOrcamentosPage() {
   const [guestCountInput, setGuestCountInput] = useState('');
 
   const [items, setItems] = useState<QuoteItem[]>([]);
+  const [surchargePercentInput, setSurchargePercentInput] = useState('');
+  const [surchargeEmbeddedInItems, setSurchargeEmbeddedInItems] = useState(true);
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountValueInput, setDiscountValueInput] = useState('');
   const [deliveryType, setDeliveryType] = useState<'pickup' | 'delivery'>('pickup');
@@ -291,9 +294,13 @@ export default function AdminOrcamentosPage() {
       quoteDefaults: {
         ...defaultsDraft,
         defaultValidityDays: Math.max(1, Math.min(90, Number(defaultsDraft.defaultValidityDays) || 7)),
+        weddingSurchargePercent: Math.max(
+          0,
+          Math.min(200, Number(defaultsDraft.weddingSurchargePercent) || 0)
+        ),
       },
     });
-    showToast('Textos padrão salvos e sincronizados na nuvem!');
+    showToast('Textos e regras padrão salvos e sincronizados na nuvem!');
   };
 
   const handleResetDefaults = () => {
@@ -316,6 +323,8 @@ export default function AdminOrcamentosPage() {
     setEventTime('15:00');
     setGuestCountInput('');
     setItems([]);
+    setSurchargePercentInput('');
+    setSurchargeEmbeddedInItems(true);
     setDiscountType('fixed');
     setDiscountValueInput('');
     setDeliveryType('pickup');
@@ -355,6 +364,8 @@ export default function AdminOrcamentosPage() {
     setEventTime(q.eventTime || '15:00');
     setGuestCountInput(q.guestCount ? String(q.guestCount) : '');
     setItems(q.items || []);
+    setSurchargePercentInput(q.surchargePercent ? String(q.surchargePercent) : '');
+    setSurchargeEmbeddedInItems(q.surchargeEmbeddedInItems !== false);
     setDiscountType(q.discountType || 'fixed');
     setDiscountValueInput(q.discountValue ? String(q.discountValue) : '');
     setDeliveryType(q.deliveryType || 'pickup');
@@ -378,6 +389,10 @@ export default function AdminOrcamentosPage() {
   // ============================================================================
   // CÁLCULOS AO VIVO DO MONTADOR
   // ============================================================================
+  const parsedSurchargePercent = Math.max(
+    0,
+    Math.min(200, parseFloat(surchargePercentInput.replace(',', '.')) || 0)
+  );
   const parsedDiscountValue = parseFloat(discountValueInput.replace(',', '.')) || 0;
   const parsedDeliveryFee = parseFloat(deliveryFeeInput.replace(',', '.')) || 0;
   const parsedGuests = parseInt(guestCountInput, 10) || 0;
@@ -391,6 +406,7 @@ export default function AdminOrcamentosPage() {
     () =>
       calculateQuoteTotals({
         items,
+        surchargePercent: parsedSurchargePercent,
         discountType,
         discountValue: parsedDiscountValue,
         deliveryType,
@@ -402,6 +418,7 @@ export default function AdminOrcamentosPage() {
       }),
     [
       items,
+      parsedSurchargePercent,
       discountType,
       parsedDiscountValue,
       deliveryType,
@@ -671,6 +688,9 @@ export default function AdminOrcamentosPage() {
       guestCount: parsedGuests > 0 ? parsedGuests : undefined,
       items,
       subtotal: liveTotals.subtotal,
+      surchargePercent: parsedSurchargePercent > 0 ? parsedSurchargePercent : undefined,
+      surchargeAmount: liveTotals.surchargeAmount > 0 ? liveTotals.surchargeAmount : undefined,
+      surchargeEmbeddedInItems: parsedSurchargePercent > 0 ? surchargeEmbeddedInItems : undefined,
       discountType,
       discountValue: parsedDiscountValue,
       discountAmount: liveTotals.discountAmount,
@@ -1149,10 +1169,12 @@ export default function AdminOrcamentosPage() {
                             )}
                           </div>
 
-                          <select
+                          <AppleSelect
+                            size="xs"
                             value={q.status}
-                            onChange={(e) => {
-                              const next = e.target.value as QuoteStatus;
+                            ariaLabel="Alterar status do orçamento"
+                            onChange={(val) => {
+                              const next = val as QuoteStatus;
                               updateQuote(q.id, {
                                 status: next,
                                 sentAt: next === 'sent' ? q.sentAt || new Date().toISOString() : q.sentAt,
@@ -1162,15 +1184,14 @@ export default function AdminOrcamentosPage() {
                                     : q.approvedAt,
                               });
                             }}
-                            aria-label="Alterar status do orçamento"
-                            className="px-2.5 py-1 rounded-full apple-input text-[11px] font-medium text-[#5E4A3B]"
-                          >
-                            <option value="draft">Rascunho</option>
-                            <option value="sent">Enviado</option>
-                            <option value="approved">Aprovado</option>
-                            <option value="declined">Recusado</option>
-                            <option value="expired">Expirado</option>
-                          </select>
+                            options={[
+                              { value: 'draft', label: 'Rascunho' },
+                              { value: 'sent', label: 'Enviado' },
+                              { value: 'approved', label: 'Aprovado' },
+                              { value: 'declined', label: 'Recusado' },
+                              { value: 'expired', label: 'Expirado' },
+                            ]}
+                          />
                         </div>
                       </div>
 
@@ -1361,17 +1382,32 @@ export default function AdminOrcamentosPage() {
 
                 <div className="space-y-1">
                   <label className="font-semibold text-[#5A4435] block">Tipo de evento</label>
-                  <select
+                  <AppleSelect
                     value={eventType}
-                    onChange={(e) => setEventType(e.target.value as CustomerEventType)}
-                    className="w-full px-3.5 py-2.5 rounded-xl apple-input"
-                  >
-                    {EVENT_TYPE_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    onChange={(val) => {
+                      const next = val as CustomerEventType;
+                      const prevType = eventType;
+                      setEventType(next);
+                      const defaultWedPct = resolvedDefaults.weddingSurchargePercent;
+                      if (next === 'wedding' && parsedSurchargePercent === 0 && defaultWedPct > 0) {
+                        setSurchargePercentInput(String(defaultWedPct));
+                        showToast(
+                          `Acréscimo de casamento (+${defaultWedPct}%) ativado automaticamente — ajuste se quiser.`
+                        );
+                      } else if (
+                        prevType === 'wedding' &&
+                        next !== 'wedding' &&
+                        parsedSurchargePercent === defaultWedPct
+                      ) {
+                        setSurchargePercentInput('');
+                      }
+                    }}
+                    options={EVENT_TYPE_OPTIONS.map((opt) => ({
+                      value: opt.value,
+                      label: opt.label,
+                    }))}
+                  />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1467,18 +1503,18 @@ export default function AdminOrcamentosPage() {
                     />
 
                     {wrappers.length > 0 && (
-                      <select
+                      <AppleSelect
+                        size="sm"
                         value={selectedWrapperId || wrappers[0]?.id || ''}
-                        onChange={(e) => setSelectedWrapperId(e.target.value)}
-                        className="px-3 py-1.5 rounded-full apple-input text-[11px] font-medium"
-                      >
-                        {wrappers.map((w) => (
-                          <option key={w.id} value={w.id}>
-                            Forminha: {w.name}
-                            {w.extraPrice > 0 ? ` (+${formatCurrency(w.extraPrice)}/cento)` : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSelectedWrapperId}
+                        className="rounded-full"
+                        options={wrappers.map((w) => ({
+                          value: w.id,
+                          label: `Forminha: ${w.name}${
+                            w.extraPrice > 0 ? ` (+${formatCurrency(w.extraPrice)}/cento)` : ''
+                          }`,
+                        }))}
+                      />
                     )}
                   </div>
 
@@ -1574,34 +1610,30 @@ export default function AdminOrcamentosPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Tamanho / Peso</label>
-                      <select
+                      <AppleSelect
+                        size="sm"
                         value={cakeSizeId || cakeSizes[0]?.id || ''}
-                        onChange={(e) => setCakeSizeId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl apple-input"
-                      >
-                        {cakeSizes.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.name}
-                            {s.extraPrice > 0 ? ` (+${formatCurrency(s.extraPrice)})` : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setCakeSizeId}
+                        className="w-full"
+                        options={cakeSizes.map((s) => ({
+                          value: s.id,
+                          label: `${s.name}${s.extraPrice > 0 ? ` (+${formatCurrency(s.extraPrice)})` : ''}`,
+                        }))}
+                      />
                     </div>
 
                     <div className="space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Massa</label>
-                      <select
+                      <AppleSelect
+                        size="sm"
                         value={cakeDoughId || cakeDoughs[0]?.id || ''}
-                        onChange={(e) => setCakeDoughId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl apple-input"
-                      >
-                        {cakeDoughs.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.name}
-                            {d.extraPrice > 0 ? ` (+${formatCurrency(d.extraPrice)})` : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setCakeDoughId}
+                        className="w-full"
+                        options={cakeDoughs.map((d) => ({
+                          value: d.id,
+                          label: `${d.name}${d.extraPrice > 0 ? ` (+${formatCurrency(d.extraPrice)})` : ''}`,
+                        }))}
+                      />
                     </div>
 
                     <div className="space-y-1 sm:col-span-2">
@@ -1640,18 +1672,16 @@ export default function AdminOrcamentosPage() {
 
                     <div className="space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Cobertura / Decoração</label>
-                      <select
+                      <AppleSelect
+                        size="sm"
                         value={cakeToppingId || cakeToppings[0]?.id || ''}
-                        onChange={(e) => setCakeToppingId(e.target.value)}
-                        className="w-full px-3 py-2 rounded-xl apple-input"
-                      >
-                        {cakeToppings.map((t) => (
-                          <option key={t.id} value={t.id}>
-                            {t.name}
-                            {t.extraPrice > 0 ? ` (+${formatCurrency(t.extraPrice)})` : ''}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setCakeToppingId}
+                        className="w-full"
+                        options={cakeToppings.map((t) => ({
+                          value: t.id,
+                          label: `${t.name}${t.extraPrice > 0 ? ` (+${formatCurrency(t.extraPrice)})` : ''}`,
+                        }))}
+                      />
                     </div>
 
                     <div className="space-y-1">
@@ -1718,22 +1748,23 @@ export default function AdminOrcamentosPage() {
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
                     <div className="sm:col-span-6 space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Produto</label>
-                      <select
+                      <AppleSelect
+                        size="sm"
+                        searchable
                         value={selectedProductId}
-                        onChange={(e) => {
-                          setSelectedProductId(e.target.value);
-                          const p = products.find((x) => x.id === e.target.value);
+                        placeholder="Selecione um produto..."
+                        className="w-full"
+                        onChange={(val) => {
+                          setSelectedProductId(val);
+                          const p = products.find((x) => x.id === val);
                           if (p) setSelectedProductPrice(String(p.price));
                         }}
-                        className="w-full px-3 py-2 rounded-xl apple-input"
-                      >
-                        <option value="">Selecione um produto...</option>
-                        {products.map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} ({formatCurrency(p.price)})
-                          </option>
-                        ))}
-                      </select>
+                        options={products.map((p) => ({
+                          value: p.id,
+                          label: p.name,
+                          hint: formatCurrency(p.price),
+                        }))}
+                      />
                     </div>
                     <div className="sm:col-span-3 space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Qtd.</label>
@@ -1918,18 +1949,98 @@ export default function AdminOrcamentosPage() {
                 3. Condições, Desconto & Explicações
               </h2>
 
+              {/* Acréscimo de Casamento / Produção Intensiva (%) */}
+              <div
+                className={`p-3.5 rounded-2xl border space-y-3 transition-colors ${
+                  eventType === 'wedding' || parsedSurchargePercent > 0
+                    ? 'bg-[#FAF2E6]/80 border-[#E3C9A8]'
+                    : 'bg-[#FAF7F2] border-[#2E1609]/[0.07]'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[#241208] block">
+                      Acréscimo de Casamento / Produção Especial (%)
+                    </span>
+                    <span className="text-[10.5px] text-[#7A6353]">
+                      Compensa produção noturna, acabamento fino e maior volume de doces.
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {[0, 15, 20, 25, 30].map((pct) => {
+                      const active = parsedSurchargePercent === pct;
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => setSurchargePercentInput(pct === 0 ? '' : String(pct))}
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors tabular-nums ${
+                            active
+                              ? 'bg-[#241208] text-white border-[#241208]'
+                              : 'bg-white text-[#5E4A3B] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                          }`}
+                        >
+                          {pct === 0 ? 'Sem' : `+${pct}%`}
+                        </button>
+                      );
+                    })}
+                    <div className="relative w-16">
+                      <input
+                        type="number"
+                        step="1"
+                        min="0"
+                        max="200"
+                        placeholder="0"
+                        value={surchargePercentInput}
+                        onChange={(e) => setSurchargePercentInput(e.target.value)}
+                        className="w-full pl-2.5 pr-5 py-1 rounded-full apple-input text-right font-semibold tabular-nums"
+                      />
+                      <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-semibold text-[#8E7765]">
+                        %
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <AnimatedCollapse open={parsedSurchargePercent > 0}>
+                  <div
+                    onClick={() => setSurchargeEmbeddedInItems((v) => !v)}
+                    className="pt-2.5 border-t border-[#2E1609]/[0.08] flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div>
+                      <span className="font-semibold text-[#241208] block">
+                        Embutir discretamente no valor dos itens (recomendado)
+                      </span>
+                      <span className="text-[10.5px] text-[#7A6353]">
+                        {surchargeEmbeddedInItems
+                          ? `A cliente vê os preços já ajustados (+${formatCurrency(liveTotals.surchargeAmount)} diluído), sem linha de taxa extra.`
+                          : `Exibe uma linha separada "Produção especial: +${formatCurrency(liveTotals.surchargeAmount)}" na proposta.`}
+                      </span>
+                    </div>
+                    <ElasticSwitch
+                      checked={surchargeEmbeddedInItems}
+                      onChange={setSurchargeEmbeddedInItems}
+                      ariaLabel="Embutir acréscimo no valor dos itens"
+                    />
+                  </div>
+                </AnimatedCollapse>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="font-semibold text-[#5A4435] block">Desconto</label>
                   <div className="flex gap-1.5">
-                    <select
+                    <AppleSelect
+                      size="sm"
                       value={discountType}
-                      onChange={(e) => setDiscountType(e.target.value as 'fixed' | 'percent')}
-                      className="w-20 px-2 py-2 rounded-xl apple-input font-semibold"
-                    >
-                      <option value="fixed">R$</option>
-                      <option value="percent">%</option>
-                    </select>
+                      onChange={(val) => setDiscountType(val as 'fixed' | 'percent')}
+                      className="w-20"
+                      options={[
+                        { value: 'fixed', label: 'R$' },
+                        { value: 'percent', label: '%' },
+                      ]}
+                    />
                     <input
                       type="number"
                       step="0.01"
@@ -1944,14 +2055,16 @@ export default function AdminOrcamentosPage() {
 
                 <div className="space-y-1">
                   <label className="font-semibold text-[#5A4435] block">Recebimento</label>
-                  <select
+                  <AppleSelect
+                    size="sm"
                     value={deliveryType}
-                    onChange={(e) => setDeliveryType(e.target.value as 'pickup' | 'delivery')}
-                    className="w-full px-3 py-2 rounded-xl apple-input"
-                  >
-                    <option value="pickup">Retirada no ateliê</option>
-                    <option value="delivery">Entrega</option>
-                  </select>
+                    onChange={(val) => setDeliveryType(val as 'pickup' | 'delivery')}
+                    className="w-full"
+                    options={[
+                      { value: 'pickup', label: 'Retirada no ateliê' },
+                      { value: 'delivery', label: 'Entrega' },
+                    ]}
+                  />
                 </div>
 
                 <div className="space-y-1">
@@ -2149,11 +2262,21 @@ export default function AdminOrcamentosPage() {
 
               <div className="space-y-1.5 text-xs text-[#E6D3BF] border-t border-white/10 pt-3">
                 <div className="flex justify-between">
-                  <span>Subtotal</span>
+                  <span>{liveTotals.surchargeAmount > 0 ? 'Base dos itens' : 'Subtotal'}</span>
                   <span className="tabular-nums font-medium">
-                    <RollingCurrency value={liveTotals.subtotal} />
+                    <RollingCurrency value={liveTotals.baseSubtotal} />
                   </span>
                 </div>
+                {liveTotals.surchargeAmount > 0 && (
+                  <div className="flex justify-between text-[#DDA96D]">
+                    <span>
+                      Acréscimo {eventType === 'wedding' ? 'Casamento' : 'Especial'} (+{liveTotals.surchargePercent}%)
+                    </span>
+                    <span className="tabular-nums font-semibold">
+                      + <RollingCurrency value={liveTotals.surchargeAmount} />
+                    </span>
+                  </div>
+                )}
                 {liveTotals.discountAmount > 0 && (
                   <div className="flex justify-between text-emerald-300">
                     <span>Desconto</span>
@@ -2314,7 +2437,7 @@ export default function AdminOrcamentosPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
                 Validade padrão da proposta (dias)
@@ -2334,19 +2457,42 @@ export default function AdminOrcamentosPage() {
               />
             </div>
 
-            <div className="sm:col-span-2 space-y-1">
+            <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
-                Mensagem de Apresentação (topo da proposta)
+                Acréscimo padrão para Casamentos (%)
               </label>
-              <textarea
-                rows={2}
-                value={defaultsDraft.introMessage}
+              <input
+                type="number"
+                min="0"
+                max="200"
+                step="1"
+                value={defaultsDraft.weddingSurchargePercent}
                 onChange={(e) =>
-                  setDefaultsDraft((prev) => ({ ...prev, introMessage: e.target.value }))
+                  setDefaultsDraft((prev) => ({
+                    ...prev,
+                    weddingSurchargePercent: Math.max(0, Math.min(200, parseFloat(e.target.value) || 0)),
+                  }))
                 }
-                className="w-full px-3.5 py-2.5 rounded-xl apple-input"
+                className="w-full px-3.5 py-2.5 rounded-xl apple-input tabular-nums"
               />
+              <span className="text-[10.5px] text-[#8E7765] block">
+                Sugerido automaticamente ao escolher &ldquo;Casamento / Bodas&rdquo; (embutido no valor dos itens).
+              </span>
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-semibold text-[#241208] block">
+              Mensagem de Apresentação (topo da proposta)
+            </label>
+            <textarea
+              rows={2}
+              value={defaultsDraft.introMessage}
+              onChange={(e) =>
+                setDefaultsDraft((prev) => ({ ...prev, introMessage: e.target.value }))
+              }
+              className="w-full px-3.5 py-2.5 rounded-xl apple-input"
+            />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

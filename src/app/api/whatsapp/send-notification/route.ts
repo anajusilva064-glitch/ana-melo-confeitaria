@@ -52,15 +52,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({
-      success: res.success || customerSent,
-      messageId: res.messageId,
-      phone: digits,
-      orderNumber,
-      customerName,
-      status,
-      customerNotified: customerSent,
-    });
+    const overallSuccess = res.success || customerSent;
+    return NextResponse.json(
+      {
+        success: overallSuccess,
+        messageId: res.messageId,
+        error: overallSuccess ? undefined : res.error || 'Falha ao enviar mensagem pelo WhatsApp.',
+        phone: digits,
+        orderNumber,
+        customerName,
+        status,
+        customerNotified: customerSent,
+      },
+      { status: overallSuccess ? 200 : 503 }
+    );
   } catch (error: unknown) {
     console.error('[WhatsApp Notification] Erro inesperado:', error);
     return NextResponse.json({ error: 'Erro interno no processamento da notificação.' }, { status: 500 });

@@ -11,6 +11,7 @@ import {
   ElasticSwitch,
   SlidingTabs,
 } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import { CustomerEventType } from '@/types';
 import { CUSTOMER_EVENT_TYPE_LABELS, formatDayMonthBR } from '@/lib/loyalty';
 import { formatCurrency } from '@/lib/utils';
@@ -680,17 +681,16 @@ export default function CustomerAccountModal() {
                         onChange={(e) => setDateLabel(e.target.value)}
                         className="w-full px-3 py-2 rounded-xl apple-input"
                       />
-                      <select
+                      <AppleSelect
+                        size="sm"
                         value={dateType}
-                        onChange={(e) => setDateType(e.target.value as CustomerEventType)}
-                        className="w-full px-3 py-2 rounded-xl apple-input"
-                      >
-                        {EVENT_TYPE_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setDateType(val as CustomerEventType)}
+                        className="w-full"
+                        options={EVENT_TYPE_OPTIONS.map((opt) => ({
+                          value: opt.value,
+                          label: opt.label,
+                        }))}
+                      />
                       <div className="grid grid-cols-2 gap-2">
                         <input
                           type="number"
@@ -701,17 +701,16 @@ export default function CustomerAccountModal() {
                           placeholder="Dia"
                           className="w-full px-3 py-2 rounded-xl apple-input text-center"
                         />
-                        <select
-                          value={dateMonth}
-                          onChange={(e) => setDateMonth(Number(e.target.value))}
-                          className="w-full px-2.5 py-2 rounded-xl apple-input"
-                        >
-                          {MONTHS.map((m, idx) => (
-                            <option key={m} value={idx + 1}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
+                        <AppleSelect
+                          size="sm"
+                          value={String(dateMonth)}
+                          onChange={(val) => setDateMonth(Number(val))}
+                          className="w-full"
+                          options={MONTHS.map((m, idx) => ({
+                            value: String(idx + 1),
+                            label: m,
+                          }))}
+                        />
                       </div>
                       <div className="flex justify-end gap-2">
                         <button

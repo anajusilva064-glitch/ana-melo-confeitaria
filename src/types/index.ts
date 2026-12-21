@@ -456,6 +456,7 @@ export type QuoteItem = {
 
 export type QuoteDefaults = {
   defaultValidityDays: number; // padrão: 7 dias
+  weddingSurchargePercent: number; // padrão: 20% para casamentos (produção intensiva)
   introMessage: string;
   reservationTerms: string;
   paymentTerms: string;
@@ -483,6 +484,9 @@ export type Quote = {
   // Itens & Valores
   items: QuoteItem[];
   subtotal: number;
+  surchargePercent?: number; // % extra opcional (ex: casamento / produção intensiva)
+  surchargeAmount?: number; // valor em R$ do acréscimo
+  surchargeEmbeddedInItems?: boolean; // padrão true: dilui discretamente no preço dos itens pro cliente
   discountType: 'fixed' | 'percent';
   discountValue: number; // valor em R$ (fixed) ou % (percent)
   discountAmount: number; // valor efetivamente descontado em R$

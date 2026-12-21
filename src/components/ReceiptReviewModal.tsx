@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Ingredient, TransactionPaymentMethod, TransactionStockItem } from '@/types';
 import { ReceiptScanResult, normalizeReceiptAliasKey } from '@/lib/receipt-scanner';
 import { APPLE_SPRING } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import {
   Check,
@@ -577,19 +578,18 @@ export default function ReceiptReviewModal({
                             <label className="block text-[10px] font-semibold text-[#6A5545] mb-0.5">
                               Unidade
                             </label>
-                            <select
+                            <AppleSelect
+                              size="sm"
                               value={row.unit}
-                              onChange={(e) =>
-                                updateRow(idx, { unit: e.target.value as Ingredient['unit'] })
+                              onChange={(val) =>
+                                updateRow(idx, { unit: val as Ingredient['unit'] })
                               }
-                              className="w-full px-2.5 py-1.5 rounded-lg apple-select text-xs font-medium text-[#241208] cursor-pointer"
-                            >
-                              {UNIT_OPTIONS.map((u) => (
-                                <option key={u.value} value={u.value}>
-                                  {u.label}
-                                </option>
-                              ))}
-                            </select>
+                              className="w-full"
+                              options={UNIT_OPTIONS.map((u) => ({
+                                value: u.value,
+                                label: u.label,
+                              }))}
+                            />
                           </div>
                         </div>
                       )}

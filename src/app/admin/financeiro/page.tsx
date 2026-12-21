@@ -28,6 +28,7 @@ import { compressImageFile } from '@/lib/image-upload';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { ReceiptScanResult } from '@/lib/receipt-scanner';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import AppleSelect from '@/components/ui/AppleSelect';
 import FinancialPlanningView from '@/components/FinancialPlanningView';
 import ReceiptReviewModal, { ReceiptReviewConfirmPayload } from '@/components/ReceiptReviewModal';
 import { AnimatePresence, motion } from 'motion/react';
@@ -3358,17 +3359,16 @@ export default function AdminFinanceiroPage() {
                           <label className="block text-[10px] font-semibold text-[#5A4435] mb-0.5">
                             Unidade
                           </label>
-                          <select
+                          <AppleSelect
+                            size="sm"
                             value={newIngUnit}
-                            onChange={(e) => setNewIngUnit(e.target.value as Ingredient['unit'])}
-                            className="w-full px-2.5 py-2 rounded-xl apple-input text-xs text-[#241208]"
-                          >
-                            {INGREDIENT_UNIT_OPTIONS.map((u) => (
-                              <option key={u.value} value={u.value}>
-                                {u.label}
-                              </option>
-                            ))}
-                          </select>
+                            onChange={(val) => setNewIngUnit(val as Ingredient['unit'])}
+                            className="w-full"
+                            options={INGREDIENT_UNIT_OPTIONS.map((u) => ({
+                              value: u.value,
+                              label: u.label,
+                            }))}
+                          />
                         </div>
                       </div>
 
@@ -3675,17 +3675,16 @@ export default function AdminFinanceiroPage() {
                           <label className="block text-[10px] font-semibold text-[#6A5545] mb-0.5">
                             Parcelas
                           </label>
-                          <select
-                            value={txInstallments}
-                            onChange={(e) => setTxInstallments(parseInt(e.target.value, 10) || 1)}
-                            className="w-full px-2.5 py-2 rounded-xl bg-white border border-[#E2CEB5] text-xs text-[#241208] font-medium"
-                          >
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => (
-                              <option key={n} value={n}>
-                                {n === 1 ? '1x na fatura' : `${n}x parcelado`}
-                              </option>
-                            ))}
-                          </select>
+                          <AppleSelect
+                            size="sm"
+                            value={String(txInstallments)}
+                            onChange={(val) => setTxInstallments(parseInt(val, 10) || 1)}
+                            className="w-full"
+                            options={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].map((n) => ({
+                              value: String(n),
+                              label: n === 1 ? '1x na fatura' : `${n}x parcelado`,
+                            }))}
+                          />
                         </div>
                       )}
 

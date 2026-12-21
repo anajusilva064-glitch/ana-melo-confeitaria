@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/utils';
 import { compressImageFiles, getProductImages } from '@/lib/image-upload';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { APPLE_SPRING, AnimatedCheckmark, ElasticSwitch } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Plus,
   Pencil,
@@ -265,18 +266,15 @@ export default function AdminCardapioPage() {
           />
         </div>
 
-        <select
+        <AppleSelect
           value={selectedCatId}
-          onChange={(e) => setSelectedCatId(e.target.value)}
-          className="w-full sm:w-60 px-4 py-2.5 rounded-full apple-input text-xs sm:text-sm font-medium text-[#241208]"
-        >
-          <option value="all">Todas as Categorias ({products.length})</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </select>
+          onChange={setSelectedCatId}
+          className="w-full sm:w-60 rounded-full"
+          options={[
+            { value: 'all', label: `Todas as Categorias (${products.length})` },
+            ...categories.map((c) => ({ value: c.id, label: c.name })),
+          ]}
+        />
       </div>
 
       {/* Products List */}
@@ -426,17 +424,12 @@ export default function AdminCardapioPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#5E4A3B] mb-1.5">Categoria *</label>
-                  <select
+                  <AppleSelect
                     value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setCategoryId}
+                    className="w-full"
+                    options={categories.map((c) => ({ value: c.id, label: c.name }))}
+                  />
                 </div>
 
                 <div>

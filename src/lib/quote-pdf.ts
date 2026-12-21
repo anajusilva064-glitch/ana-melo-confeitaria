@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { PublicQuoteData } from '@/types';
 import { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
-import { formatDateBR, isQuoteExpired } from '@/lib/quotes';
+import { formatDateBR, getCustomerVisibleQuoteBreakdown, isQuoteExpired } from '@/lib/quotes';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { formatCurrency } from '@/lib/utils';
 
@@ -118,6 +118,8 @@ export async function generateQuotePdfDocument(
   const logoDataUrl = await loadCircularLogoDataUrl();
   const expired = isQuoteExpired(quote);
   const createdDateStr = quote.createdAt ? quote.createdAt.slice(0, 10) : '';
+  const visibleBreakdown = getCustomerVisibleQuoteBreakdown(quote);
+  const displayItems = visibleBreakdown.items;
 
   let y = 0;
 
@@ -315,8 +317,8 @@ export async function generateQuotePdfDocument(
   doc.rect(marginX, y + 2, 14, 0.7, 'F');
   y += 8;
 
-  for (let idx = 0; idx < quote.items.length; idx++) {
-    const item = quote.items[idx];
+  for (let idx = 0; idx < displayItems.length; idx++) {
+    const item = displayItems[idx];
     const hasFlavors = Boolean(item.customDetails?.selectedFlavors?.length);
     const parsedFlavors = hasFlavors
       ? (item.customDetails?.selectedFlavors || []).map(parseFlavorDisplay)
@@ -503,11 +505,19 @@ export async function generateQuotePdfDocument(
     ? calculateCardChargeWithFee(quote.depositAmount, quote.cardFeePercent || 4.99)
     : { netAmount: quote.depositAmount, feeAmount: 0, grossAmount: quote.depositAmount };
 
-  const hasAdjustments = quote.discountAmount > 0 || quote.deliveryType === 'delivery';
+  const hasAdjustments =
+    visibleBreakdown.showSeparateSurcharge ||
+    quote.discountAmount > 0 ||
+    quote.deliveryType === 'delivery';
   const hasDepositBox = quote.enableHalfDeposit && quote.totalAmount > 0;
   const hasCardNote = quote.showCardOption && quote.totalAmount > 0;
 
-  const summaryTopH = hasAdjustments ? 24 : 18;
+  const adjustmentRowsCount =
+    1 +
+    (visibleBreakdown.showSeparateSurcharge ? 1 : 0) +
+    (quote.discountAmount > 0 ? 1 : 0) +
+    (quote.deliveryType === 'delivery' ? 1 : 0);
+  const summaryTopH = hasAdjustments ? Math.max(24, 9 + adjustmentRowsCount * 4.8) : 18;
   const depositRowH = hasDepositBox ? 20 : 0;
   const cardRowH = hasCardNote ? 9 : 0;
   const summaryH = summaryTopH + depositRowH + cardRowH + 8;
@@ -522,7 +532,7 @@ export async function generateQuotePdfDocument(
   const pad = 6;
   let sy = y + 7.5;
 
-  // Esquerda: Subtotal / Desconto / Entrega (só exibe detalhes quando há desconto ou entrega!)
+  // Esquerda: Subtotal / Produção especial / Desconto / Entrega (só exibe detalhes quando existem!)
   if (hasAdjustments) {
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
@@ -530,9 +540,25 @@ export async function generateQuotePdfDocument(
     doc.text('Subtotal', marginX + pad, sy);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...ESPRESSO);
-    doc.text(cleanPdfText(formatCurrency(quote.subtotal)), marginX + 68, sy, { align: 'right' });
+    doc.text(cleanPdfText(formatCurrency(visibleBreakdown.subtotal)), marginX + 68, sy, {
+      align: 'right',
+    });
 
     let leftY = sy + 4.8;
+    if (visibleBreakdown.showSeparateSurcharge && visibleBreakdown.separateSurchargeAmount > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...TEXT_BODY);
+      doc.text('Produção especial', marginX + pad, leftY);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...ESPRESSO);
+      doc.text(
+        cleanPdfText(`+ ${formatCurrency(visibleBreakdown.separateSurchargeAmount)}`),
+        marginX + 68,
+        leftY,
+        { align: 'right' }
+      );
+      leftY += 4.8;
+    }
     if (quote.discountAmount > 0) {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(...EMERALD_DARK);

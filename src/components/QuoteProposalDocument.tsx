@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { PublicQuoteData } from '@/types';
-import { formatDateBR, isQuoteExpired } from '@/lib/quotes';
+import { formatDateBR, getCustomerVisibleQuoteBreakdown, isQuoteExpired } from '@/lib/quotes';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -44,6 +44,8 @@ export default function QuoteProposalDocument({
 }: QuoteProposalDocumentProps) {
   const expired = isQuoteExpired(quote);
   const createdDateStr = quote.createdAt ? quote.createdAt.slice(0, 10) : '';
+  const visibleBreakdown = getCustomerVisibleQuoteBreakdown(quote);
+  const displayItems = visibleBreakdown.items;
 
   const cardTotal = quote.passCardFeeToCustomer
     ? calculateCardChargeWithFee(quote.totalAmount, quote.cardFeePercent || 4.99)
@@ -212,13 +214,13 @@ export default function QuoteProposalDocument({
             </span>
           </div>
 
-          {quote.items.length === 0 ? (
+          {displayItems.length === 0 ? (
             <div className="p-6 rounded-2xl bg-[#FAF7F2] border border-dashed border-[#D9C7B4] text-center text-xs text-[#8E7765]">
               Nenhum item adicionado ainda.
             </div>
           ) : (
             <div className="space-y-3">
-              {quote.items.map((item, idx) => {
+              {displayItems.map((item, idx) => {
                 const parsedFlavors = (item.customDetails?.selectedFlavors || []).map((raw) => {
                   const cleaned = raw.replace(/\s*\(R\$\s*[\d.,]+\s*\/\s*un\)\s*/gi, '').trim();
                   const m = cleaned.match(/^(\d+\s*x)\s+(.+)$/i);
@@ -344,9 +346,17 @@ export default function QuoteProposalDocument({
               <div className="flex items-center justify-between gap-6">
                 <span>Subtotal</span>
                 <span className="font-medium text-[#241208] tabular-nums">
-                  {formatCurrency(quote.subtotal)}
+                  {formatCurrency(visibleBreakdown.subtotal)}
                 </span>
               </div>
+              {visibleBreakdown.showSeparateSurcharge && visibleBreakdown.separateSurchargeAmount > 0 && (
+                <div className="flex items-center justify-between gap-6">
+                  <span>Produção especial</span>
+                  <span className="font-medium text-[#241208] tabular-nums">
+                    + {formatCurrency(visibleBreakdown.separateSurchargeAmount)}
+                  </span>
+                </div>
+              )}
               {quote.discountAmount > 0 && (
                 <div className="flex items-center justify-between gap-6 text-emerald-700">
                   <span>

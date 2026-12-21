@@ -5,6 +5,7 @@ import { useStore } from '@/context/StoreContext';
 import { formatCurrency } from '@/lib/utils';
 import { isSupabaseConfigured } from '@/lib/supabase';
 import { ElasticSwitch } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   listAdminUsers,
   approveUserAccess,
@@ -106,7 +107,7 @@ export default function AdminConfiguracoesPage() {
   const [isLoadingQr, setIsLoadingQr] = useState<boolean>(false);
   const [connectedPhone, setConnectedPhone] = useState<string | null>(null);
   const [testPhoneNumber, setTestPhoneNumber] = useState<string>('');
-  const [testSendStatus, setTestSendStatus] = useState<string | null>(null);
+  const [testSendStatus, setTestSendStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [isSendingTest, setIsSendingTest] = useState<boolean>(false);
 
   const isConnectingRef = useRef(false);
@@ -149,7 +150,7 @@ export default function AdminConfiguracoesPage() {
     checkWhatsAppStatus();
     const interval = setInterval(() => {
       checkWhatsAppStatus();
-    }, 4500);
+    }, 15000);
     return () => {
       clearInterval(interval);
       stopQrStream();
@@ -310,16 +311,24 @@ export default function AdminConfiguracoesPage() {
       });
       const data = await res.json();
       if (data.success) {
-        setTestSendStatus('Mensagem de teste enviada com sucesso no WhatsApp!');
+        setTestSendStatus({
+          ok: true,
+          text: 'Mensagem de teste enviada com sucesso no WhatsApp!',
+        });
       } else {
-        setTestSendStatus(`Falha no envio: ${data.error || 'Verifique se o número possui WhatsApp'}`);
+        setTestSendStatus({
+          ok: false,
+          text: `Falha no envio: ${data.error || 'Não foi possível entregar a mensagem. Verifique a conexão do WhatsApp.'}`,
+        });
+        // Atualiza o status caso a sessão tenha sido encerrada no aparelho
+        void checkWhatsAppStatus();
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Erro';
-      setTestSendStatus(`Erro: ${msg}`);
+      const msg = err instanceof Error ? err.message : 'Erro de comunicação com o servidor';
+      setTestSendStatus({ ok: false, text: `Erro: ${msg}` });
     } finally {
       setIsSendingTest(false);
-      setTimeout(() => setTestSendStatus(null), 5000);
+      setTimeout(() => setTestSendStatus(null), 9000);
     }
   };
 
@@ -592,17 +601,23 @@ export default function AdminConfiguracoesPage() {
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
               <div>
                 <label className="block font-semibold text-[#7A5A43] mb-1">Tipo de Chave</label>
-                <select
+                <AppleSelect
                   value={formData.pixKeyType}
-                  onChange={(e) => setFormData({ ...formData, pixKeyType: e.target.value as any })}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] bg-white text-xs"
-                >
-                  <option value="phone">Telefone Celular</option>
-                  <option value="cpf">CPF</option>
-                  <option value="cnpj">CNPJ</option>
-                  <option value="email">E-mail</option>
-                  <option value="random">Chave Aleatória (EVP)</option>
-                </select>
+                  onChange={(val) =>
+                    setFormData({
+                      ...formData,
+                      pixKeyType: val as typeof formData.pixKeyType,
+                    })
+                  }
+                  className="w-full"
+                  options={[
+                    { value: 'phone', label: 'Telefone Celular' },
+                    { value: 'cpf', label: 'CPF' },
+                    { value: 'cnpj', label: 'CNPJ' },
+                    { value: 'email', label: 'E-mail' },
+                    { value: 'random', label: 'Chave Aleatória (EVP)' },
+                  ]}
+                />
               </div>
 
               <div>
@@ -1062,8 +1077,12 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   </button>
                 </div>
                 {testSendStatus && (
-                  <p className="text-[11px] font-semibold text-emerald-900">
-                    {testSendStatus}
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      testSendStatus.ok ? 'text-emerald-900' : 'text-rose-700'
+                    }`}
+                  >
+                    {testSendStatus.text}
                   </p>
                 )}
               </div>

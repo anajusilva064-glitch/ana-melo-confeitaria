@@ -10,6 +10,7 @@ import {
   RollingNumber,
   SlidingTabs,
 } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Plus,
   Trash2,
@@ -888,22 +889,22 @@ export default function AdminFichaTecnicaPage() {
                   }`}
                 >
                   <div className="flex-1 min-w-0">
-                    <select
+                    <AppleSelect
                       value={ing ? row.ingredientId : ''}
-                      onChange={(e) => handleUpdateRow(target, idx, 'ingredientId', e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-stone-200 bg-white font-medium text-stone-800 text-xs focus:outline-hidden focus:border-[#2E1609]"
-                    >
-                      <option value="" disabled>
-                        {row.ingredientId && !ing
+                      onChange={(val) => handleUpdateRow(target, idx, 'ingredientId', val)}
+                      size="xs"
+                      searchable
+                      placeholder={
+                        row.ingredientId && !ing
                           ? 'Insumo removido — selecione outro'
-                          : 'Selecione um insumo...'}
-                      </option>
-                      {ingredients.map((i) => (
-                        <option key={i.id} value={i.id}>
-                          {i.name} ({formatUnitCost(i.costPerUnit, i.unit)})
-                        </option>
-                      ))}
-                    </select>
+                          : 'Selecione um insumo...'
+                      }
+                      options={ingredients.map((i) => ({
+                        value: i.id,
+                        label: i.name,
+                        hint: formatUnitCost(i.costPerUnit, i.unit),
+                      }))}
+                    />
                   </div>
 
                   <div className="flex items-center justify-between sm:justify-end gap-2">
@@ -1214,22 +1215,25 @@ export default function AdminFichaTecnicaPage() {
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
                       {recipes.filter((r) => r.id !== selectedEntry.id).length > 0 && (
-                        <div className="relative flex items-center">
-                          <Copy className="w-3.5 h-3.5 text-[#7A5A43] absolute left-2.5 pointer-events-none" />
-                          <select
+                        <div className="flex items-center gap-1.5">
+                          <Copy className="w-3.5 h-3.5 text-[#7A5A43] shrink-0" />
+                          <AppleSelect
                             value=""
-                            onChange={(e) => handleCopyInsideEditor(e.target.value)}
-                            className="pl-7 pr-3 py-2 rounded-xl border border-[#D5BFA8] bg-[#FAF7F3] text-xs font-semibold text-[#5A3821] cursor-pointer"
-                          >
-                            <option value="">Copiar base de...</option>
-                            {recipes
+                            onChange={(val) => {
+                              if (val) handleCopyInsideEditor(val);
+                            }}
+                            size="xs"
+                            searchable
+                            placeholder="Copiar base de..."
+                            className="min-w-[175px]"
+                            options={recipes
                               .filter((r) => r.id !== selectedEntry.id)
-                              .map((r) => (
-                                <option key={r.id} value={r.id}>
-                                  {r.name} ({r.yieldQuantity} {r.yieldUnit})
-                                </option>
-                              ))}
-                          </select>
+                              .map((r) => ({
+                                value: r.id,
+                                label: r.name,
+                                hint: `${r.yieldQuantity} ${r.yieldUnit}`,
+                              }))}
+                          />
                         </div>
                       )}
 
@@ -1302,15 +1306,17 @@ export default function AdminFichaTecnicaPage() {
                           onChange={(e) => setDraftYield(Math.max(1, parseFloat(e.target.value) || 1))}
                           className="w-24 px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white text-sm font-bold text-[#2E1609] focus:outline-hidden focus:border-[#2E1609]"
                         />
-                        <select
+                        <AppleSelect
                           value={draftYieldUnit}
-                          onChange={(e) => setDraftYieldUnit(e.target.value as 'un' | 'kg' | 'porção')}
-                          className="px-2.5 py-2 rounded-xl border border-[#D5BFA8] bg-white text-xs font-semibold text-[#5A3821]"
-                        >
-                          <option value="un">unidades</option>
-                          <option value="kg">kg</option>
-                          <option value="porção">porções</option>
-                        </select>
+                          onChange={(val) => setDraftYieldUnit(val as 'un' | 'kg' | 'porção')}
+                          size="xs"
+                          className="w-32"
+                          options={[
+                            { value: 'un', label: 'unidades' },
+                            { value: 'kg', label: 'kg' },
+                            { value: 'porção', label: 'porções' },
+                          ]}
+                        />
                       </div>
                       {selectedEntry.isSweet && (
                         <div className="flex items-center gap-1 mt-1.5">
@@ -1414,22 +1420,23 @@ export default function AdminFichaTecnicaPage() {
                     </button>
 
                     {recipes.length > 0 && (
-                      <div className="relative flex items-center">
-                        <Copy className="w-3.5 h-3.5 text-[#7A5A43] absolute left-3 pointer-events-none" />
-                        <select
+                      <div className="flex items-center gap-1.5">
+                        <Copy className="w-3.5 h-3.5 text-[#7A5A43] shrink-0" />
+                        <AppleSelect
                           value=""
-                          onChange={(e) => {
-                            if (e.target.value) openEditorForEntry(selectedEntry, e.target.value);
+                          onChange={(val) => {
+                            if (val) openEditorForEntry(selectedEntry, val);
                           }}
-                          className="pl-8 pr-3 py-2.5 rounded-xl border border-[#D5BFA8] bg-[#FAF7F3] text-xs font-semibold text-[#5A3821] cursor-pointer"
-                        >
-                          <option value="">Começar copiando de...</option>
-                          {recipes.map((r) => (
-                            <option key={r.id} value={r.id}>
-                              {r.name} ({r.yieldQuantity} {r.yieldUnit})
-                            </option>
-                          ))}
-                        </select>
+                          size="sm"
+                          searchable
+                          placeholder="Começar copiando de..."
+                          className="min-w-[210px]"
+                          options={recipes.map((r) => ({
+                            value: r.id,
+                            label: r.name,
+                            hint: `${r.yieldQuantity} ${r.yieldUnit}`,
+                          }))}
+                        />
                       </div>
                     )}
                   </div>
@@ -1778,16 +1785,18 @@ export default function AdminFichaTecnicaPage() {
             </span>
             <div className="flex items-center gap-1.5 text-xs">
               <span className="text-stone-500">Ordenar:</span>
-              <select
+              <AppleSelect
                 value={compareSort}
-                onChange={(e) => setCompareSort(e.target.value as any)}
-                className="px-2.5 py-1.5 rounded-lg border border-[#D5BFA8] bg-white text-xs font-semibold text-[#2E1609]"
-              >
-                <option value="margin_desc">Maior margem</option>
-                <option value="margin_asc">Menor margem (alerta)</option>
-                <option value="cost_asc">Menor custo</option>
-                <option value="name">Nome (A-Z)</option>
-              </select>
+                onChange={(val) => setCompareSort(val as any)}
+                size="xs"
+                className="w-48"
+                options={[
+                  { value: 'margin_desc', label: 'Maior margem' },
+                  { value: 'margin_asc', label: 'Menor margem (alerta)' },
+                  { value: 'cost_asc', label: 'Menor custo' },
+                  { value: 'name', label: 'Nome (A-Z)' },
+                ]}
+              />
             </div>
           </div>
 
@@ -1898,17 +1907,18 @@ export default function AdminFichaTecnicaPage() {
                     <label className="block text-[11px] font-semibold text-stone-600 mb-1">
                       Receita cadastrada
                     </label>
-                    <select
+                    <AppleSelect
                       value={simSelectedRecipeId}
-                      onChange={(e) => setSimSelectedRecipeId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white text-xs font-semibold text-[#2E1609]"
-                    >
-                      {recipes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} ({getCategoryLabel(r.category)})
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(val) => setSimSelectedRecipeId(val)}
+                      size="xs"
+                      searchable
+                      placeholder="Selecione uma receita..."
+                      options={recipes.map((r) => ({
+                        value: r.id,
+                        label: r.name,
+                        hint: getCategoryLabel(r.category),
+                      }))}
+                    />
                   </div>
 
                   <div className="sm:col-span-3">
@@ -2097,17 +2107,18 @@ export default function AdminFichaTecnicaPage() {
 
               <div>
                 <label className="block font-semibold text-[#2E1609] mb-1">Categoria</label>
-                <select
+                <AppleSelect
                   value={newRecipeCategory}
-                  onChange={(e) => setNewRecipeCategory(e.target.value as RecipeCategory)}
-                  className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
-                >
-                  <option value="custom">Base / Receita Livre</option>
-                  <option value="sweet_traditional">Doce Tradicional</option>
-                  <option value="sweet_gourmet">Doce Gourmet</option>
-                  <option value="sweet_fine">Doce Fino</option>
-                  <option value="cake_base">Bolo / Pronta Entrega</option>
-                </select>
+                  onChange={(val) => setNewRecipeCategory(val as RecipeCategory)}
+                  size="sm"
+                  options={[
+                    { value: 'custom', label: 'Base / Receita Livre' },
+                    { value: 'sweet_traditional', label: 'Doce Tradicional' },
+                    { value: 'sweet_gourmet', label: 'Doce Gourmet' },
+                    { value: 'sweet_fine', label: 'Doce Fino' },
+                    { value: 'cake_base', label: 'Bolo / Pronta Entrega' },
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-3 gap-2.5">
@@ -2124,15 +2135,16 @@ export default function AdminFichaTecnicaPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-[#2E1609] mb-1">Unidade</label>
-                  <select
+                  <AppleSelect
                     value={newRecipeYieldUnit}
-                    onChange={(e) => setNewRecipeYieldUnit(e.target.value as 'un' | 'kg' | 'porção')}
-                    className="w-full px-2.5 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
-                  >
-                    <option value="un">un</option>
-                    <option value="kg">kg</option>
-                    <option value="porção">porção</option>
-                  </select>
+                    onChange={(val) => setNewRecipeYieldUnit(val as 'un' | 'kg' | 'porção')}
+                    size="sm"
+                    options={[
+                      { value: 'un', label: 'un' },
+                      { value: 'kg', label: 'kg' },
+                      { value: 'porção', label: 'porção' },
+                    ]}
+                  />
                 </div>
                 <div>
                   <label className="block font-semibold text-[#2E1609] mb-1">Venda (1 un)</label>

@@ -20,6 +20,7 @@ import {
 } from '@/lib/stock-engine';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { RollingCurrency, SlidingTabs } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Plus,
   Minus,
@@ -1264,17 +1265,18 @@ export default function AdminEstoquePage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-medium text-[#5E4A3B] mb-1.5">Unidade</label>
-                  <select
+                  <AppleSelect
                     value={unit}
-                    onChange={(e) => setUnit(e.target.value as 'g' | 'kg' | 'ml' | 'l' | 'un')}
-                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    <option value="g">Gramas (g)</option>
-                    <option value="kg">Quilos (kg)</option>
-                    <option value="ml">Mililitros (ml)</option>
-                    <option value="l">Litros (l)</option>
-                    <option value="un">Unidades (un)</option>
-                  </select>
+                    className="w-full"
+                    onChange={(val) => setUnit(val as 'g' | 'kg' | 'ml' | 'l' | 'un')}
+                    options={[
+                      { value: 'g', label: 'Gramas (g)' },
+                      { value: 'kg', label: 'Quilos (kg)' },
+                      { value: 'ml', label: 'Mililitros (ml)' },
+                      { value: 'l', label: 'Litros (l)' },
+                      { value: 'un', label: 'Unidades (un)' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -1501,17 +1503,17 @@ export default function AdminEstoquePage() {
               {wasteMode === 'ingredient' ? (
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Insumo perdido *</label>
-                  <select
+                  <AppleSelect
+                    searchable
                     value={wasteIngredientId}
-                    onChange={(e) => setWasteIngredientId(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    {ingredients.map((i) => (
-                      <option key={i.id} value={i.id}>
-                        {i.name} (saldo: {i.currentStock.toLocaleString('pt-BR')} {i.unit})
-                      </option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    onChange={setWasteIngredientId}
+                    options={ingredients.map((i) => ({
+                      value: i.id,
+                      label: i.name,
+                      hint: `Saldo: ${i.currentStock.toLocaleString('pt-BR')} ${i.unit}`,
+                    }))}
+                  />
                 </div>
               ) : (
                 <div>
@@ -1525,17 +1527,17 @@ export default function AdminEstoquePage() {
                       .
                     </div>
                   ) : (
-                    <select
+                    <AppleSelect
+                      searchable
                       value={wasteRecipeId}
-                      onChange={(e) => setWasteRecipeId(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                    >
-                      {recipes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.name} (rende {r.yieldQuantity} {r.yieldUnit})
-                        </option>
-                      ))}
-                    </select>
+                      className="w-full"
+                      onChange={setWasteRecipeId}
+                      options={recipes.map((r) => ({
+                        value: r.id,
+                        label: r.name,
+                        hint: `Rende ${r.yieldQuantity} ${r.yieldUnit}`,
+                      }))}
+                    />
                   )}
                 </div>
               )}
@@ -1561,17 +1563,15 @@ export default function AdminEstoquePage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Motivo *</label>
-                  <select
+                  <AppleSelect
                     value={wasteReason}
-                    onChange={(e) => setWasteReason(e.target.value as WasteReason)}
-                    className="w-full px-2.5 py-2.5 rounded-xl apple-input text-xs"
-                  >
-                    {(Object.keys(WASTE_REASON_LABELS) as WasteReason[]).map((k) => (
-                      <option key={k} value={k}>
-                        {WASTE_REASON_LABELS[k]}
-                      </option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    onChange={(val) => setWasteReason(val as WasteReason)}
+                    options={(Object.keys(WASTE_REASON_LABELS) as WasteReason[]).map((k) => ({
+                      value: k,
+                      label: WASTE_REASON_LABELS[k],
+                    }))}
+                  />
                 </div>
               </div>
 

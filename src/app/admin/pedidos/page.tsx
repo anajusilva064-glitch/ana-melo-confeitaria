@@ -11,6 +11,7 @@ import {
   findRecipeForProduct,
 } from '@/lib/stock-engine';
 import { AnimatedCollapse } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   Printer,
   ChevronRight,
@@ -687,20 +688,19 @@ export default function AdminPedidosKanbanPage() {
             <form onSubmit={handleConfirmBatchProduction} className="p-5 overflow-y-auto space-y-4 text-xs">
               <div>
                 <label className="block font-semibold text-[#241208] mb-1">Produto de Pronta Entrega</label>
-                <select
+                <AppleSelect
                   value={batchModalProduct.id}
-                  onChange={(e) => {
-                    const nextProd = readyProducts.find((p) => p.id === e.target.value);
+                  className="w-full"
+                  onChange={(val) => {
+                    const nextProd = readyProducts.find((p) => p.id === val);
                     if (nextProd) openBatchModal(nextProd);
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                >
-                  {readyProducts.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} (vitrine atual: {p.stock || 0} un)
-                    </option>
-                  ))}
-                </select>
+                  options={readyProducts.map((p) => ({
+                    value: p.id,
+                    label: p.name,
+                    hint: `Vitrine atual: ${p.stock || 0} un`,
+                  }))}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -722,21 +722,23 @@ export default function AdminPedidosKanbanPage() {
                   <label className="block font-semibold text-[#241208] mb-1">
                     Receita (Ficha Técnica)
                   </label>
-                  <select
+                  <AppleSelect
+                    searchable
                     value={batchRecipeId}
-                    onChange={(e) => {
-                      setBatchRecipeId(e.target.value);
-                      setBatchDeductIngredients(Boolean(e.target.value));
+                    className="w-full"
+                    onChange={(val) => {
+                      setBatchRecipeId(val);
+                      setBatchDeductIngredients(Boolean(val));
                     }}
-                    className="w-full px-3 py-2.5 rounded-xl apple-input text-xs text-[#241208]"
-                  >
-                    <option value="">Sem receita (só vitrine)</option>
-                    {recipes.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} (rende {r.yieldQuantity} {r.yieldUnit})
-                      </option>
-                    ))}
-                  </select>
+                    options={[
+                      { value: '', label: 'Sem receita (só vitrine)' },
+                      ...recipes.map((r) => ({
+                        value: r.id,
+                        label: r.name,
+                        hint: `Rende ${r.yieldQuantity} ${r.yieldUnit}`,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -855,17 +857,15 @@ export default function AdminPedidosKanbanPage() {
                 </div>
                 <div>
                   <label className="block font-semibold text-[#241208] mb-1">Motivo</label>
-                  <select
+                  <AppleSelect
                     value={wasteReason}
-                    onChange={(e) => setWasteReason(e.target.value as WasteReason)}
-                    className="w-full px-2.5 py-2.5 rounded-xl apple-input text-xs"
-                  >
-                    {(Object.keys(WASTE_REASON_LABELS) as WasteReason[]).map((k) => (
-                      <option key={k} value={k}>
-                        {WASTE_REASON_LABELS[k]}
-                      </option>
-                    ))}
-                  </select>
+                    className="w-full"
+                    onChange={(val) => setWasteReason(val as WasteReason)}
+                    options={(Object.keys(WASTE_REASON_LABELS) as WasteReason[]).map((k) => ({
+                      value: k,
+                      label: WASTE_REASON_LABELS[k],
+                    }))}
+                  />
                 </div>
               </div>
 

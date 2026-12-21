@@ -5,6 +5,7 @@ import { useStore } from '@/context/StoreContext';
 import { Order, OrderItem, OrderSource, OrderStatus, BlockedDate, CustomerEventType } from '@/types';
 import { CUSTOMER_EVENT_TYPE_LABELS } from '@/lib/loyalty';
 import { SlidingTabs } from '@/components/ui/MotionPrimitives';
+import AppleSelect from '@/components/ui/AppleSelect';
 import {
   formatCurrency,
   formatDateTime,
@@ -2205,16 +2206,17 @@ export default function AdminEncomendasAgendaPage() {
 
               <div>
                 <label className="block font-semibold text-stone-700 mb-1">Origem do Pedido</label>
-                <select
+                <AppleSelect
                   value={editForm.source}
-                  onChange={(e) => setEditForm({ ...editForm, source: e.target.value as OrderSource })}
-                  className="w-full px-3 py-2 rounded-xl border border-stone-200 bg-white focus:border-[#2E1609] outline-hidden"
-                >
-                  <option value="direct_whatsapp">Contato Direto (WhatsApp / Telefone)</option>
-                  <option value="referral">Indicação</option>
-                  <option value="storefront">Loja Online (Site)</option>
-                  <option value="partner_excel">Planilha Parceiro (Quinzenal)</option>
-                </select>
+                  onChange={(val) => setEditForm({ ...editForm, source: val as OrderSource })}
+                  size="sm"
+                  options={[
+                    { value: 'direct_whatsapp', label: 'Contato Direto (WhatsApp / Telefone)' },
+                    { value: 'referral', label: 'Indicação' },
+                    { value: 'storefront', label: 'Loja Online (Site)' },
+                    { value: 'partner_excel', label: 'Planilha Parceiro (Quinzenal)' },
+                  ]}
+                />
               </div>
 
               <div>
@@ -2381,40 +2383,38 @@ export default function AdminEncomendasAgendaPage() {
                 {itemPickerMode === 'menu' && (
                   <div className="space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <select
-                        value={selectedMenuProductId}
-                        onChange={(e) => {
-                          const nextId = e.target.value;
-                          setSelectedMenuProductId(nextId);
-                          if (newOrderItems.length === 0) {
-                            const prod = products.find((p) => p.id === nextId);
-                            if (prod) {
-                              setNewOrderForm((prev) => ({
-                                ...prev,
-                                totalAmount: Math.round(prod.price * Math.max(1, selectedMenuQty) * 100) / 100,
-                              }));
+                      <div className="sm:col-span-9">
+                        <AppleSelect
+                          value={selectedMenuProductId}
+                          onChange={(nextId) => {
+                            setSelectedMenuProductId(nextId);
+                            if (newOrderItems.length === 0) {
+                              const prod = products.find((p) => p.id === nextId);
+                              if (prod) {
+                                setNewOrderForm((prev) => ({
+                                  ...prev,
+                                  totalAmount: Math.round(prod.price * Math.max(1, selectedMenuQty) * 100) / 100,
+                                }));
+                              }
                             }
-                          }
-                        }}
-                        className="sm:col-span-9 w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-[#2E1609]"
-                      >
-                        <optgroup label="Cardápio de Encomendas">
-                          {customOrderMenuProducts.map((p) => (
-                            <option key={p.id} value={p.id}>
-                              {p.name} — {formatCurrency(p.price)}
-                            </option>
-                          ))}
-                        </optgroup>
-                        {otherMenuProducts.length > 0 && (
-                          <optgroup label="Outros Itens do Cardápio">
-                            {otherMenuProducts.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.name} — {formatCurrency(p.price)}
-                              </option>
-                            ))}
-                          </optgroup>
-                        )}
-                      </select>
+                          }}
+                          size="sm"
+                          searchable
+                          placeholder="Selecione um item do cardápio..."
+                          options={[
+                            ...customOrderMenuProducts.map((p) => ({
+                              value: p.id,
+                              label: `${p.name} — ${formatCurrency(p.price)}`,
+                              hint: 'Encomendas',
+                            })),
+                            ...otherMenuProducts.map((p) => ({
+                              value: p.id,
+                              label: `${p.name} — ${formatCurrency(p.price)}`,
+                              hint: 'Cardápio',
+                            })),
+                          ]}
+                        />
+                      </div>
 
                       <input
                         type="number"
@@ -2463,52 +2463,50 @@ export default function AdminEncomendasAgendaPage() {
                 {itemPickerMode === 'flavor' && (
                   <div className="space-y-2">
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                      <select
-                        value={selectedFlavorId}
-                        onChange={(e) => {
-                          const nextId = e.target.value;
-                          setSelectedFlavorId(nextId);
-                          if (newOrderItems.length === 0) {
-                            const opt = sweetFlavorOptions.find((f) => f.id === nextId);
-                            if (opt) {
-                              const unit = getFlavorUnitPrice(opt);
-                              setNewOrderForm((prev) => ({
-                                ...prev,
-                                totalAmount: Math.round(unit * Math.max(1, selectedFlavorQty) * 100) / 100,
-                              }));
+                      <div className="sm:col-span-8">
+                        <AppleSelect
+                          value={selectedFlavorId}
+                          onChange={(nextId) => {
+                            setSelectedFlavorId(nextId);
+                            if (newOrderItems.length === 0) {
+                              const opt = sweetFlavorOptions.find((f) => f.id === nextId);
+                              if (opt) {
+                                const unit = getFlavorUnitPrice(opt);
+                                setNewOrderForm((prev) => ({
+                                  ...prev,
+                                  totalAmount: Math.round(unit * Math.max(1, selectedFlavorQty) * 100) / 100,
+                                }));
+                              }
                             }
-                          }
-                        }}
-                        className="sm:col-span-8 w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden text-[#2E1609]"
-                      >
-                        <optgroup label="Doces Tradicionais (R$ 1,40/un)">
-                          {sweetFlavorOptions
-                            .filter((f) => f.type === 'sweet_traditional')
-                            .map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name} — R$ 1,40/un
-                              </option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="Doces Gourmet (R$ 1,80/un)">
-                          {sweetFlavorOptions
-                            .filter((f) => f.type === 'sweet_gourmet')
-                            .map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name} — R$ 1,80/un
-                              </option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="Doces Finos">
-                          {sweetFlavorOptions
-                            .filter((f) => f.type === 'sweet_fine')
-                            .map((f) => (
-                              <option key={f.id} value={f.id}>
-                                {f.name} — {formatCurrency(getFlavorUnitPrice(f))}/un
-                              </option>
-                            ))}
-                        </optgroup>
-                      </select>
+                          }}
+                          size="sm"
+                          searchable
+                          placeholder="Selecione um sabor..."
+                          options={[
+                            ...sweetFlavorOptions
+                              .filter((f) => f.type === 'sweet_traditional')
+                              .map((f) => ({
+                                value: f.id,
+                                label: `${f.name} — R$ 1,40/un`,
+                                hint: 'Tradicional',
+                              })),
+                            ...sweetFlavorOptions
+                              .filter((f) => f.type === 'sweet_gourmet')
+                              .map((f) => ({
+                                value: f.id,
+                                label: `${f.name} — R$ 1,80/un`,
+                                hint: 'Gourmet',
+                              })),
+                            ...sweetFlavorOptions
+                              .filter((f) => f.type === 'sweet_fine')
+                              .map((f) => ({
+                                value: f.id,
+                                label: `${f.name} — ${formatCurrency(getFlavorUnitPrice(f))}/un`,
+                                hint: 'Fino',
+                              })),
+                          ]}
+                        />
+                      </div>
 
                       <div className="sm:col-span-4 flex items-center gap-1.5">
                         <input
@@ -2707,22 +2705,20 @@ export default function AdminEncomendasAgendaPage() {
                       />
                     </div>
                     <div className="sm:col-span-5">
-                      <select
+                      <AppleSelect
                         value={newOrderForm.eventType}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           setNewOrderForm({
                             ...newOrderForm,
-                            eventType: e.target.value as CustomerEventType,
+                            eventType: val as CustomerEventType,
                           })
                         }
-                        className="w-full px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white focus:border-[#2E1609] outline-hidden"
-                      >
-                        {(Object.keys(CUSTOMER_EVENT_TYPE_LABELS) as CustomerEventType[]).map((key) => (
-                          <option key={key} value={key}>
-                            {CUSTOMER_EVENT_TYPE_LABELS[key]}
-                          </option>
-                        ))}
-                      </select>
+                        size="sm"
+                        options={(Object.keys(CUSTOMER_EVENT_TYPE_LABELS) as CustomerEventType[]).map((key) => ({
+                          value: key,
+                          label: CUSTOMER_EVENT_TYPE_LABELS[key],
+                        }))}
+                      />
                     </div>
                   </div>
                 </div>
