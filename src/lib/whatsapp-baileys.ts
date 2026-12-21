@@ -373,6 +373,7 @@ export async function iniciarConexaoWhatsApp({
     auth: state,
     logger,
     printQRInTerminal: false,
+    qrTimeout: 60000,
     browser: ['Ana Melo Confeitaria', 'Chrome', '124.0.0'],
     syncFullHistory: false,
     markOnlineOnConnect: false,
@@ -628,4 +629,267 @@ export async function enviarDocumentoWhatsAppDireto(params: {
       error: errorMsg,
     };
   }
+}
+
+export type WaPairingStreamEvent =
+  | { type: 'qr'; qrCode: string; generatedAt: number }
+  | { type: 'pairing'; message: string }
+  | { type: 'connected'; numeroConectado: string; nomeConectado: string }
+  | { type: 'timeout'; message: string }
+  | { type: 'error'; message: string };
+
+/**
+ * Mantém a conexão WebSocket do Baileys 100% viva durante toda a leitura do QR Code
+ * (fundamental na Vercel Serverless, onde encerrar a requisição congela o socket e faz o QR expirar).
+ * Também conclui automaticamente o handshake de reinício (código 515) pós-leitura na mesma execução!
+ */
+export async function executarPareamentoWhatsAppAoVivo(params: {
+  forcarNovoQr?: boolean;
+  maxDurationMs?: number;
+  signal?: AbortSignal;
+  onEvent: (event: WaPairingStreamEvent) => void;
+}): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const makeWASocketFn: any = (makeWASocket as any)?.default || makeWASocket;
+  const maxDurationMs = Math.min(56000, Math.max(15000, params.maxDurationMs ?? 54000));
+
+  if (params.forcarNovoQr) {
+    try {
+      if (waState.sock) {
+        waState.sock.ev.removeAllListeners();
+        waState.sock.end(undefined);
+      }
+    } catch {}
+    waState.sock = null;
+    waState.status = 'DESCONECTADO';
+    waState.qrRaw = null;
+    waState.qrCodeDataUrl = null;
+    waState.numeroConectado = null;
+    await limparWhatsappAuth();
+  }
+
+  // Se já estiver conectado no processo atual, retorna imediatamente
+  if (waState.sock && waState.status === 'CONECTADO') {
+    params.onEvent({
+      type: 'connected',
+      numeroConectado: waState.numeroConectado || 'WhatsApp Conectado',
+      nomeConectado: waState.nomeConectado || 'Ana Melo Confeitaria',
+    });
+    return;
+  }
+
+  // Versão mais recente do WhatsApp Web (evita erro 405)
+  let waVersion = waState.waVersion || undefined;
+  const sixHoursMs = 6 * 60 * 60 * 1000;
+  if (!waVersion || !waState.waVersionFetchedAt || Date.now() - waState.waVersionFetchedAt > sixHoursMs) {
+    try {
+      const latest = await fetchLatestBaileysVersion();
+      if (latest?.version) {
+        waVersion = latest.version;
+        waState.waVersion = latest.version;
+        waState.waVersionFetchedAt = Date.now();
+      }
+    } catch (verErr: any) {
+      console.warn('[WhatsApp Live] Aviso ao buscar versão WA Web:', verErr?.message);
+    }
+  }
+
+  let finished = false;
+  let activeSock: any = null;
+  let reconnectCount = 0;
+
+  const stopSocket = () => {
+    try {
+      if (activeSock) {
+        activeSock.ev.removeAllListeners();
+        activeSock.end(undefined);
+      }
+    } catch {}
+    activeSock = null;
+  };
+
+  await new Promise<void>((resolve) => {
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(overallTimer);
+      params.signal?.removeEventListener('abort', onAbort);
+      resolve();
+    };
+
+    const onAbort = () => {
+      if (waState.status !== 'CONECTADO') {
+        stopSocket();
+        waState.sock = null;
+        waState.status = 'DESCONECTADO';
+        waState.qrRaw = null;
+        waState.qrCodeDataUrl = null;
+      }
+      finish();
+    };
+
+    params.signal?.addEventListener('abort', onAbort, { once: true });
+
+    const overallTimer = setTimeout(() => {
+      if (waState.status !== 'CONECTADO') {
+        stopSocket();
+        waState.sock = null;
+        waState.status = 'DESCONECTADO';
+        waState.qrRaw = null;
+        waState.qrCodeDataUrl = null;
+        params.onEvent({
+          type: 'timeout',
+          message: 'Tempo de leitura encerrado. Clique em "Gerar novo QR" para continuar.',
+        });
+      }
+      finish();
+    }, maxDurationMs);
+
+    const openSocket = async () => {
+      if (finished) return;
+      const { state, saveCreds } = await criarAuthStateCustomizado();
+      waState.flushSave = saveCreds;
+
+      try {
+        if (waState.sock && waState.sock !== activeSock) {
+          waState.sock.ev.removeAllListeners();
+          waState.sock.end(undefined);
+        }
+      } catch {}
+
+      waState.status = 'CONECTANDO';
+      waState.ultimoErro = null;
+
+      const logger = pino({ level: 'silent' });
+      const sock = makeWASocketFn({
+        ...(waVersion ? { version: waVersion } : {}),
+        auth: state,
+        logger,
+        printQRInTerminal: false,
+        qrTimeout: 60000,
+        browser: ['Ana Melo Confeitaria', 'Chrome', '124.0.0'],
+        syncFullHistory: false,
+        markOnlineOnConnect: false,
+        connectTimeoutMs: 20000,
+        defaultQueryTimeoutMs: 20000,
+      });
+
+      activeSock = sock;
+      waState.sock = sock;
+
+      sock.ev.on('creds.update', async () => {
+        await saveCreds();
+      });
+
+      sock.ev.on('connection.update', async (update: any) => {
+        if (finished) return;
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+          waState.qrRaw = qr;
+          waState.qrGeradoEm = Date.now();
+          waState.status = 'QR_PRONTO';
+          try {
+            const qrDataUrl = await QRCode.toDataURL(qr, {
+              width: 320,
+              margin: 2,
+              color: { dark: '#2E1609', light: '#FFFFFF' },
+            });
+            waState.qrCodeDataUrl = qrDataUrl;
+            params.onEvent({
+              type: 'qr',
+              qrCode: qrDataUrl,
+              generatedAt: waState.qrGeradoEm,
+            });
+          } catch (err: any) {
+            console.error('[WhatsApp Live] Erro ao converter QR:', err?.message);
+          }
+        }
+
+        if (connection === 'open') {
+          waState.status = 'CONECTADO';
+          waState.qrRaw = null;
+          waState.qrCodeDataUrl = null;
+          const meId = sock.user?.id ? String(sock.user.id).split(':')[0].split('@')[0] : '';
+          waState.numeroConectado = meId || 'WhatsApp Conectado';
+          waState.nomeConectado = sock.user?.name || 'Ana Melo Confeitaria';
+          await saveCreds();
+          params.onEvent({
+            type: 'connected',
+            numeroConectado: waState.numeroConectado || 'WhatsApp Conectado',
+            nomeConectado: waState.nomeConectado || 'Ana Melo Confeitaria',
+          });
+          finish();
+          return;
+        }
+
+        if (connection === 'close') {
+          const statusCode = lastDisconnect?.error?.output?.statusCode || 0;
+          const foiDeslogado = statusCode === DisconnectReason.loggedOut || statusCode === 401;
+
+          if (foiDeslogado) {
+            stopSocket();
+            waState.sock = null;
+            waState.status = 'DESCONECTADO';
+            waState.numeroConectado = null;
+            await limparWhatsappAuth();
+            params.onEvent({
+              type: 'error',
+              message: 'Sessão encerrada pelo WhatsApp. Gere um novo QR Code.',
+            });
+            finish();
+            return;
+          }
+
+          if (statusCode === 405) {
+            waState.waVersion = null;
+            waState.waVersionFetchedAt = 0;
+          }
+
+          // Código 515 (restartRequired) acontece EXATAMENTE quando o celular lê o QR!
+          // Reconecta imediatamente dentro da MESMA execução para salvar a sessão autenticada.
+          if (reconnectCount < 4) {
+            reconnectCount += 1;
+            if (statusCode === 515 || statusCode === DisconnectReason.restartRequired) {
+              params.onEvent({
+                type: 'pairing',
+                message: 'QR Code lido! Finalizando conexão com seu WhatsApp...',
+              });
+            }
+            await saveCreds().catch(() => {});
+            stopSocket();
+            setTimeout(() => {
+              if (!finished) {
+                openSocket().catch(() => {
+                  params.onEvent({
+                    type: 'error',
+                    message: 'Falha ao reconectar com o WhatsApp. Tente novamente.',
+                  });
+                  finish();
+                });
+              }
+            }, 600);
+          } else {
+            stopSocket();
+            waState.sock = null;
+            waState.status = 'DESCONECTADO';
+            params.onEvent({
+              type: 'error',
+              message: `Conexão interrompida (código ${statusCode}). Tente gerar um novo QR.`,
+            });
+            finish();
+          }
+        }
+      });
+    };
+
+    openSocket().catch((err) => {
+      console.error('[WhatsApp Live] Erro ao abrir socket:', err);
+      params.onEvent({
+        type: 'error',
+        message: 'Não foi possível iniciar a conexão com o WhatsApp.',
+      });
+      finish();
+    });
+  });
 }

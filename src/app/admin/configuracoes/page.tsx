@@ -99,9 +99,10 @@ export default function AdminConfiguracoesPage() {
     }
   };
 
-  // Estados para Conexão Direta WhatsApp (QR Code Nativo)
+  // Estados para Conexão Direta WhatsApp (QR Code Nativo com Streaming Ao Vivo)
   const [connectionStatus, setConnectionStatus] = useState<'disconnected' | 'connecting' | 'connected' | 'checking'>('checking');
   const [qrCodeImage, setQrCodeImage] = useState<string | null>(null);
+  const [qrStatusHint, setQrStatusHint] = useState<string | null>(null);
   const [isLoadingQr, setIsLoadingQr] = useState<boolean>(false);
   const [connectedPhone, setConnectedPhone] = useState<string | null>(null);
   const [testPhoneNumber, setTestPhoneNumber] = useState<string>('');
@@ -109,8 +110,18 @@ export default function AdminConfiguracoesPage() {
   const [isSendingTest, setIsSendingTest] = useState<boolean>(false);
 
   const isConnectingRef = useRef(false);
+  const qrAbortRef = useRef<AbortController | null>(null);
+
+  const stopQrStream = useCallback(() => {
+    if (qrAbortRef.current) {
+      qrAbortRef.current.abort();
+      qrAbortRef.current = null;
+    }
+  }, []);
 
   const checkWhatsAppStatus = useCallback(async () => {
+    // Enquanto o stream de pareamento ao vivo estiver aberto, ele controla o status em tempo real
+    if (isConnectingRef.current) return;
     try {
       const headers = await getAdminAuthHeaders();
       const res = await fetch('/api/whatsapp/status', { cache: 'no-store', headers });
@@ -120,6 +131,7 @@ export default function AdminConfiguracoesPage() {
         setConnectionStatus('connected');
         setConnectedPhone(data.numeroConectado || 'WhatsApp Conectado');
         setQrCodeImage(null);
+        setQrStatusHint(null);
       } else if (data.qrCode || data.qrCodeDataUrl) {
         setConnectionStatus('connecting');
         setQrCodeImage(data.qrCode || data.qrCodeDataUrl);
@@ -137,41 +149,117 @@ export default function AdminConfiguracoesPage() {
     checkWhatsAppStatus();
     const interval = setInterval(() => {
       checkWhatsAppStatus();
-    }, 3500);
-    return () => clearInterval(interval);
-  }, [checkWhatsAppStatus]);
+    }, 4500);
+    return () => {
+      clearInterval(interval);
+      stopQrStream();
+    };
+  }, [checkWhatsAppStatus, stopQrStream]);
 
-  const handleGenerateQrCode = async (forcarNovo = false) => {
-    setIsLoadingQr(true);
+  const handleGenerateQrCode = async (forcarNovo = false, renewalCount = 0) => {
+    stopQrStream();
+    const controller = new AbortController();
+    qrAbortRef.current = controller;
+
+    setIsLoadingQr(renewalCount === 0);
     isConnectingRef.current = true;
     setConnectionStatus('connecting');
+    setQrStatusHint(renewalCount === 0 ? 'Gerando QR Code ao vivo...' : 'Renovando QR Code automaticamente...');
+
+    let shouldAutoRenew = false;
+    let finishedConnected = false;
+
     try {
       const headers = await getAdminAuthHeaders({ 'Content-Type': 'application/json' });
-      const res = await fetch('/api/whatsapp/qr', {
+      const res = await fetch('/api/whatsapp/qr-stream', {
         method: 'POST',
         headers,
         body: JSON.stringify({ forcarNovoQr: forcarNovo }),
+        signal: controller.signal,
       });
-      const data = await res.json();
-      if (data.qrCode || data.qrCodeDataUrl) {
-        setQrCodeImage(data.qrCode || data.qrCodeDataUrl);
-        setConnectionStatus('connecting');
-      } else if (data.connected || data.conectado) {
-        isConnectingRef.current = false;
-        setConnectionStatus('connected');
-        setConnectedPhone(data.numeroConectado);
-      } else if (data.ultimoErro || data.status === 'ERRO') {
-        isConnectingRef.current = false;
-        showToast(data.ultimoErro || 'Erro ao gerar QR Code do WhatsApp. Tente novamente.');
-        setConnectionStatus('disconnected');
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        throw new Error(errData?.error || 'Não foi possível iniciar o pareamento do WhatsApp.');
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith('data:')) continue;
+          const jsonStr = line.slice(5).trim();
+          if (!jsonStr) continue;
+
+          try {
+            const ev = JSON.parse(jsonStr);
+            if (ev.type === 'qr' && ev.qrCode) {
+              setIsLoadingQr(false);
+              setQrCodeImage(ev.qrCode);
+              setQrStatusHint('QR ativo ao vivo — escaneie pelo WhatsApp do celular');
+              setConnectionStatus('connecting');
+            } else if (ev.type === 'pairing') {
+              setIsLoadingQr(false);
+              setQrCodeImage(null);
+              setQrStatusHint(ev.message || 'QR lido! Finalizando conexão...');
+            } else if (ev.type === 'connected') {
+              finishedConnected = true;
+              isConnectingRef.current = false;
+              setIsLoadingQr(false);
+              setQrCodeImage(null);
+              setQrStatusHint(null);
+              setConnectionStatus('connected');
+              setConnectedPhone(ev.numeroConectado || 'WhatsApp Conectado');
+              showToast('WhatsApp conectado com sucesso!');
+            } else if (ev.type === 'timeout') {
+              if (renewalCount < 1 && !controller.signal.aborted) {
+                shouldAutoRenew = true;
+              } else {
+                isConnectingRef.current = false;
+                setQrCodeImage(null);
+                setQrStatusHint(null);
+                setConnectionStatus('disconnected');
+                showToast(ev.message || 'Tempo encerrado. Clique em Conectar WhatsApp para gerar novo QR.');
+              }
+            } else if (ev.type === 'error') {
+              isConnectingRef.current = false;
+              setQrCodeImage(null);
+              setQrStatusHint(null);
+              setConnectionStatus('disconnected');
+              showToast(ev.message || 'Erro ao gerar QR Code do WhatsApp. Tente novamente.');
+            }
+          } catch {}
+        }
       }
     } catch (err: unknown) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        return;
+      }
       isConnectingRef.current = false;
       const msg = err instanceof Error ? err.message : 'Erro na requisição';
       showToast(msg);
+      setQrCodeImage(null);
+      setQrStatusHint(null);
       setConnectionStatus('disconnected');
     } finally {
       setIsLoadingQr(false);
+      if (qrAbortRef.current === controller) {
+        qrAbortRef.current = null;
+      }
+    }
+
+    if (shouldAutoRenew && !finishedConnected && isConnectingRef.current) {
+      void handleGenerateQrCode(false, renewalCount + 1);
     }
   };
 
@@ -1009,12 +1097,18 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                       className="w-full h-full object-contain rounded-lg"
                     />
                   ) : (
-                    <div className="space-y-2 text-center text-xs text-[#7A5A43]">
+                    <div className="space-y-2 text-center text-xs text-[#7A5A43] px-3">
                       <RefreshCw className="w-8 h-8 mx-auto animate-spin text-[#C69255]" />
-                      <p className="font-semibold">Sincronizando com WhatsApp...</p>
+                      <p className="font-semibold">
+                        {qrStatusHint || 'Sincronizando com WhatsApp...'}
+                      </p>
                     </div>
                   )}
                 </div>
+
+                {qrStatusHint && qrCodeImage && (
+                  <p className="text-[11px] font-medium text-[#7A5A43]">{qrStatusHint}</p>
+                )}
 
                 {/* Instruções passo a passo */}
                 <div className="text-left bg-white p-4 rounded-xl border border-[#E8D5C4] text-xs space-y-1.5 text-[#5A3821]">
@@ -1038,9 +1132,11 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   <button
                     type="button"
                     onClick={() => {
+                      stopQrStream();
                       isConnectingRef.current = false;
                       setConnectionStatus('disconnected');
                       setQrCodeImage(null);
+                      setQrStatusHint(null);
                     }}
                     className="px-4 py-2 rounded-xl bg-stone-200 hover:bg-stone-300 text-xs font-semibold text-stone-700 transition-colors cursor-pointer"
                   >
