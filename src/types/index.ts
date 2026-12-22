@@ -69,6 +69,7 @@ export type Ingredient = {
   id: string;
   name: string;
   unit: 'g' | 'kg' | 'ml' | 'l' | 'un';
+  category?: ShoppingListCategory;
   packageQuantity: number;
   packageCost: number;
   currentStock: number;
@@ -197,6 +198,9 @@ export type Order = {
     eventName?: string;
     packageType?: string;
     rawText?: string;
+    submittedBy?: string; // nome de quem registrou no Portal do Parceiro
+    submittedAt?: string; // ISO timestamp exato do registro (auditoria)
+    submittedVia?: 'partner_excel' | 'partner_portal' | 'whatsapp_import';
   };
 
   // Controle automático de baixa no Estoque (evita dupla baixa e permite estorno ao reabrir/cancelar)
@@ -449,6 +453,28 @@ export type StoreSettings = {
 
   // Textos explicativos padrão dos Orçamentos & Propostas (editáveis no painel)
   quoteDefaults?: QuoteDefaults;
+
+  // Portal Mobile Exclusivo do Parceiro (link sem login com seleção de responsável)
+  partnerPortal?: PartnerPortalConfig;
+};
+
+export type PartnerPortalPackage = {
+  id: string;
+  label: string; // ex: "120 doces"
+  quantity: number; // ex: 120
+  price: number; // ex: 155
+  badge?: string; // ex: "Mais pedido"
+};
+
+export type PartnerPortalConfig = {
+  enabled: boolean;
+  token: string; // token secreto da URL /parceiro/[token]
+  partnerName: string; // ex: "Buffet Parceiro"
+  staffNames: string[]; // lista de nomes para selecionar quem está registrando
+  allowCustomStaffName?: boolean; // permite digitar "Outro nome" caso alguém novo registre
+  unitPricePerSweet: number; // valor padrão por doce para quantidades personalizadas (ex: 1.29)
+  packages: PartnerPortalPackage[];
+  flavorUnitPrices?: Record<string, number>; // preço unitário customizado por receita/sabor para o parceiro
 };
 
 export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined' | 'expired';

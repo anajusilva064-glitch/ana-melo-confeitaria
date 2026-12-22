@@ -27,11 +27,23 @@ export function inferShoppingCategory(name: string): ShoppingListCategory {
     norm.includes('forminha') ||
     norm.includes('caixa') ||
     norm.includes('tapetinho') ||
+    norm.includes('tapete') ||
     norm.includes('embalag') ||
     norm.includes('saco') ||
     norm.includes('sacola') ||
     norm.includes('fita') ||
-    norm.includes('etiqueta')
+    norm.includes('laco') ||
+    norm.includes('etiqueta') ||
+    norm.includes('adesivo') ||
+    norm.includes('acetato') ||
+    norm.includes('celofane') ||
+    norm.includes('berco') ||
+    norm.includes('bandeja') ||
+    norm.includes('prato') ||
+    norm.includes('pote') ||
+    norm.includes('tampa') ||
+    norm.includes('topo') ||
+    norm.includes('caixeta')
   ) {
     return 'packaging';
   }
@@ -43,6 +55,7 @@ export function inferShoppingCategory(name: string): ShoppingListCategory {
     norm.includes('papel-aluminio') ||
     norm.includes('papel aluminio') ||
     norm.includes('papel manteiga') ||
+    norm.includes('guardanapo') ||
     norm.includes('detergente') ||
     norm.includes('esponja') ||
     norm.includes('descartav')
@@ -50,6 +63,13 @@ export function inferShoppingCategory(name: string): ShoppingListCategory {
     return 'disposables';
   }
   return 'ingredient';
+}
+
+export function resolveIngredientCategory(
+  ing: Pick<Ingredient, 'name' | 'category'>
+): ShoppingListCategory {
+  if (ing.category) return ing.category;
+  return inferShoppingCategory(ing.name);
 }
 
 /**

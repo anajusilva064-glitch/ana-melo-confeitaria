@@ -1339,8 +1339,14 @@ export default function AdminEncomendasAgendaPage() {
                                 Cancel.
                               </span>
                             ) : isPartner ? (
-                              <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-amber-200/90 font-semibold text-amber-900 shrink-0 leading-none">
-                                Planilha
+                              <span
+                                className={`text-[8px] px-1.5 py-0.5 rounded-full font-semibold shrink-0 leading-none ${
+                                  ord.partnerInfo?.submittedVia === 'partner_portal'
+                                    ? 'bg-emerald-100 text-emerald-900'
+                                    : 'bg-amber-200/90 text-amber-900'
+                                }`}
+                              >
+                                {ord.partnerInfo?.submittedVia === 'partner_portal' ? 'Portal' : 'Planilha'}
                               </span>
                             ) : ord.source === 'referral' ? (
                               <span className="text-[8px] px-1.5 py-0.5 rounded-full bg-emerald-100 font-semibold text-emerald-800 shrink-0 leading-none">
@@ -1362,6 +1368,12 @@ export default function AdminEncomendasAgendaPage() {
                             {ord.items[0]?.productName || ord.notes || 'Doces de Festa'}
                             {ord.items.length > 1 ? ` (+${ord.items.length - 1})` : ''}
                           </div>
+
+                          {ord.partnerInfo?.submittedBy && (
+                            <div className="text-[9px] font-semibold text-emerald-800 truncate">
+                              Por: {ord.partnerInfo.submittedBy}
+                            </div>
+                          )}
 
                           {/* Linha 3 (opcional): Sinal 50% */}
                           {ord.paymentScheme === 'half_deposit' && !isCancelled && (
@@ -1808,6 +1820,19 @@ export default function AdminEncomendasAgendaPage() {
 
                 {selectedOrderDetails.source === 'partner_excel' ? (
                   <div className="pt-2 border-t border-[#E8D5C4] space-y-2 text-xs">
+                    {selectedOrderDetails.partnerInfo?.submittedBy && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-950 flex flex-wrap items-center justify-between gap-1">
+                        <span>
+                          Registrado no Portal por:{' '}
+                          <strong>{selectedOrderDetails.partnerInfo.submittedBy}</strong>
+                        </span>
+                        {selectedOrderDetails.partnerInfo.submittedAt && (
+                          <span className="text-emerald-800 tabular-nums">
+                            {formatDateTime(selectedOrderDetails.partnerInfo.submittedAt)}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-2">
                       <div>
                         <span className="font-semibold text-[#2E1609] block">

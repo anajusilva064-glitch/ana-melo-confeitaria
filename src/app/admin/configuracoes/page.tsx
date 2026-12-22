@@ -44,6 +44,11 @@ import {
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
+import {
+  generatePartnerPortalToken,
+  getPartnerPortalUrl,
+  resolvePartnerPortalConfig,
+} from '@/lib/partner-portal';
 import { getAdminAuthHeaders } from '@/lib/auth-headers';
 import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 
@@ -400,7 +405,21 @@ export default function AdminConfiguracoesPage() {
   const [testPixPayload, setTestPixPayload] = useState('');
   const [copiedTestPix, setCopiedTestPix] = useState(false);
   const [copiedFormattedKey, setCopiedFormattedKey] = useState(false);
+  const [copiedPartnerLink, setCopiedPartnerLink] = useState(false);
+  const [newPartnerStaffName, setNewPartnerStaffName] = useState('');
   const [showCardGuide, setShowCardGuide] = useState(false);
+
+  const partnerPortalConfig = resolvePartnerPortalConfig(formData.partnerPortal);
+
+  const updatePartnerPortal = (updates: Partial<typeof partnerPortalConfig>) => {
+    setFormData((prev) => ({
+      ...prev,
+      partnerPortal: {
+        ...resolvePartnerPortalConfig(prev.partnerPortal),
+        ...updates,
+      },
+    }));
+  };
   const [mpStatus, setMpStatus] = useState<{ configured: boolean; isSandbox: boolean; loading: boolean }>({
     configured: false,
     isSandbox: false,
@@ -1194,6 +1213,317 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
               </div>
             </div>
           )}
+        </div>
+
+        {/* Portal Mobile do Parceiro (Link Sem Login com Seleção de Responsável) */}
+        <div className="p-6 rounded-2xl bg-white border border-[#D5BFA8] shadow-2xs space-y-4">
+          <div className="flex items-center justify-between gap-4 border-b border-[#EFE4D8] pb-3">
+            <div className="flex items-center gap-2 min-w-0">
+              <Smartphone className="w-4 h-4 text-[#C69255] shrink-0" />
+              <div className="min-w-0">
+                <h2 className="font-serif text-base font-bold text-[#2E1609]">
+                  Portal Mobile do Parceiro (Link de Encomendas)
+                </h2>
+                <p className="text-[11px] text-[#7A5A43]">
+                  Link simples pro parceiro registrar datas e pacotes direto pelo celular, salvando o nome de quem enviou.
+                </p>
+              </div>
+            </div>
+            <ElasticSwitch
+              checked={partnerPortalConfig.enabled}
+              onChange={(checked) => updatePartnerPortal({ enabled: checked })}
+              ariaLabel="Ativar Portal Mobile do Parceiro"
+            />
+          </div>
+
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-[#2E1609] mb-1">
+                  Nome do Parceiro / Buffet
+                </label>
+                <input
+                  type="text"
+                  value={partnerPortalConfig.partnerName}
+                  onChange={(e) => updatePartnerPortal({ partnerName: e.target.value })}
+                  placeholder="Ex: Buffet Alegria"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs focus:outline-hidden focus:border-[#2E1609]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#2E1609] mb-1">
+                  Valor por doce (quantidades avulsas)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.10"
+                  value={partnerPortalConfig.unitPricePerSweet}
+                  onChange={(e) =>
+                    updatePartnerPortal({
+                      unitPricePerSweet: Math.max(0.1, parseFloat(e.target.value) || 1.29),
+                    })
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs font-semibold tabular-nums focus:outline-hidden focus:border-[#2E1609]"
+                />
+              </div>
+            </div>
+
+            {/* Link exclusivo do parceiro */}
+            <div className="space-y-1.5">
+              <label className="block font-semibold text-[#2E1609]">
+                Link exclusivo para fixar no WhatsApp do Parceiro
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  readOnly
+                  value={getPartnerPortalUrl(partnerPortalConfig.token)}
+                  className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] font-mono text-[11px] text-[#2E1609] select-all truncate"
+                />
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(
+                          getPartnerPortalUrl(partnerPortalConfig.token)
+                        );
+                        setCopiedPartnerLink(true);
+                        showToast('Link do Portal do Parceiro copiado!');
+                        setTimeout(() => setCopiedPartnerLink(false), 2500);
+                      } catch {}
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {copiedPartnerLink ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[#C69255]" />
+                    )}
+                    <span>{copiedPartnerLink ? 'Copiado!' : 'Copiar'}</span>
+                  </button>
+                  <a
+                    href={`/parceiro/${encodeURIComponent(partnerPortalConfig.token)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3.5 py-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#2E1609] font-semibold text-xs inline-flex items-center gap-1.5"
+                  >
+                    <span>Abrir</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextToken = generatePartnerPortalToken();
+                      updatePartnerPortal({ token: nextToken });
+                      showToast('Novo link seguro gerado! Clique em Salvar Configurações abaixo.');
+                    }}
+                    title="Gerar novo link secreto (invalida o anterior)"
+                    className="p-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#7A5A43] cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Responsáveis que aparecem para seleção */}
+            <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3">
+              <div>
+                <span className="font-semibold text-[#2E1609] block">
+                  Nomes dos Responsáveis do Parceiro (auditoria)
+                </span>
+                <span className="text-[11px] text-[#7A5A43]">
+                  Quem abrir o link escolhe seu nome antes de enviar a encomenda. Fica registrado no seu calendário quem fez cada agendamento.
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {partnerPortalConfig.staffNames.map((person) => (
+                  <span
+                    key={person}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#D5BFA8] text-[#2E1609] text-xs font-semibold"
+                  >
+                    <span>{person}</span>
+                    {partnerPortalConfig.staffNames.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updatePartnerPortal({
+                            staffNames: partnerPortalConfig.staffNames.filter((n) => n !== person),
+                          })
+                        }
+                        className="text-[#9A8472] hover:text-rose-600 cursor-pointer"
+                        aria-label={`Remover ${person}`}
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    )}
+                  </span>
+                ))}
+              </div>
+
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  placeholder="Adicionar responsável (ex: Juliana, Marcos...)"
+                  value={newPartnerStaffName}
+                  onChange={(e) => setNewPartnerStaffName(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const clean = newPartnerStaffName.trim();
+                      if (!clean) return;
+                      if (!partnerPortalConfig.staffNames.includes(clean)) {
+                        updatePartnerPortal({
+                          staffNames: [...partnerPortalConfig.staffNames, clean],
+                        });
+                      }
+                      setNewPartnerStaffName('');
+                    }
+                  }}
+                  className="flex-1 px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white text-xs focus:outline-hidden focus:border-[#2E1609]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const clean = newPartnerStaffName.trim();
+                    if (!clean) return;
+                    if (!partnerPortalConfig.staffNames.includes(clean)) {
+                      updatePartnerPortal({
+                        staffNames: [...partnerPortalConfig.staffNames, clean],
+                      });
+                    }
+                    setNewPartnerStaffName('');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Adicionar</span>
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E8D5C4]">
+                <span className="text-[11px] text-[#5A3821]">
+                  Permitir opção &ldquo;Outro nome&rdquo; caso alguém novo registre
+                </span>
+                <ElasticSwitch
+                  checked={partnerPortalConfig.allowCustomStaffName ?? true}
+                  onChange={(checked) => updatePartnerPortal({ allowCustomStaffName: checked })}
+                  ariaLabel="Permitir digitar outro nome no Portal do Parceiro"
+                />
+              </div>
+            </div>
+
+            {/* Pacotes pré-estabelecidos (100% editáveis) */}
+            <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <span className="font-semibold text-[#2E1609] block">
+                    Pacotes Pré-estabelecidos no Link do Parceiro
+                  </span>
+                  <span className="text-[11px] text-[#7A5A43]">
+                    Você também pode simular reajustes e ver a margem de lucro de cada pacote em <strong>Receitas &amp; Custos &gt; Parceiro</strong>.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    updatePartnerPortal({
+                      packages: [
+                        ...partnerPortalConfig.packages,
+                        {
+                          id: `pkg-${Date.now()}`,
+                          label: '150 doces',
+                          quantity: 150,
+                          price: Math.round(150 * partnerPortalConfig.unitPricePerSweet * 100) / 100,
+                        },
+                      ],
+                    })
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-white border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#2E1609] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5 text-[#C69255]" />
+                  <span>Novo Pacote</span>
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {partnerPortalConfig.packages.map((pkg, idx) => (
+                  <div
+                    key={pkg.id}
+                    className="grid grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-[#E8D5C4]"
+                  >
+                    <input
+                      type="text"
+                      value={pkg.label}
+                      onChange={(e) =>
+                        updatePartnerPortal({
+                          packages: partnerPortalConfig.packages.map((p, i) =>
+                            i === idx ? { ...p, label: e.target.value } : p
+                          ),
+                        })
+                      }
+                      placeholder="Nome (ex: 120 doces)"
+                      className="col-span-5 px-2.5 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-semibold text-[#2E1609]"
+                    />
+                    <input
+                      type="number"
+                      min={10}
+                      step={10}
+                      value={pkg.quantity}
+                      onChange={(e) =>
+                        updatePartnerPortal({
+                          packages: partnerPortalConfig.packages.map((p, i) =>
+                            i === idx
+                              ? { ...p, quantity: Math.max(10, parseInt(e.target.value, 10) || 10) }
+                              : p
+                          ),
+                        })
+                      }
+                      title="Quantidade de doces"
+                      className="col-span-3 px-2 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-semibold text-center tabular-nums"
+                    />
+                    <input
+                      type="number"
+                      step="0.10"
+                      min={0}
+                      value={pkg.price}
+                      onChange={(e) =>
+                        updatePartnerPortal({
+                          packages: partnerPortalConfig.packages.map((p, i) =>
+                            i === idx
+                              ? { ...p, price: Math.max(0, parseFloat(e.target.value) || 0) }
+                              : p
+                          ),
+                        })
+                      }
+                      title="Preço em R$"
+                      className="col-span-3 px-2 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-bold text-right tabular-nums"
+                    />
+                    <div className="col-span-1 flex justify-end">
+                      {partnerPortalConfig.packages.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePartnerPortal({
+                              packages: partnerPortalConfig.packages.filter((_, i) => i !== idx),
+                            })
+                          }
+                          className="p-1.5 rounded-lg text-[#9A8472] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          title="Remover pacote"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
 
         {/* Integração com Planilha do Parceiro (OneDrive / Excel) */}

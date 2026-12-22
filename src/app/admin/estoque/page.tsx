@@ -6,6 +6,7 @@ import { useStore } from '@/context/StoreContext';
 import {
   Ingredient,
   PartnerPackageCompositionItem,
+  ShoppingListCategory,
   StockMovement,
   StockMovementType,
   WasteReason,
@@ -27,6 +28,7 @@ import {
   STARTER_CONFEITARIA_ITEMS,
   inferShoppingCategory,
   normalizeItemName,
+  resolveIngredientCategory,
 } from '@/lib/starter-ingredients';
 import {
   Plus,
@@ -86,6 +88,7 @@ export default function AdminEstoquePage() {
   const [editingIngredient, setEditingIngredient] = useState<Ingredient | null>(null);
   const [name, setName] = useState('');
   const [unit, setUnit] = useState<'g' | 'kg' | 'ml' | 'l' | 'un'>('g');
+  const [ingredientCategory, setIngredientCategory] = useState<ShoppingListCategory>('ingredient');
   const [packageQuantity, setPackageQuantity] = useState('1000');
   const [packageCost, setPackageCost] = useState('10.00');
   const [currentStock, setCurrentStock] = useState('2000');
@@ -141,6 +144,7 @@ export default function AdminEstoquePage() {
     setEditingIngredient(null);
     setName('');
     setUnit('g');
+    setIngredientCategory('ingredient');
     setPackageQuantity('1000');
     setPackageCost('');
     setCurrentStock('');
@@ -152,6 +156,7 @@ export default function AdminEstoquePage() {
     setEditingIngredient(ing);
     setName(ing.name);
     setUnit(ing.unit);
+    setIngredientCategory(resolveIngredientCategory(ing));
     setPackageQuantity(ing.packageQuantity.toString());
     setPackageCost(ing.packageCost > 0 ? ing.packageCost.toString() : '');
     setCurrentStock(ing.currentStock > 0 ? ing.currentStock.toString() : '');
@@ -172,6 +177,7 @@ export default function AdminEstoquePage() {
       updateIngredient(editingIngredient.id, {
         name: name.trim(),
         unit,
+        category: ingredientCategory,
         packageQuantity: pkgQty,
         packageCost: pkgCost,
         currentStock: currStock,
@@ -182,6 +188,7 @@ export default function AdminEstoquePage() {
       addIngredient({
         name: name.trim(),
         unit,
+        category: ingredientCategory,
         packageQuantity: pkgQty,
         packageCost: pkgCost,
         currentStock: currStock,
@@ -309,9 +316,10 @@ export default function AdminEstoquePage() {
       : missingStarterItems;
 
     const added = addIngredientsBatch(
-      chosen.map(({ name: itemName, unit: itemUnit, packageQuantity: pkgQ, packageCost: pkgC, currentStock: currS, minStockAlert: minA }) => ({
+      chosen.map(({ name: itemName, unit: itemUnit, category: itemCat, packageQuantity: pkgQ, packageCost: pkgC, currentStock: currS, minStockAlert: minA }) => ({
         name: itemName,
         unit: itemUnit,
+        category: itemCat,
         packageQuantity: pkgQ,
         packageCost: pkgC,
         currentStock: currS,
@@ -1540,8 +1548,29 @@ export default function AdminEstoquePage() {
                   required
                   placeholder="Ex: Leite Condensado Moça"
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setName(next);
+                    if (!editingIngredient) {
+                      setIngredientCategory(inferShoppingCategory(next));
+                    }
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl apple-input text-xs sm:text-sm text-[#241208]"
+                />
+              </div>
+
+              <div>
+                <label className="block font-medium text-[#5E4A3B] mb-1.5">Tipo / Categoria</label>
+                <AppleSelect
+                  value={ingredientCategory}
+                  className="w-full"
+                  onChange={(val) => setIngredientCategory(val as ShoppingListCategory)}
+                  options={[
+                    { value: 'ingredient', label: 'Ingrediente / Insumo' },
+                    { value: 'packaging', label: 'Embalagem / Forminha / Caixa' },
+                    { value: 'disposables', label: 'Descartável / Higiene' },
+                    { value: 'other', label: 'Outros' },
+                  ]}
                 />
               </div>
 

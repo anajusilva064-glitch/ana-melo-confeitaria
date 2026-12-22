@@ -11,6 +11,9 @@ import {
   SlidingTabs,
 } from '@/components/ui/MotionPrimitives';
 import AppleSelect from '@/components/ui/AppleSelect';
+import PartnerMarginSimulator from '@/components/admin/PartnerMarginSimulator';
+import { resolveIngredientCategory } from '@/lib/starter-ingredients';
+import { resolvePartnerPortalConfig } from '@/lib/partner-portal';
 import {
   Plus,
   Trash2,
@@ -94,7 +97,8 @@ function formatQuantity(qty: number, unit: string): string {
 
 function calculateRecipeMetrics(
   recipe: Pick<Recipe, 'yieldQuantity' | 'sellingPricePerUnit' | 'ingredients' | 'packaging'>,
-  ingredientsMap: Map<string, Ingredient>
+  ingredientsMap: Map<string, Ingredient>,
+  partner120Price = PARTNER_120_PRICE
 ) {
   const ingredientsCost = recipe.ingredients.reduce((sum, item) => {
     const ing = ingredientsMap.get(item.ingredientId);
@@ -124,10 +128,10 @@ function calculateRecipeMetrics(
   // Preço sugerido para manter 60% de margem bruta (CMV de 40%)
   const suggestedUnitPrice60 = unitCost > 0 ? unitCost / 0.4 : 0;
 
-  // Simulação Parceiro (120 unidades a R$ 155,00)
+  // Simulação Parceiro (120 unidades)
   const cost120 = unitCost * 120;
-  const partnerProfit120 = PARTNER_120_PRICE - cost120;
-  const partnerMargin120 = (partnerProfit120 / PARTNER_120_PRICE) * 100;
+  const partnerProfit120 = partner120Price - cost120;
+  const partnerMargin120 = partner120Price > 0 ? (partnerProfit120 / partner120Price) * 100 : 0;
 
   return {
     ingredientsCost,
@@ -158,13 +162,50 @@ function calculateRecipeMetrics(
 }
 
 export default function AdminFichaTecnicaPage() {
-  const { products, customOptions, ingredients, recipes, saveRecipe, deleteRecipe, consumeStockBatch } = useStore();
+  const {
+    products,
+    customOptions,
+    ingredients,
+    recipes,
+    orders,
+    settings,
+    updateSettings,
+    saveRecipe,
+    deleteRecipe,
+    consumeStockBatch,
+  } = useStore();
 
-  const [activeView, setActiveView] = useState<'recipes' | 'compare' | 'simulator'>('recipes');
+  const [activeView, setActiveView] = useState<'recipes' | 'compare' | 'partner' | 'simulator'>('recipes');
   const [activeCategory, setActiveCategory] = useState<RecipeCategory>('sweet_traditional');
   const [searchFlavor, setSearchFlavor] = useState('');
   const [compareSort, setCompareSort] = useState<'margin_desc' | 'margin_asc' | 'cost_asc' | 'name'>('margin_desc');
   const [toast, setToast] = useState<string | null>(null);
+
+  // Listas separadas: ingredientes culinários vs embalagens/forminhas/caixas
+  const culinaryIngredients = useMemo(
+    () =>
+      ingredients.filter((i) => {
+        const cat = resolveIngredientCategory(i);
+        return cat === 'ingredient' || cat === 'other';
+      }),
+    [ingredients]
+  );
+
+  const packagingIngredients = useMemo(
+    () =>
+      ingredients.filter((i) => {
+        const cat = resolveIngredientCategory(i);
+        return cat === 'packaging' || cat === 'disposables';
+      }),
+    [ingredients]
+  );
+
+  const activePartner120Price = useMemo(() => {
+    const cfg = resolvePartnerPortalConfig(settings.partnerPortal);
+    const pkg120 = cfg.packages.find((p) => p.quantity === 120);
+    if (pkg120 && pkg120.price > 0) return pkg120.price;
+    return Math.round(cfg.unitPricePerSweet * 120 * 100) / 100 || PARTNER_120_PRICE;
+  }, [settings.partnerPortal]);
 
   // Separação clara: Visualizar vs Editar
   const [isEditing, setIsEditing] = useState(false);
@@ -380,7 +421,7 @@ export default function AdminFichaTecnicaPage() {
 
   const viewMetrics = useMemo(() => {
     if (!selectedSavedRecipe) return null;
-    return calculateRecipeMetrics(selectedSavedRecipe, ingredientsMap);
+    return calculateRecipeMetrics(selectedSavedRecipe, ingredientsMap, activePartner120Price);
   }, [selectedSavedRecipe, ingredientsMap]);
 
   // Indicadores Executivos de Gestão (no topo da tela)
@@ -607,7 +648,7 @@ export default function AdminFichaTecnicaPage() {
   const sortedCompareRows = useMemo(() => {
     const list = recipes.map((r) => ({
       recipe: r,
-      metrics: calculateRecipeMetrics(r, ingredientsMap),
+      metrics: calculateRecipeMetrics(r, ingredientsMap, activePartner120Price),
     }));
     switch (compareSort) {
       case 'margin_asc':
@@ -734,7 +775,8 @@ export default function AdminFichaTecnicaPage() {
       .replace(/[\u0300-\u036f]/g, '')
       .toLowerCase()
       .trim();
-    const pickerList = ingredients
+    const targetPool = target === 'packaging' ? packagingIngredients : culinaryIngredients;
+    const pickerList = targetPool
       .filter((ing) => {
         if (!q) return true;
         return ing.name
@@ -811,7 +853,11 @@ export default function AdminFichaTecnicaPage() {
             <div className="max-h-56 overflow-y-auto divide-y divide-[#2E1609]/[0.05]">
               {pickerList.length === 0 ? (
                 <div className="p-4 text-center text-xs text-[#7A6353]">
-                  Nenhum item encontrado para &ldquo;{pickerSearch.trim()}&rdquo;.
+                  {pickerSearch.trim()
+                    ? `Nenhum item encontrado para "${pickerSearch.trim()}".`
+                    : target === 'packaging'
+                    ? 'Nenhuma embalagem cadastrada no Estoque ainda (cadastre como "Embalagem / Forminha / Caixa" na aba Estoque).'
+                    : 'Nenhum insumo cadastrado no Estoque ainda.'}
                 </div>
               ) : (
                 pickerList.map((ing) => {
@@ -881,6 +927,10 @@ export default function AdminFichaTecnicaPage() {
             {rows.map((row, idx) => {
               const ing = ingredientsMap.get(row.ingredientId);
               const lineCost = ing ? (Number(row.quantity) || 0) * ing.costPerUnit : 0;
+              const rowOptionsPool =
+                ing && !targetPool.some((x) => x.id === ing.id)
+                  ? [ing, ...targetPool]
+                  : targetPool;
               return (
                 <div
                   key={`${target}-${row.ingredientId || idx}`}
@@ -896,10 +946,12 @@ export default function AdminFichaTecnicaPage() {
                       searchable
                       placeholder={
                         row.ingredientId && !ing
-                          ? 'Insumo removido — selecione outro'
+                          ? 'Item removido — selecione outro'
+                          : target === 'packaging'
+                          ? 'Selecione uma embalagem / forminha...'
                           : 'Selecione um insumo...'
                       }
-                      options={ingredients.map((i) => ({
+                      options={rowOptionsPool.map((i) => ({
                         value: i.id,
                         label: i.name,
                         hint: formatUnitCost(i.costPerUnit, i.unit),
@@ -988,6 +1040,7 @@ export default function AdminFichaTecnicaPage() {
             options={[
               { id: 'recipes', label: 'Receitas', icon: BookOpen },
               { id: 'compare', label: 'Ranking', icon: TrendingUp },
+              { id: 'partner', label: 'Parceiro', icon: Package },
               { id: 'simulator', label: 'Produção', icon: Calculator },
             ]}
           />
@@ -1886,6 +1939,19 @@ export default function AdminFichaTecnicaPage() {
             </div>
           )}
         </div>
+      )}
+
+      {/* ======================= VIEW: PARCEIRO (MARGEM & SIMULADOR DE REAJUSTE) ======================= */}
+      {activeView === 'partner' && (
+        <PartnerMarginSimulator
+          recipes={recipes}
+          ingredientsMap={ingredientsMap}
+          customOptions={customOptions}
+          orders={orders}
+          settings={settings}
+          onUpdateSettings={updateSettings}
+          onShowToast={showToast}
+        />
       )}
 
       {/* ======================= VIEW 3: SIMULADOR DE PRODUÇÃO & ESTOQUE ======================= */}
