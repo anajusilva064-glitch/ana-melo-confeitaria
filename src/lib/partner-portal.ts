@@ -1,26 +1,36 @@
-import { PartnerPortalConfig, PartnerPortalPackage } from '@/types';
+import {
+  PartnerPackageCompositionItem,
+  PartnerPortalConfig,
+  PartnerPortalPackage,
+} from '@/types';
+import { DEFAULT_PARTNER_PACKAGE_COMPOSITION } from '@/lib/stock-engine';
 
 export const DEFAULT_PARTNER_PORTAL_PACKAGES: PartnerPortalPackage[] = [
   {
     id: 'pkg-120',
-    label: '120 doces',
+    label: 'Pacote Padrão (120 doces)',
     quantity: 120,
     price: 155.0,
-    badge: 'Mais pedido',
+    badge: 'Padrão',
+    composition: DEFAULT_PARTNER_PACKAGE_COMPOSITION,
   },
   {
     id: 'pkg-220',
-    label: '220 doces',
+    label: 'Pacote 220 doces',
     quantity: 220,
     price: 283.8,
   },
-  {
-    id: 'pkg-300',
-    label: '300 doces',
-    quantity: 300,
-    price: 387.0,
-  },
 ];
+
+export function formatPackageCompositionInline(
+  composition?: PartnerPackageCompositionItem[] | null
+): string {
+  if (!Array.isArray(composition) || composition.length === 0) return '';
+  return composition
+    .filter((c) => c.flavorName && c.quantity > 0)
+    .map((c) => `${c.quantity} ${c.flavorName}`)
+    .join(' · ');
+}
 
 export const DEFAULT_PARTNER_STAFF_NAMES = [
   'Recepção / Buffet',
@@ -59,6 +69,12 @@ export function resolvePartnerPortalConfig(
         quantity: Math.max(1, Math.round(Number(p.quantity) || 120)),
         price: Math.max(0, Math.round((Number(p.price) || 0) * 100) / 100),
         badge: p.badge ? String(p.badge).trim() : undefined,
+        composition:
+          Array.isArray(p.composition) && p.composition.length > 0
+            ? p.composition
+            : Math.round(Number(p.quantity) || 0) === 120
+            ? DEFAULT_PARTNER_PACKAGE_COMPOSITION
+            : undefined,
       }))
     : DEFAULT_PARTNER_PORTAL_PACKAGES;
 

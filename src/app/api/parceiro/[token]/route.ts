@@ -5,7 +5,8 @@ import {
   calculatePartnerPackagePrice,
   resolvePartnerPortalConfig,
 } from '@/lib/partner-portal';
-import { BlockedDate, Order, StoreSettings } from '@/types';
+import { DEFAULT_PARTNER_PACKAGE_COMPOSITION } from '@/lib/stock-engine';
+import { BlockedDate, Order, PartnerPackageCompositionItem, StoreSettings } from '@/types';
 
 const TOKEN_REGEX = /^[a-zA-Z0-9_-]{4,64}$/;
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
@@ -82,6 +83,12 @@ async function loadLivePortalContext(cleanToken: string) {
     ? settings.blockedDates
     : [];
 
+  const packageComposition: PartnerPackageCompositionItem[] =
+    Array.isArray(settings.partnerPackageComposition) &&
+    settings.partnerPackageComposition.length > 0
+      ? settings.partnerPackageComposition
+      : DEFAULT_PARTNER_PACKAGE_COMPOSITION;
+
   // Busca pedidos do parceiro (últimos 30 dias + futuros)
   const cutoffDate = new Date();
   cutoffDate.setDate(cutoffDate.getDate() - 30);
@@ -106,6 +113,7 @@ async function loadLivePortalContext(cleanToken: string) {
     authorized: true as const,
     supabaseAdmin,
     portalConfig,
+    packageComposition,
     blockedDates,
     orders,
     store: {
@@ -158,6 +166,7 @@ export async function GET(
             allowCustomStaffName: live.portalConfig.allowCustomStaffName ?? true,
             unitPricePerSweet: live.portalConfig.unitPricePerSweet,
             packages: live.portalConfig.packages,
+            defaultComposition: live.packageComposition,
           },
           blockedDates: live.blockedDates,
           orders: live.orders,
@@ -192,6 +201,7 @@ export async function GET(
             allowCustomStaffName: demoConfig.allowCustomStaffName ?? true,
             unitPricePerSweet: demoConfig.unitPricePerSweet,
             packages: demoConfig.packages,
+            defaultComposition: DEFAULT_PARTNER_PACKAGE_COMPOSITION,
           },
           blockedDates: [],
           orders: [],
@@ -250,7 +260,10 @@ export async function POST(
     const scheduledTimeRaw = String(body?.scheduledTime || '15:00').trim();
     const scheduledTime = TIME_REGEX.test(scheduledTimeRaw) ? scheduledTimeRaw : '15:00';
     const quantityToDefine = Boolean(body?.quantityToDefine);
-    const rawQuantity = Math.round(Number(body?.quantity) || 0);
+    const baseQuantity = Math.max(0, Math.round(Number(body?.baseQuantity ?? body?.quantity) || 0));
+    const extraQuantity = Math.max(0, Math.round(Number(body?.extraQuantity) || 0));
+    const extraFlavorNote = String(body?.extraFlavorNote || '').trim().slice(0, 160);
+    const rawQuantity = baseQuantity + extraQuantity;
     const notes = String(body?.notes || '').trim().slice(0, 300);
 
     if (!submittedBy || submittedBy.length < 2) {
@@ -313,12 +326,24 @@ export async function POST(
       }
 
       const quantity = quantityToDefine ? 0 : rawQuantity;
-      const totalAmount = quantityToDefine
+      const basePrice = quantityToDefine
         ? 0
-        : calculatePartnerPackagePrice(quantity, live.portalConfig);
+        : calculatePartnerPackagePrice(baseQuantity, live.portalConfig);
+      const extraPrice = quantityToDefine
+        ? 0
+        : Math.round(extraQuantity * (live.portalConfig.unitPricePerSweet || 1.29) * 100) / 100;
+      const totalAmount = Math.round((basePrice + extraPrice) * 100) / 100;
       const packageLabel = quantityToDefine
         ? 'Pacote a Escolher — Quantidade a confirmar'
+        : extraQuantity > 0
+        ? `Pacote ${baseQuantity} un + ${extraQuantity} adicionais (${quantity} un)`
         : `Pacote de Doces (${quantity} un)`;
+      const combinedNotes = [
+        extraQuantity > 0 && extraFlavorNote ? `Adicionais (+${extraQuantity} un): ${extraFlavorNote}` : '',
+        notes,
+      ]
+        .filter(Boolean)
+        .join(' · ');
 
       const nowIso = new Date().toISOString();
       const dayPart = scheduledDate.split('-')[2] || '00';
@@ -361,7 +386,7 @@ export async function POST(
         paymentStatus: 'pending',
         paymentConfirmedByUser: false,
         orderStatus: 'received',
-        notes: notes || `Registrado via Portal do Parceiro por ${submittedBy}`,
+        notes: combinedNotes || `Registrado via Portal do Parceiro por ${submittedBy}`,
         createdAt: nowIso,
         partnerInfo: {
           eventName,
@@ -410,12 +435,24 @@ export async function POST(
     if (isLocalNetworkHost(req)) {
       const demoConfig = resolvePartnerPortalConfig({ token: cleanToken });
       const quantity = quantityToDefine ? 0 : rawQuantity;
-      const totalAmount = quantityToDefine
+      const basePrice = quantityToDefine
         ? 0
-        : calculatePartnerPackagePrice(quantity, demoConfig);
+        : calculatePartnerPackagePrice(baseQuantity, demoConfig);
+      const extraPrice = quantityToDefine
+        ? 0
+        : Math.round(extraQuantity * (demoConfig.unitPricePerSweet || 1.29) * 100) / 100;
+      const totalAmount = Math.round((basePrice + extraPrice) * 100) / 100;
       const packageLabel = quantityToDefine
         ? 'Pacote a Escolher — Quantidade a confirmar'
+        : extraQuantity > 0
+        ? `Pacote ${baseQuantity} un + ${extraQuantity} adicionais (${quantity} un)`
         : `Pacote de Doces (${quantity} un)`;
+      const combinedNotes = [
+        extraQuantity > 0 && extraFlavorNote ? `Adicionais (+${extraQuantity} un): ${extraFlavorNote}` : '',
+        notes,
+      ]
+        .filter(Boolean)
+        .join(' · ');
       const nowIso = new Date().toISOString();
       const dayPart = scheduledDate.split('-')[2] || '00';
       const suffix = Math.random().toString(36).slice(2, 5).toUpperCase();
@@ -447,7 +484,7 @@ export async function POST(
         paymentStatus: 'pending',
         paymentConfirmedByUser: false,
         orderStatus: 'received',
-        notes: notes || `Registrado via Portal do Parceiro por ${submittedBy}`,
+        notes: combinedNotes || `Registrado via Portal do Parceiro por ${submittedBy}`,
         createdAt: nowIso,
         partnerInfo: {
           eventName,

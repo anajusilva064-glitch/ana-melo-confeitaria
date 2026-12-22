@@ -1,13 +1,21 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BlockedDate, Order, PartnerPortalPackage, StoreSettings } from '@/types';
+import {
+  BlockedDate,
+  Order,
+  PartnerPackageCompositionItem,
+  PartnerPortalPackage,
+  StoreSettings,
+} from '@/types';
 import { formatCurrency } from '@/lib/utils';
 import {
   DEFAULT_PARTNER_PORTAL_PACKAGES,
   DEFAULT_PARTNER_STAFF_NAMES,
+  formatPackageCompositionInline,
   resolvePartnerPortalConfig,
 } from '@/lib/partner-portal';
+import { DEFAULT_PARTNER_PACKAGE_COMPOSITION } from '@/lib/stock-engine';
 import {
   Calendar as CalendarIcon,
   Check,
@@ -49,6 +57,7 @@ type PortalPayload = {
     allowCustomStaffName: boolean;
     unitPricePerSweet: number;
     packages: PartnerPortalPackage[];
+    defaultComposition?: PartnerPackageCompositionItem[];
   };
   blockedDates: BlockedDate[];
   orders: PortalOrderSummary[];
@@ -140,6 +149,8 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   const [scheduledTime, setScheduledTime] = useState<string>('15:00');
   const [packageMode, setPackageMode] = useState<string>('pkg-120'); // package.id | 'custom' | 'to_define'
   const [customQty, setCustomQty] = useState<number>(150);
+  const [extraQty, setExtraQty] = useState<number>(0);
+  const [extraFlavorNote, setExtraFlavorNote] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
 
   // Envio & Comprovante
@@ -239,6 +250,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
             Array.isArray(json.config?.packages) && json.config.packages.length > 0
               ? json.config.packages
               : DEFAULT_PARTNER_PORTAL_PACKAGES,
+          defaultComposition:
+            Array.isArray(json.config?.defaultComposition) && json.config.defaultComposition.length > 0
+              ? json.config.defaultComposition
+              : DEFAULT_PARTNER_PACKAGE_COMPOSITION,
         },
         blockedDates: Array.isArray(json.blockedDates) ? json.blockedDates : [],
         orders: Array.isArray(json.orders) ? json.orders : [],
@@ -336,27 +351,71 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   };
 
   const selectedPackageSummary = useMemo(() => {
-    if (!portalData) return { label: '120 doces', quantity: 120, price: 155, toDefine: false };
+    const unitPrice = portalData?.config.unitPricePerSweet || 1.29;
+    if (!portalData) {
+      return {
+        label: '120 doces',
+        baseQuantity: 120,
+        extraQuantity: 0,
+        quantity: 120,
+        basePrice: 155,
+        extraPrice: 0,
+        price: 155,
+        toDefine: false,
+      };
+    }
     if (packageMode === 'to_define') {
-      return { label: 'Quantidade a definir', quantity: 0, price: 0, toDefine: true };
+      return {
+        label: 'Quantidade a definir',
+        baseQuantity: 0,
+        extraQuantity: 0,
+        quantity: 0,
+        basePrice: 0,
+        extraPrice: 0,
+        price: 0,
+        toDefine: true,
+      };
     }
+
+    const cleanExtra = Math.max(0, Math.round(extraQty || 0));
+    const extraPrice = Math.round(cleanExtra * unitPrice * 100) / 100;
+
     if (packageMode === 'custom') {
-      const qty = Math.max(10, Math.round(customQty || 100));
-      const price = Math.round(qty * (portalData.config.unitPricePerSweet || 1.29) * 100) / 100;
-      return { label: `${qty} doces`, quantity: qty, price, toDefine: false };
+      const baseQ = Math.max(10, Math.round(customQty || 100));
+      const baseP = Math.round(baseQ * unitPrice * 100) / 100;
+      const totalQ = baseQ + cleanExtra;
+      return {
+        label: cleanExtra > 0 ? `${baseQ} + ${cleanExtra} un (${totalQ})` : `${baseQ} doces`,
+        baseQuantity: baseQ,
+        extraQuantity: cleanExtra,
+        quantity: totalQ,
+        basePrice: baseP,
+        extraPrice,
+        price: Math.round((baseP + extraPrice) * 100) / 100,
+        toDefine: false,
+      };
     }
-    const found = portalData.config.packages.find((p) => p.id === packageMode);
-    if (found) {
-      return { label: found.label, quantity: found.quantity, price: found.price, toDefine: false };
-    }
-    const fallback = portalData.config.packages[0] || DEFAULT_PARTNER_PORTAL_PACKAGES[0];
+
+    const found =
+      portalData.config.packages.find((p) => p.id === packageMode) ||
+      portalData.config.packages[0] ||
+      DEFAULT_PARTNER_PORTAL_PACKAGES[0];
+
+    const totalQ = found.quantity + cleanExtra;
     return {
-      label: fallback.label,
-      quantity: fallback.quantity,
-      price: fallback.price,
+      label:
+        cleanExtra > 0
+          ? `${found.quantity} + ${cleanExtra} adicionais (${totalQ} un)`
+          : found.label,
+      baseQuantity: found.quantity,
+      extraQuantity: cleanExtra,
+      quantity: totalQ,
+      basePrice: found.price,
+      extraPrice,
+      price: Math.round((found.price + extraPrice) * 100) / 100,
       toDefine: false,
     };
-  }, [portalData, packageMode, customQty]);
+  }, [portalData, packageMode, customQty, extraQty]);
 
   const sameDayExistingOrders = useMemo(
     () => (selectedDate ? ordersByDate.get(selectedDate) || [] : []),
@@ -395,6 +454,9 @@ export default function PartnerPortalClient({ token }: { token: string }) {
           eventName: eventName.trim(),
           scheduledDate: selectedDate,
           scheduledTime,
+          baseQuantity: selectedPackageSummary.baseQuantity,
+          extraQuantity: selectedPackageSummary.extraQuantity,
+          extraFlavorNote: extraFlavorNote.trim(),
           quantity: selectedPackageSummary.quantity,
           quantityToDefine: selectedPackageSummary.toDefine,
           notes: notes.trim(),
@@ -435,6 +497,8 @@ export default function PartnerPortalClient({ token }: { token: string }) {
 
       setReceiptOrder(createdSummary);
       setEventName('');
+      setExtraQty(0);
+      setExtraFlavorNote('');
       setNotes('');
       setSelectedDate('');
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1003,20 +1067,27 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                 <div className="space-y-2">
                   {portalData.config.packages.map((pkg) => {
                     const active = packageMode === pkg.id;
+                    const comp =
+                      pkg.composition && pkg.composition.length > 0
+                        ? pkg.composition
+                        : pkg.quantity === 120
+                        ? portalData.config.defaultComposition || DEFAULT_PARTNER_PACKAGE_COMPOSITION
+                        : undefined;
+                    const compText = formatPackageCompositionInline(comp);
                     return (
                       <button
                         key={pkg.id}
                         type="button"
                         onClick={() => setPackageMode(pkg.id)}
-                        className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer ${
+                        className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer ${
                           active
                             ? 'bg-[#241208] text-white border-[#241208] shadow-sm'
                             : 'bg-white hover:bg-[#FAF4EC] text-[#241208] border-[#2E1609]/[0.1]'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-start gap-3 min-w-0">
                           <span
-                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                            className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
                               active
                                 ? 'border-[#DDA96D] bg-[#DDA96D] text-[#241208]'
                                 : 'border-[#C9B9A8] bg-white'
@@ -1040,16 +1111,16 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                               )}
                             </div>
                             <span
-                              className={`text-[11px] block ${
+                              className={`text-[11px] block mt-0.5 leading-snug ${
                                 active ? 'text-[#D8C4B2]' : 'text-[#8E7765]'
                               }`}
                             >
-                              Pacote padrão do parceiro
+                              {compText || `Pacote pré-estabelecido (${pkg.quantity} un)`}
                             </span>
                           </div>
                         </div>
 
-                        <strong className="text-sm font-bold tabular-nums shrink-0">
+                        <strong className="text-sm font-bold tabular-nums shrink-0 mt-0.5">
                           {formatCurrency(pkg.price)}
                         </strong>
                       </button>
@@ -1130,7 +1201,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                   {/* A definir depois */}
                   <button
                     type="button"
-                    onClick={() => setPackageMode('to_define')}
+                    onClick={() => {
+                      setPackageMode('to_define');
+                      setExtraQty(0);
+                    }}
                     className={`w-full min-h-[50px] px-4 py-2.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
                       packageMode === 'to_define'
                         ? 'bg-[#241208] text-white border-[#241208]'
@@ -1160,6 +1234,99 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                     </span>
                   </button>
                 </div>
+
+                {/* BLOCO DE DOCES ADICIONAIS (Opcional — R$ 1,29/un) */}
+                {packageMode !== 'to_define' && (
+                  <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E5CFAF]/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <span className="text-xs font-semibold text-[#241208] block">
+                          Doces adicionais (opcional)
+                        </span>
+                        <span className="text-[10.5px] text-[#7A6353] tabular-nums">
+                          {formatCurrency(portalData.config.unitPricePerSweet || 1.29)} por doce adicional
+                        </span>
+                      </div>
+                      {extraQty > 0 && (
+                        <span className="px-2.5 py-0.5 rounded-full bg-[#241208] text-[#DDA96D] text-[11px] font-bold tabular-nums">
+                          +{extraQty} un ({formatCurrency(selectedPackageSummary.extraPrice)})
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {[0, 20, 30, 50, 100].map((q) => (
+                        <button
+                          key={q}
+                          type="button"
+                          onClick={() => setExtraQty(q)}
+                          className={`px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border transition-all cursor-pointer ${
+                            extraQty === q
+                              ? 'bg-[#241208] text-white border-[#241208]'
+                              : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                          }`}
+                        >
+                          {q === 0 ? 'Sem extras' : `+${q}`}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setExtraQty((q) => Math.max(0, q - 10))}
+                        className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
+                        aria-label="Diminuir adicionais"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={3000}
+                        step={5}
+                        value={extraQty}
+                        onChange={(e) =>
+                          setExtraQty(Math.max(0, parseInt(e.target.value, 10) || 0))
+                        }
+                        className="flex-1 text-center py-2 rounded-xl bg-white border border-[#2E1609]/[0.12] text-base font-bold text-[#241208] tabular-nums"
+                        aria-label="Quantidade de doces adicionais"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setExtraQty((q) => Math.min(3000, q + 10))}
+                        className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
+                        aria-label="Aumentar adicionais"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+
+                    {extraQty > 0 && (
+                      <div className="space-y-2 pt-1">
+                        <input
+                          type="text"
+                          placeholder="Qual sabor nos adicionais? (ex: +30 Ninho c/ Nutella, +20 Oreo)"
+                          value={extraFlavorNote}
+                          onChange={(e) => setExtraFlavorNote(e.target.value)}
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D8C5B0] text-base text-[#241208] placeholder:text-[#A38E7C]"
+                        />
+                        <div className="text-[11px] font-semibold text-[#5E4A3B] tabular-nums flex items-center justify-between">
+                          <span>
+                            Total: {selectedPackageSummary.baseQuantity} + {extraQty} ={' '}
+                            <strong className="text-[#241208]">
+                              {selectedPackageSummary.quantity} doces
+                            </strong>
+                          </span>
+                          <strong className="text-[#241208]">
+                            {formatCurrency(selectedPackageSummary.price)}
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Observação opcional */}
                 <div className="pt-1">

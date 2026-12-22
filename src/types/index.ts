@@ -464,6 +464,7 @@ export type PartnerPortalPackage = {
   quantity: number; // ex: 120
   price: number; // ex: 155
   badge?: string; // ex: "Mais pedido"
+  composition?: PartnerPackageCompositionItem[]; // sabores pré-estabelecidos inclusos neste pacote
 };
 
 export type PartnerPortalConfig = {

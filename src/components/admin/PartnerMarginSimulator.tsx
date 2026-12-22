@@ -72,6 +72,15 @@ export default function PartnerMarginSimulator({
     [settings.partnerPortal]
   );
 
+  // Composição editável do Pacote Base (120 doces: 30 Brigadeiro, 20 Ferrero, 25 Ninho c/ Nutella, 20 Oreo, 25 Beijinho)
+  const [compositionDraft, setCompositionDraft] = useState<
+    Array<{ flavorName: string; quantity: number }>
+  >(() =>
+    settings.partnerPackageComposition && settings.partnerPackageComposition.length > 0
+      ? settings.partnerPackageComposition.map((c) => ({ ...c }))
+      : DEFAULT_PARTNER_PACKAGE_COMPOSITION.map((c) => ({ ...c }))
+  );
+
   // Rascunho editável dos pacotes pré-estabelecidos
   const [packagesDraft, setPackagesDraft] = useState<PartnerPortalPackage[]>(
     () => portalConfig.packages
@@ -118,32 +127,61 @@ export default function PartnerMarginSimulator({
 
   const simMultiplier = 1 + simPercent / 100;
 
+  // Calcula custo real detalhado por sabor da composição do pacote base (120 doces)
+  const compositionBreakdown = useMemo(() => {
+    const rows = compositionDraft.map((entry, idx) => {
+      const rec = findMatchingRecipe({ name: entry.flavorName }, recipes, customOptions);
+      const unitCost = rec ? calcRecipeUnitCost(rec, ingredientsMap) : 0;
+      const qty = Math.max(0, Math.round(Number(entry.quantity) || 0));
+      const lineCost = unitCost * qty;
+      const currentUnitRev = parsedUnitPrice;
+      const simUnitRev = Math.round(currentUnitRev * simMultiplier * 100) / 100;
+      const lineRevenueCurrent = currentUnitRev * qty;
+      const lineRevenueSim = simUnitRev * qty;
+      const lineProfitCurrent = lineRevenueCurrent - lineCost;
+      const lineProfitSim = lineRevenueSim - lineCost;
+      const marginCurrent =
+        lineRevenueCurrent > 0 && rec ? (lineProfitCurrent / lineRevenueCurrent) * 100 : null;
+      const marginSim =
+        lineRevenueSim > 0 && rec ? (lineProfitSim / lineRevenueSim) * 100 : null;
+
+      return {
+        idx,
+        flavorName: entry.flavorName,
+        quantity: qty,
+        recipe: rec || null,
+        unitCost,
+        lineCost,
+        lineRevenueCurrent,
+        lineProfitCurrent,
+        lineProfitSim,
+        marginCurrent,
+        marginSim,
+      };
+    });
+
+    const totalUnits = rows.reduce((s, r) => s + r.quantity, 0);
+    const matchedRows = rows.filter((r) => r.recipe);
+    const matchedUnits = matchedRows.reduce((s, r) => s + r.quantity, 0);
+    const matchedCost = matchedRows.reduce((s, r) => s + r.lineCost, 0);
+    const missingNames = rows.filter((r) => !r.recipe).map((r) => r.flavorName);
+
+    return {
+      rows,
+      totalUnits,
+      matchedUnits,
+      matchedCost,
+      missingNames,
+    };
+  }, [compositionDraft, recipes, customOptions, ingredientsMap, parsedUnitPrice, simMultiplier]);
+
   // Calcula custo real médio por doce (baseado na composição real do pacote do parceiro ou média das receitas)
   const partnerMixMetrics = useMemo(() => {
-    const composition =
-      settings.partnerPackageComposition && settings.partnerPackageComposition.length > 0
-        ? settings.partnerPackageComposition
-        : DEFAULT_PARTNER_PACKAGE_COMPOSITION;
-
-    let matchedUnits = 0;
-    let matchedCost = 0;
-    const missingNames: string[] = [];
-
-    for (const entry of composition) {
-      const rec = findMatchingRecipe({ name: entry.flavorName }, recipes, customOptions);
-      if (rec) {
-        matchedUnits += entry.quantity;
-        matchedCost += calcRecipeUnitCost(rec, ingredientsMap) * entry.quantity;
-      } else {
-        missingNames.push(entry.flavorName);
-      }
-    }
-
-    if (matchedUnits > 0) {
+    if (compositionBreakdown.matchedUnits > 0) {
       return {
-        avgUnitCost: matchedCost / matchedUnits,
+        avgUnitCost: compositionBreakdown.matchedCost / compositionBreakdown.matchedUnits,
         source: 'composition' as const,
-        missingNames,
+        missingNames: compositionBreakdown.missingNames,
       };
     }
 
@@ -152,12 +190,12 @@ export default function PartnerMarginSimulator({
       return {
         avgUnitCost: sum / sweetRecipes.length,
         source: 'average' as const,
-        missingNames,
+        missingNames: compositionBreakdown.missingNames,
       };
     }
 
-    return { avgUnitCost: 0, source: 'none' as const, missingNames };
-  }, [settings.partnerPackageComposition, recipes, customOptions, ingredientsMap, sweetRecipes]);
+    return { avgUnitCost: 0, source: 'none' as const, missingNames: compositionBreakdown.missingNames };
+  }, [compositionBreakdown, sweetRecipes, ingredientsMap]);
 
   // Raio-X de cada sabor no preço do parceiro
   const flavorRows = useMemo(() => {
@@ -224,6 +262,41 @@ export default function PartnerMarginSimulator({
       extraPerMonth,
     };
   }, [basePackage, simMultiplier, partnerMixMetrics.avgUnitCost, estimatedMonthlyEvents]);
+
+  const handleSaveComposition = () => {
+    const cleaned = compositionDraft
+      .map((c) => ({
+        flavorName: c.flavorName.trim(),
+        quantity: Math.max(0, Math.round(Number(c.quantity) || 0)),
+      }))
+      .filter((c) => c.flavorName && c.quantity > 0);
+
+    if (cleaned.length === 0) {
+      onShowToast('Adicione pelo menos um sabor na composição do pacote.');
+      return;
+    }
+
+    const totalQty = cleaned.reduce((s, c) => s + c.quantity, 0);
+    const updatedPackages = packagesDraft.map((p) =>
+      p.id === 'pkg-120' || p.quantity === totalQty ? { ...p, composition: cleaned } : p
+    );
+    setPackagesDraft(updatedPackages);
+
+    onUpdateSettings({
+      partnerPackageComposition: cleaned,
+      partnerPortal: {
+        ...portalConfig,
+        packages: updatedPackages,
+      },
+    });
+    onShowToast(`Composição do pacote (${totalQty} doces) salva no Portal e no Estoque!`);
+  };
+
+  const handleSetTargetUnitPrice = (targetUnit: number) => {
+    if (parsedUnitPrice <= 0) return;
+    const pct = Math.round(((targetUnit - parsedUnitPrice) / parsedUnitPrice) * 1000) / 10;
+    setSimPercent(pct);
+  };
 
   const handleSetTargetMargin = (targetMarginPct: number) => {
     if (partnerMixMetrics.avgUnitCost <= 0 || !basePackage || basePackage.price <= 0) {
@@ -388,7 +461,18 @@ export default function PartnerMarginSimulator({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span className="text-[#D8C4B2]">Ou buscar margem:</span>
+              <span className="text-[#D8C4B2]">Preço/un alvo:</span>
+              {[1.35, 1.4, 1.45, 1.5].map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={() => handleSetTargetUnitPrice(u)}
+                  className="px-2.5 py-1 rounded-full bg-white/[0.08] hover:bg-white/[0.18] text-white font-semibold tabular-nums cursor-pointer transition-colors"
+                >
+                  {formatCurrency(u)}
+                </button>
+              ))}
+              <span className="text-[#D8C4B2] ml-1">Margem:</span>
               {[50, 55, 60].map((target) => (
                 <button
                   key={target}
@@ -493,6 +577,174 @@ export default function PartnerMarginSimulator({
             <span className="text-[10.5px] text-[#D8C4B2] tabular-nums block">
               {estimatedMonthlyEvents} festas/mês ({basePkgSummary.extraPerEvent >= 0 ? '+' : ''}
               {formatCurrency(basePkgSummary.extraPerEvent)}/festa)
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* ==================== 1.5 COMPOSIÇÃO REAL DO PACOTE BASE (120 DOCES) ==================== */}
+      <div className="apple-card rounded-[24px] overflow-hidden">
+        <div className="px-5 py-4 bg-[#FAF7F2]/80 border-b border-[#2E1609]/[0.06] flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-[#241208]">
+              Composição do Pacote Padrão ({compositionBreakdown.totalUnits} doces ·{' '}
+              {formatCurrency(parsedUnitPrice)}/un)
+            </h3>
+            <p className="text-[11px] text-[#7A6353]">
+              Sabores pré-estabelecidos inclusos no pacote base. Mostra o custo e lucro real de cada sabor dentro do pacote (usado no Portal e na baixa automática do Estoque).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setCompositionDraft(DEFAULT_PARTNER_PACKAGE_COMPOSITION.map((c) => ({ ...c })))
+              }
+              className="apple-pill-btn px-3 py-1.5 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+              title="Restaurar: 30 Brigadeiro, 20 Ferrero, 25 Ninho c/ Nutella, 20 Oreo, 25 Beijinho"
+            >
+              <RotateCcw className="w-3 h-3 text-[#7A6353]" />
+              <span>Padrão 120 un</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setCompositionDraft((prev) => [...prev, { flavorName: '', quantity: 20 }])
+              }
+              className="apple-pill-btn px-3 py-1.5 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#9B6B36]" />
+              <span>Sabor</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveComposition}
+              className="px-3.5 py-1.5 rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 text-[#DDA96D]" />
+              <span>Salvar composição</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-2">
+          {compositionBreakdown.rows.map((row) => (
+            <div
+              key={`comp-row-${row.idx}`}
+              className="p-3 rounded-2xl border border-[#2E1609]/[0.08] bg-[#FFFDFA] flex flex-col md:flex-row md:items-center justify-between gap-2.5 text-xs"
+            >
+              <div className="flex items-center gap-2 flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={row.flavorName}
+                  onChange={(e) =>
+                    setCompositionDraft((prev) =>
+                      prev.map((c, i) =>
+                        i === row.idx ? { ...c, flavorName: e.target.value } : c
+                      )
+                    )
+                  }
+                  placeholder="Nome do sabor (ex: Brigadeiro)"
+                  className="flex-1 min-w-0 px-3 py-1.5 rounded-xl apple-input text-xs font-semibold text-[#241208]"
+                />
+                <div className="flex items-center gap-1 shrink-0">
+                  <input
+                    type="number"
+                    min={1}
+                    step={5}
+                    value={row.quantity}
+                    onChange={(e) =>
+                      setCompositionDraft((prev) =>
+                        prev.map((c, i) =>
+                          i === row.idx
+                            ? { ...c, quantity: Math.max(0, parseInt(e.target.value, 10) || 0) }
+                            : c
+                        )
+                      )
+                    }
+                    className="w-16 px-2 py-1.5 rounded-xl apple-input text-xs font-bold text-center text-[#241208] tabular-nums"
+                  />
+                  <span className="text-[11px] text-[#7A6353]">un</span>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between md:justify-end gap-3 tabular-nums text-[11px]">
+                {row.recipe ? (
+                  <>
+                    <span className="text-[#6A5545]">
+                      Custo:{' '}
+                      <strong className="text-[#241208]">{formatCurrency(row.lineCost)}</strong>{' '}
+                      <span className="text-[#9A8472]">({formatCurrency(row.unitCost)}/un)</span>
+                    </span>
+                    <span className="text-[#6A5545]">
+                      Lucro:{' '}
+                      <strong
+                        className={
+                          row.lineProfitCurrent >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                        }
+                      >
+                        {formatCurrency(
+                          simPercent !== 0 ? row.lineProfitSim : row.lineProfitCurrent
+                        )}
+                      </strong>
+                    </span>
+                    {row.marginCurrent !== null && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          (simPercent !== 0 ? row.marginSim ?? 0 : row.marginCurrent) >= 55
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : (simPercent !== 0 ? row.marginSim ?? 0 : row.marginCurrent) >= 40
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-rose-50 text-rose-700'
+                        }`}
+                      >
+                        {(simPercent !== 0 ? row.marginSim ?? 0 : row.marginCurrent).toFixed(1)}%
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="px-2.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-[10.5px] font-medium">
+                    Sem receita cadastrada ainda
+                  </span>
+                )}
+
+                {compositionDraft.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCompositionDraft((prev) => prev.filter((_, i) => i !== row.idx))
+                    }
+                    className="p-1.5 rounded-lg text-[#9A8472] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                    title="Remover sabor"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          ))}
+
+          {/* Totais da composição */}
+          <div className="pt-2.5 mt-1 border-t border-[#2E1609]/[0.08] flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+            <span className="text-[#6A5545]">
+              Total do pacote:{' '}
+              <strong className="text-[#241208]">{compositionBreakdown.totalUnits} doces</strong>
+              {compositionBreakdown.matchedUnits > 0 && (
+                <>
+                  {' · '}Custo mapeado:{' '}
+                  <strong className="text-[#241208]">
+                    {formatCurrency(compositionBreakdown.matchedCost)}
+                  </strong>
+                </>
+              )}
+            </span>
+            <span className="font-semibold text-[#241208]">
+              Valor em {formatCurrency(parsedUnitPrice * simMultiplier)}/un:{' '}
+              <strong>
+                {formatCurrency(
+                  compositionBreakdown.totalUnits * parsedUnitPrice * simMultiplier
+                )}
+              </strong>
             </span>
           </div>
         </div>
