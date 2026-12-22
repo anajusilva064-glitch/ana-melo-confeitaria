@@ -1,6 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   BlockedDate,
   Order,
@@ -17,21 +19,23 @@ import {
 } from '@/lib/partner-portal';
 import { DEFAULT_PARTNER_PACKAGE_COMPOSITION } from '@/lib/stock-engine';
 import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Ban,
   Calendar as CalendarIcon,
   Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
+  Download,
   ListChecks,
   Minus,
   Plus,
   RefreshCw,
   Send,
   UserCheck,
-  AlertCircle,
-  Ban,
-  Download,
 } from 'lucide-react';
 
 type PortalOrderSummary = {
@@ -65,6 +69,15 @@ type PortalPayload = {
     storeName: string;
     whatsapp: string;
   };
+};
+
+type WizardStep = 1 | 2 | 3 | 4;
+
+const STEP_LABELS: Record<WizardStep, string> = {
+  1: 'Data da festa',
+  2: 'Nome e horário',
+  3: 'Pacote de doces',
+  4: 'Revisar e confirmar',
 };
 
 const WEEKDAYS_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
@@ -125,6 +138,9 @@ function formatSubmittedTimestamp(iso?: string): string {
 }
 
 export default function PartnerPortalClient({ token }: { token: string }) {
+  const searchParams = useSearchParams();
+  const staffFromUrl = (searchParams?.get('por') || '').trim().slice(0, 60);
+
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [portalData, setPortalData] = useState<PortalPayload | null>(null);
@@ -135,8 +151,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   const [customStaffMode, setCustomStaffMode] = useState<boolean>(false);
   const [customStaffInput, setCustomStaffInput] = useState<string>('');
 
-  // Abas principais
+  // Abas principais & Wizard passo a passo
   const [activeTab, setActiveTab] = useState<'new' | 'list'>('new');
+  const [step, setStep] = useState<WizardStep>(1);
+  const [stepDirection, setStepDirection] = useState<1 | -1>(1);
 
   // Calendário mensal
   const todayIso = useMemo(() => getTodayIso(), []);
@@ -147,18 +165,28 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [eventName, setEventName] = useState<string>('');
   const [scheduledTime, setScheduledTime] = useState<string>('15:00');
-  const [packageMode, setPackageMode] = useState<string>('pkg-120'); // package.id | 'custom' | 'to_define'
+  const [packageMode, setPackageMode] = useState<string>('pkg-120');
   const [customQty, setCustomQty] = useState<number>(150);
   const [extraQty, setExtraQty] = useState<number>(0);
   const [extraFlavorNote, setExtraFlavorNote] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
 
-  // Envio & Comprovante
+  // Envio & Comprovante & Excel
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<PortalOrderSummary | null>(null);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   const staffStorageKey = `ana_melo_partner_staff_${token}`;
+
+  const goToStep = (next: WizardStep) => {
+    setSubmitError(null);
+    setStepDirection(next >= step ? 1 : -1);
+    setStep(next);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   const hydrateFromLocalIfPreview = useCallback((apiData: PortalPayload): PortalPayload => {
     if (apiData.mode !== 'local_preview' || typeof window === 'undefined') {
@@ -168,7 +196,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       let nextConfig = apiData.config;
       let nextBlocked = apiData.blockedDates;
 
-      const savedSettingsRaw = localStorage.getItem('ana_melo_settings');
+      const savedSettingsRaw =
+        localStorage.getItem('ana_melo_settings_v7') ||
+        localStorage.getItem('ana_melo_settings_v6') ||
+        localStorage.getItem('ana_melo_settings_v5');
       if (savedSettingsRaw) {
         const parsedSettings = JSON.parse(savedSettingsRaw) as Partial<StoreSettings>;
         if (parsedSettings.partnerPortal) {
@@ -179,6 +210,11 @@ export default function PartnerPortalClient({ token }: { token: string }) {
             allowCustomStaffName: resolved.allowCustomStaffName ?? true,
             unitPricePerSweet: resolved.unitPricePerSweet,
             packages: resolved.packages,
+            defaultComposition:
+              Array.isArray(parsedSettings.partnerPackageComposition) &&
+              parsedSettings.partnerPackageComposition.length > 0
+                ? parsedSettings.partnerPackageComposition
+                : DEFAULT_PARTNER_PACKAGE_COMPOSITION,
           };
         }
         if (Array.isArray(parsedSettings.blockedDates)) {
@@ -186,7 +222,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
         }
       }
 
-      const savedOrdersRaw = localStorage.getItem('ana_melo_orders');
+      const savedOrdersRaw = localStorage.getItem('ana_melo_orders_v5');
       let localPartnerOrders: PortalOrderSummary[] = [];
       if (savedOrdersRaw) {
         const parsedOrders = JSON.parse(savedOrdersRaw) as Order[];
@@ -269,22 +305,33 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       }
 
       try {
-        const savedStaff = localStorage.getItem(staffStorageKey);
-        if (savedStaff && savedStaff.trim()) {
-          setSelectedStaff(savedStaff.trim());
+        if (staffFromUrl) {
+          setSelectedStaff(staffFromUrl);
           setIsChoosingStaff(false);
+          localStorage.setItem(staffStorageKey, staffFromUrl);
         } else {
-          setIsChoosingStaff(true);
+          const savedStaff = localStorage.getItem(staffStorageKey);
+          const cleanSaved = savedStaff?.trim() || '';
+          const isStillValid =
+            cleanSaved &&
+            (hydrated.config.allowCustomStaffName ||
+              hydrated.config.staffNames.includes(cleanSaved));
+          if (isStillValid) {
+            setSelectedStaff(cleanSaved);
+            setIsChoosingStaff(false);
+          } else {
+            setIsChoosingStaff(true);
+          }
         }
       } catch {
-        setIsChoosingStaff(true);
+        setIsChoosingStaff(!staffFromUrl);
       }
     } catch {
       setErrorMsg('Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.');
     } finally {
       setLoading(false);
     }
-  }, [token, staffStorageKey, hydrateFromLocalIfPreview]);
+  }, [token, staffStorageKey, staffFromUrl, hydrateFromLocalIfPreview]);
 
   useEffect(() => {
     void loadPortal();
@@ -354,7 +401,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     const unitPrice = portalData?.config.unitPricePerSweet || 1.29;
     if (!portalData) {
       return {
-        label: '120 doces',
+        label: 'Pacote Padrão (120 doces)',
         baseQuantity: 120,
         extraQuantity: 0,
         quantity: 120,
@@ -366,7 +413,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     }
     if (packageMode === 'to_define') {
       return {
-        label: 'Quantidade a definir',
+        label: 'Quantidade a confirmar depois',
         baseQuantity: 0,
         extraQuantity: 0,
         quantity: 0,
@@ -422,12 +469,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     [selectedDate, ordersByDate]
   );
 
-  const canSubmit = Boolean(
-    selectedStaff.trim() && selectedDate && eventName.trim().length >= 2 && !isSubmitting
-  );
-
-  const handleSubmitOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSubmitOrder = async () => {
     setSubmitError(null);
 
     if (!selectedStaff.trim()) {
@@ -436,10 +478,12 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       return;
     }
     if (!selectedDate) {
+      goToStep(1);
       setSubmitError('Toque no dia da festa no calendário.');
       return;
     }
     if (eventName.trim().length < 2) {
+      goToStep(2);
       setSubmitError('Digite o nome da festa ou cliente.');
       return;
     }
@@ -471,16 +515,15 @@ export default function PartnerPortalClient({ token }: { token: string }) {
 
       const createdSummary = json.order as PortalOrderSummary;
 
-      // No protótipo local, grava também em ana_melo_orders para já aparecer no Admin local!
       if (json.mode === 'local_preview' && json.fullOrderForLocalPreview) {
         try {
-          const prevRaw = localStorage.getItem('ana_melo_orders');
+          const prevRaw = localStorage.getItem('ana_melo_orders_v5');
           const prevList = prevRaw ? (JSON.parse(prevRaw) as Order[]) : [];
           const nextList = [
             json.fullOrderForLocalPreview as Order,
             ...(Array.isArray(prevList) ? prevList : []),
           ];
-          localStorage.setItem('ana_melo_orders', JSON.stringify(nextList));
+          localStorage.setItem('ana_melo_orders_v5', JSON.stringify(nextList));
         } catch {}
       }
 
@@ -501,6 +544,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       setExtraFlavorNote('');
       setNotes('');
       setSelectedDate('');
+      setStep(1);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch {
       setSubmitError('Sem conexão com a internet. Verifique o sinal e tente novamente.');
@@ -525,8 +569,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       .join('\n');
     return `https://wa.me/${waPhone}?text=${encodeURIComponent(msg)}`;
   };
-
-  const [isExportingExcel, setIsExportingExcel] = useState(false);
 
   const handleExportExcel = async () => {
     if (!portalData || portalData.orders.length === 0) return;
@@ -573,6 +615,41 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     [portalData?.orders, todayIso]
   );
 
+  const progressPercent = (step / 4) * 100;
+
+  const canAdvanceStep =
+    step === 1
+      ? Boolean(selectedDate)
+      : step === 2
+      ? eventName.trim().length >= 2
+      : step === 3
+      ? true
+      : !isSubmitting;
+
+  const handlePrimaryBottomAction = () => {
+    if (step === 1) {
+      if (!selectedDate) {
+        setSubmitError('Toque no dia da festa no calendário.');
+        return;
+      }
+      goToStep(2);
+      return;
+    }
+    if (step === 2) {
+      if (eventName.trim().length < 2) {
+        setSubmitError('Digite o nome da festa ou cliente.');
+        return;
+      }
+      goToStep(3);
+      return;
+    }
+    if (step === 3) {
+      goToStep(4);
+      return;
+    }
+    void handleSubmitOrder();
+  };
+
   // ==================== LOADING ====================
   if (loading) {
     return (
@@ -611,11 +688,14 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     );
   }
 
+  const showWizardChrome = Boolean(
+    selectedStaff && !isChoosingStaff && !receiptOrder && activeTab === 'new'
+  );
+
   return (
     <div className="min-h-[100dvh] bg-[#F6F1EA] text-[#241208] overflow-x-hidden">
-      {/* Container Mobile-First (perfeito em qualquer celular 360px+ e centralizado no PC) */}
       <div className="w-full max-w-[460px] mx-auto min-h-[100dvh] flex flex-col bg-[#FAF7F2] sm:shadow-[0_0_60px_rgba(36,18,8,0.08)] sm:border-x sm:border-[#2E1609]/[0.06]">
-        {/* Header compacto e elegante */}
+        {/* Header compacto */}
         <header className="sticky top-0 z-30 apple-glass border-b border-[#2E1609]/[0.07] px-4 pt-3.5 pb-3 space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
@@ -630,40 +710,27 @@ export default function PartnerPortalClient({ token }: { token: string }) {
               </h1>
             </div>
 
-            {portalData.mode === 'local_preview' && (
-              <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-bold shrink-0">
-                Protótipo Local
-              </span>
-            )}
-          </div>
-
-          {/* Barra de identidade: quem está registrando */}
-          {selectedStaff && !isChoosingStaff && (
-            <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-white border border-[#2E1609]/[0.08]">
-              <div className="flex items-center gap-2 min-w-0">
-                <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="text-xs text-[#6E5643] truncate">
-                  Registrando como:{' '}
-                  <strong className="text-[#241208] font-semibold">{selectedStaff}</strong>
-                </span>
-              </div>
+            {selectedStaff && !isChoosingStaff && (
               <button
                 type="button"
                 onClick={() => setIsChoosingStaff(true)}
-                className="text-[11px] font-semibold text-[#9B6B36] hover:text-[#241208] px-2 py-0.5 rounded-full bg-[#FAF2E6] shrink-0 cursor-pointer"
+                className="px-2.5 py-1.5 rounded-full bg-white border border-[#2E1609]/[0.1] text-[11px] font-semibold text-[#241208] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                title="Trocar quem está registrando"
               >
-                Trocar
+                <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span className="max-w-[96px] truncate">{selectedStaff}</span>
+                <span className="text-[#9B6B36] text-[10px]">Trocar</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
 
-          {/* Abas grandes (só mostra quando já escolheu quem é e não está na tela de comprovante) */}
+          {/* Abas principais */}
           {selectedStaff && !isChoosingStaff && !receiptOrder && (
             <div className="grid grid-cols-2 gap-1.5 bg-[#EFE8DF] p-1 rounded-2xl">
               <button
                 type="button"
                 onClick={() => setActiveTab('new')}
-                className={`py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   activeTab === 'new'
                     ? 'bg-[#241208] text-white shadow-xs'
                     : 'text-[#6A5545] hover:text-[#241208]'
@@ -675,7 +742,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
               <button
                 type="button"
                 onClick={() => setActiveTab('list')}
-                className={`py-2.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                className={`py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                   activeTab === 'list'
                     ? 'bg-[#241208] text-white shadow-xs'
                     : 'text-[#6A5545] hover:text-[#241208]'
@@ -686,10 +753,43 @@ export default function PartnerPortalClient({ token }: { token: string }) {
               </button>
             </div>
           )}
+
+          {/* Barra de Progresso do Fluxo Guiado por Etapas */}
+          {showWizardChrome && (
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <div className="flex items-center gap-2">
+                  {step > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => goToStep((step - 1) as WizardStep)}
+                      className="inline-flex items-center gap-1 text-[#8A5A2B] font-semibold hover:text-[#241208] cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Voltar</span>
+                    </button>
+                  )}
+                  <span className="font-semibold text-[#241208]">{STEP_LABELS[step]}</span>
+                </div>
+                <span className="font-bold text-[#9B6B36] tabular-nums">
+                  Etapa {step} de 4
+                </span>
+              </div>
+
+              <div className="h-2 w-full rounded-full bg-[#E9DFD3] overflow-hidden">
+                <motion.div
+                  className="h-full rounded-full bg-gradient-to-r from-[#C69255] to-[#241208]"
+                  initial={false}
+                  animate={{ width: `${progressPercent}%` }}
+                  transition={{ type: 'spring', stiffness: 280, damping: 28 }}
+                />
+              </div>
+            </div>
+          )}
         </header>
 
         {/* Conteúdo Principal */}
-        <main className="flex-1 px-4 pt-4 pb-32 space-y-5">
+        <main className="flex-1 px-4 pt-4 pb-32">
           {/* ============ PASSO 0: SELECIONAR QUEM ESTÁ REGISTRANDO ============ */}
           {isChoosingStaff ? (
             <section className="apple-card rounded-[26px] p-5 space-y-4">
@@ -701,7 +801,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                   Quem está registrando?
                 </h2>
                 <p className="text-xs text-[#7A6353] leading-relaxed">
-                  Toque no seu nome. Ele fica salvo junto com a encomenda para evitar qualquer dúvida depois.
+                  Toque no seu nome para começar. Ele fica salvo junto com o pedido.
                 </p>
               </div>
 
@@ -788,7 +888,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                   </p>
                 </div>
 
-                {/* Cartão de Comprovante */}
                 <div className="text-left rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] p-4 space-y-2.5 text-xs">
                   <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#2E1609]/[0.07]">
                     <span className="text-[#7A6353]">Protocolo</span>
@@ -833,6 +932,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                     type="button"
                     onClick={() => {
                       setReceiptOrder(null);
+                      setStep(1);
                       setActiveTab('new');
                     }}
                     className="w-full min-h-[52px] rounded-full bg-[#241208] hover:bg-[#3A1E0E] text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
@@ -866,482 +966,606 @@ export default function PartnerPortalClient({ token }: { token: string }) {
               </div>
             </section>
           ) : activeTab === 'new' ? (
-            /* ============ ABA 1: NOVA ENCOMENDA (3 PASSOS ULTRA-SIMPLES) ============ */
-            <form id="partner-order-form" onSubmit={handleSubmitOrder} className="space-y-4">
-              {/* PASSO 1: CALENDÁRIO VISUAL */}
-              <section className="apple-card rounded-[24px] p-4 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-6 h-6 rounded-full bg-[#241208] text-[#DDA96D] text-xs font-bold flex items-center justify-center shrink-0">
-                      1
-                    </span>
-                    <h2 className="text-sm font-semibold text-[#241208]">Escolha o dia da festa</h2>
-                  </div>
-                  {selectedDate && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-semibold tabular-nums">
-                      {formatDateShortBr(selectedDate)}
-                    </span>
-                  )}
-                </div>
-
-                {/* Navegação do mês */}
-                <div className="flex items-center justify-between bg-[#FAF7F2] rounded-2xl px-2 py-1.5 border border-[#2E1609]/[0.06]">
-                  <button
-                    type="button"
-                    onClick={handlePrevMonth}
-                    aria-label="Mês anterior"
-                    className="w-10 h-10 rounded-xl bg-white border border-[#2E1609]/[0.08] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
+            /* ============ FLUXO GUIADO EM 4 ETAPAS (UMA PERGUNTA POR TELA) ============ */
+            <div className="space-y-4">
+              <AnimatePresence mode="wait" initial={false}>
+                {step === 1 && (
+                  <motion.section
+                    key="wizard-step-1"
+                    initial={{ opacity: 0, x: stepDirection * 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: stepDirection * -24 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="apple-card rounded-[26px] p-4 sm:p-5 space-y-3.5"
                   >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <span className="text-sm font-semibold text-[#241208]">
-                    {MONTHS_PT[viewMonth]} {viewYear}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleNextMonth}
-                    aria-label="Próximo mês"
-                    className="w-10 h-10 rounded-xl bg-white border border-[#2E1609]/[0.08] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </div>
+                    <div className="space-y-0.5">
+                      <h2 className="text-lg font-semibold text-[#241208] tracking-[-0.02em]">
+                        Para qual dia é a festa?
+                      </h2>
+                      <p className="text-xs text-[#7A6353]">
+                        Toque na data desejada no calendário abaixo.
+                      </p>
+                    </div>
 
-                {/* Cabeçalho dias da semana */}
-                <div className="grid grid-cols-7 gap-1 text-center">
-                  {WEEKDAYS_PT.map((w) => (
-                    <span
-                      key={w}
-                      className="text-[10.5px] font-semibold uppercase text-[#8E7765] py-1"
-                    >
-                      {w}
-                    </span>
-                  ))}
-                </div>
-
-                {/* Grade dos dias (botões grandes pro dedo!) */}
-                <div className="grid grid-cols-7 gap-1.5">
-                  {calendarDays.map((cell, idx) => {
-                    if (!cell) {
-                      return <div key={`empty-${idx}`} className="min-h-[44px]" />;
-                    }
-                    const isPast = cell.iso < todayIso;
-                    const blocked = blockedMap.get(cell.iso);
-                    const isBlocked = Boolean(blocked);
-                    const isDisabled = isPast || isBlocked;
-                    const isSelected = selectedDate === cell.iso;
-                    const dayOrders = ordersByDate.get(cell.iso) || [];
-                    const isToday = cell.iso === todayIso;
-
-                    return (
+                    {/* Navegação do mês */}
+                    <div className="flex items-center justify-between bg-[#FAF7F2] rounded-2xl px-2 py-1.5 border border-[#2E1609]/[0.06]">
                       <button
-                        key={cell.iso}
                         type="button"
-                        disabled={isDisabled}
-                        onClick={() => {
-                          setSelectedDate(cell.iso);
+                        onClick={handlePrevMonth}
+                        aria-label="Mês anterior"
+                        className="w-10 h-10 rounded-xl bg-white border border-[#2E1609]/[0.08] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                      <span className="text-sm font-semibold text-[#241208]">
+                        {MONTHS_PT[viewMonth]} {viewYear}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleNextMonth}
+                        aria-label="Próximo mês"
+                        className="w-10 h-10 rounded-xl bg-white border border-[#2E1609]/[0.08] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1 text-center">
+                      {WEEKDAYS_PT.map((w) => (
+                        <span
+                          key={w}
+                          className="text-[10.5px] font-semibold uppercase text-[#8E7765] py-1"
+                        >
+                          {w}
+                        </span>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-7 gap-1.5">
+                      {calendarDays.map((cell, idx) => {
+                        if (!cell) return <div key={`empty-${idx}`} className="min-h-[44px]" />;
+                        const isPast = cell.iso < todayIso;
+                        const blocked = blockedMap.get(cell.iso);
+                        const isBlocked = Boolean(blocked);
+                        const isDisabled = isPast || isBlocked;
+                        const isSelected = selectedDate === cell.iso;
+                        const dayOrders = ordersByDate.get(cell.iso) || [];
+                        const isToday = cell.iso === todayIso;
+
+                        return (
+                          <button
+                            key={cell.iso}
+                            type="button"
+                            disabled={isDisabled}
+                            onClick={() => {
+                              setSelectedDate(cell.iso);
+                              setSubmitError(null);
+                            }}
+                            title={blocked?.reason || undefined}
+                            className={`min-h-[46px] rounded-2xl flex flex-col items-center justify-center relative text-sm font-semibold tabular-nums transition-all ${
+                              isSelected
+                                ? 'bg-[#241208] text-white shadow-md scale-[1.03]'
+                                : isBlocked
+                                ? 'bg-rose-50/70 text-rose-300 border border-dashed border-rose-200 cursor-not-allowed line-through'
+                                : isPast
+                                ? 'bg-transparent text-[#C9BEB2] cursor-not-allowed'
+                                : isToday
+                                ? 'bg-[#FAF2E6] text-[#241208] border border-[#C69255] cursor-pointer active:scale-95'
+                                : 'bg-white text-[#241208] border border-[#2E1609]/[0.08] hover:border-[#C69255] cursor-pointer active:scale-95'
+                            }`}
+                          >
+                            <span>{cell.day}</span>
+                            {isBlocked ? (
+                              <Ban className="w-2.5 h-2.5 text-rose-400 mt-0.5" />
+                            ) : dayOrders.length > 0 ? (
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
+                                  isSelected ? 'bg-[#DDA96D]' : 'bg-[#C69255]'
+                                }`}
+                              />
+                            ) : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#8E7765] pt-1">
+                      <span className="inline-flex items-center gap-1">
+                        <span className="w-2 h-2 rounded-full bg-[#C69255]" />
+                        Já tem festa
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Ban className="w-3 h-3 text-rose-400" />
+                        Férias / Fechado
+                      </span>
+                    </div>
+
+                    {selectedDate && (
+                      <div className="p-3 rounded-2xl bg-[#FAF2E6] border border-[#EED9BD] text-xs font-semibold text-[#241208] flex items-center gap-2">
+                        <CalendarIcon className="w-4 h-4 text-[#9B6B36] shrink-0" />
+                        <span>{formatDateLongPt(selectedDate)}</span>
+                      </div>
+                    )}
+
+                    {sameDayExistingOrders.length > 0 && (
+                      <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+                        <strong>Aviso:</strong> já existe {sameDayExistingOrders.length} festa(s) neste dia (
+                        {sameDayExistingOrders
+                          .map((o) => `${o.eventName} · ${o.packageType}`)
+                          .join('; ')}
+                        ). Pode continuar se for outra festa.
+                      </div>
+                    )}
+                  </motion.section>
+                )}
+
+                {step === 2 && (
+                  <motion.section
+                    key="wizard-step-2"
+                    initial={{ opacity: 0, x: stepDirection * 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: stepDirection * -24 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="apple-card rounded-[26px] p-5 space-y-5"
+                  >
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF2E6] text-[#8A5A2B] text-[11px] font-semibold">
+                        <CalendarIcon className="w-3 h-3" />
+                        {formatDateShortBr(selectedDate)}
+                      </span>
+                      <h2 className="text-lg font-semibold text-[#241208] tracking-[-0.02em] pt-1">
+                        Qual o nome da festa?
+                      </h2>
+                      <p className="text-xs text-[#7A6353]">
+                        Coloque o nome do aniversariante, noivos ou cliente.
+                      </p>
+                    </div>
+
+                    <div>
+                      <input
+                        type="text"
+                        autoFocus
+                        placeholder="Ex: Aniversário da Bruna"
+                        value={eventName}
+                        onChange={(e) => {
+                          setEventName(e.target.value);
                           setSubmitError(null);
                         }}
-                        title={blocked?.reason || undefined}
-                        className={`min-h-[44px] rounded-2xl flex flex-col items-center justify-center relative text-sm font-semibold tabular-nums transition-all ${
-                          isSelected
-                            ? 'bg-[#241208] text-white shadow-md scale-[1.03]'
-                            : isBlocked
-                            ? 'bg-rose-50/70 text-rose-300 border border-dashed border-rose-200 cursor-not-allowed line-through'
-                            : isPast
-                            ? 'bg-transparent text-[#C9BEB2] cursor-not-allowed'
-                            : isToday
-                            ? 'bg-[#FAF2E6] text-[#241208] border border-[#C69255] cursor-pointer active:scale-95'
-                            : 'bg-white text-[#241208] border border-[#2E1609]/[0.08] hover:border-[#C69255] cursor-pointer active:scale-95'
-                        }`}
-                      >
-                        <span>{cell.day}</span>
-                        {isBlocked ? (
-                          <Ban className="w-2.5 h-2.5 text-rose-400 mt-0.5" />
-                        ) : dayOrders.length > 0 ? (
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full mt-0.5 ${
-                              isSelected ? 'bg-[#DDA96D]' : 'bg-[#C69255]'
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && eventName.trim().length >= 2) {
+                            e.preventDefault();
+                            goToStep(3);
+                          }
+                        }}
+                        className="w-full px-4 py-4 rounded-2xl apple-input text-base font-medium text-[#241208] placeholder:text-[#A38E7C]"
+                      />
+                    </div>
+
+                    <div className="space-y-2.5 pt-2 border-t border-[#2E1609]/[0.07]">
+                      <label className="text-xs font-semibold text-[#5E4A3B] flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-[#9B6B36]" />
+                        <span>Qual horário da festa / entrega?</span>
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        {QUICK_TIMES.map((t) => (
+                          <button
+                            key={t}
+                            type="button"
+                            onClick={() => setScheduledTime(t)}
+                            className={`px-4 py-2.5 rounded-full text-xs font-semibold tabular-nums border transition-all cursor-pointer ${
+                              scheduledTime === t
+                                ? 'bg-[#241208] text-white border-[#241208]'
+                                : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
                             }`}
-                          />
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Legenda compacta */}
-                <div className="flex items-center justify-between gap-2 text-[10.5px] text-[#8E7765] pt-1">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-[#C69255]" />
-                    Já tem festa enviada
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <Ban className="w-3 h-3 text-rose-400" />
-                    Férias / Agenda fechada
-                  </span>
-                </div>
-
-                {selectedDate && (
-                  <div className="p-3 rounded-2xl bg-[#FAF2E6] border border-[#EED9BD] text-xs font-semibold text-[#241208] flex items-center gap-2">
-                    <CalendarIcon className="w-4 h-4 text-[#9B6B36] shrink-0" />
-                    <span>{formatDateLongPt(selectedDate)}</span>
-                  </div>
+                          >
+                            {t}
+                          </button>
+                        ))}
+                        <input
+                          type="time"
+                          value={scheduledTime}
+                          onChange={(e) => setScheduledTime(e.target.value || '15:00')}
+                          aria-label="Outro horário"
+                          className="px-3.5 py-2 rounded-full apple-input text-xs font-semibold text-[#241208] tabular-nums"
+                        />
+                      </div>
+                    </div>
+                  </motion.section>
                 )}
 
-                {sameDayExistingOrders.length > 0 && (
-                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
-                    <strong>Atenção:</strong> já existe {sameDayExistingOrders.length} festa(s) neste dia (
-                    {sameDayExistingOrders.map((o) => `${o.eventName} · ${o.packageType}`).join('; ')}
-                    ). Se for outra festa na mesma data, pode continuar normalmente.
-                  </div>
-                )}
-              </section>
+                {step === 3 && (
+                  <motion.section
+                    key="wizard-step-3"
+                    initial={{ opacity: 0, x: stepDirection * 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: stepDirection * -24 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="apple-card rounded-[26px] p-4 sm:p-5 space-y-4"
+                  >
+                    <div className="space-y-1">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF2E6] text-[#8A5A2B] text-[11px] font-semibold">
+                        {formatDateShortBr(selectedDate)} · {eventName.trim()}
+                      </span>
+                      <h2 className="text-lg font-semibold text-[#241208] tracking-[-0.02em] pt-1">
+                        Qual pacote de doces?
+                      </h2>
+                      <p className="text-xs text-[#7A6353]">
+                        Escolha o pacote e, se precisar, adicione doces extras abaixo.
+                      </p>
+                    </div>
 
-              {/* PASSO 2: NOME DA FESTA & HORÁRIO */}
-              <section className="apple-card rounded-[24px] p-4 space-y-3.5">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-[#241208] text-[#DDA96D] text-xs font-bold flex items-center justify-center shrink-0">
-                    2
-                  </span>
-                  <h2 className="text-sm font-semibold text-[#241208]">Nome da festa e horário</h2>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5E4A3B] mb-1.5">
-                    Nome da festa / cliente *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Ex: Aniversário da Bruna"
-                    value={eventName}
-                    onChange={(e) => {
-                      setEventName(e.target.value);
-                      setSubmitError(null);
-                    }}
-                    className="w-full px-4 py-3.5 rounded-2xl apple-input text-base text-[#241208] placeholder:text-[#A38E7C]"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <label className="text-xs font-semibold text-[#5E4A3B] flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-[#9B6B36]" />
-                    <span>Horário de entrega / festa</span>
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {QUICK_TIMES.map((t) => (
-                      <button
-                        key={t}
-                        type="button"
-                        onClick={() => setScheduledTime(t)}
-                        className={`px-3.5 py-2 rounded-full text-xs font-semibold tabular-nums border transition-all cursor-pointer ${
-                          scheduledTime === t
-                            ? 'bg-[#241208] text-white border-[#241208]'
-                            : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
-                        }`}
-                      >
-                        {t}
-                      </button>
-                    ))}
-                    <input
-                      type="time"
-                      value={scheduledTime}
-                      onChange={(e) => setScheduledTime(e.target.value || '15:00')}
-                      aria-label="Outro horário"
-                      className="px-3 py-1.5 rounded-full apple-input text-xs font-semibold text-[#241208] tabular-nums"
-                    />
-                  </div>
-                </div>
-              </section>
-
-              {/* PASSO 3: ESCOLHA O PACOTE (1 TOQUE) */}
-              <section className="apple-card rounded-[24px] p-4 space-y-3">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-full bg-[#241208] text-[#DDA96D] text-xs font-bold flex items-center justify-center shrink-0">
-                    3
-                  </span>
-                  <h2 className="text-sm font-semibold text-[#241208]">Escolha o pacote de doces</h2>
-                </div>
-
-                <div className="space-y-2">
-                  {portalData.config.packages.map((pkg) => {
-                    const active = packageMode === pkg.id;
-                    const comp =
-                      pkg.composition && pkg.composition.length > 0
-                        ? pkg.composition
-                        : pkg.quantity === 120
-                        ? portalData.config.defaultComposition || DEFAULT_PARTNER_PACKAGE_COMPOSITION
-                        : undefined;
-                    const compText = formatPackageCompositionInline(comp);
-                    return (
-                      <button
-                        key={pkg.id}
-                        type="button"
-                        onClick={() => setPackageMode(pkg.id)}
-                        className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer ${
-                          active
-                            ? 'bg-[#241208] text-white border-[#241208] shadow-sm'
-                            : 'bg-white hover:bg-[#FAF4EC] text-[#241208] border-[#2E1609]/[0.1]'
-                        }`}
-                      >
-                        <div className="flex items-start gap-3 min-w-0">
-                          <span
-                            className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                    <div className="space-y-2">
+                      {portalData.config.packages.map((pkg) => {
+                        const active = packageMode === pkg.id;
+                        const comp =
+                          pkg.composition && pkg.composition.length > 0
+                            ? pkg.composition
+                            : pkg.quantity === 120
+                            ? portalData.config.defaultComposition ||
+                              DEFAULT_PARTNER_PACKAGE_COMPOSITION
+                            : undefined;
+                        const compText = formatPackageCompositionInline(comp);
+                        return (
+                          <button
+                            key={pkg.id}
+                            type="button"
+                            onClick={() => setPackageMode(pkg.id)}
+                            className={`w-full min-h-[58px] px-4 py-3 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all active:scale-[0.99] cursor-pointer ${
                               active
+                                ? 'bg-[#241208] text-white border-[#241208] shadow-sm'
+                                : 'bg-white hover:bg-[#FAF4EC] text-[#241208] border-[#2E1609]/[0.1]'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <span
+                                className={`mt-0.5 w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                  active
+                                    ? 'border-[#DDA96D] bg-[#DDA96D] text-[#241208]'
+                                    : 'border-[#C9B9A8] bg-white'
+                                }`}
+                              >
+                                {active && <Check className="w-3 h-3 stroke-[3]" />}
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
+                                  <span>{pkg.label}</span>
+                                  {pkg.badge && (
+                                    <span
+                                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                        active
+                                          ? 'bg-[#DDA96D]/20 text-[#DDA96D]'
+                                          : 'bg-[#FAF2E6] text-[#8A5A2B]'
+                                      }`}
+                                    >
+                                      {pkg.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  className={`text-[11px] block mt-0.5 leading-snug ${
+                                    active ? 'text-[#D8C4B2]' : 'text-[#8E7765]'
+                                  }`}
+                                >
+                                  {compText || `Pacote pré-estabelecido (${pkg.quantity} un)`}
+                                </span>
+                              </div>
+                            </div>
+
+                            <strong className="text-sm font-bold tabular-nums shrink-0 mt-0.5">
+                              {formatCurrency(pkg.price)}
+                            </strong>
+                          </button>
+                        );
+                      })}
+
+                      {/* Outra quantidade */}
+                      <div
+                        className={`rounded-2xl border transition-all overflow-hidden ${
+                          packageMode === 'custom'
+                            ? 'bg-[#FAF4EC] border-[#241208]'
+                            : 'bg-white border-[#2E1609]/[0.1]'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setPackageMode('custom')}
+                          className="w-full min-h-[52px] px-4 py-3 text-left flex items-center justify-between gap-3 cursor-pointer"
+                        >
+                          <div className="flex items-center gap-3">
+                            <span
+                              className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                                packageMode === 'custom'
+                                  ? 'border-[#241208] bg-[#241208] text-[#DDA96D]'
+                                  : 'border-[#C9B9A8] bg-white'
+                              }`}
+                            >
+                              {packageMode === 'custom' && <Check className="w-3 h-3 stroke-[3]" />}
+                            </span>
+                            <span className="text-sm font-semibold text-[#241208]">
+                              Outra quantidade
+                            </span>
+                          </div>
+                          {packageMode === 'custom' && (
+                            <strong className="text-sm font-bold text-[#241208] tabular-nums">
+                              {formatCurrency(selectedPackageSummary.basePrice)}
+                            </strong>
+                          )}
+                        </button>
+
+                        {packageMode === 'custom' && (
+                          <div className="px-4 pb-4 pt-1 flex items-center justify-between gap-3">
+                            <button
+                              type="button"
+                              onClick={() => setCustomQty((q) => Math.max(10, q - 10))}
+                              className="w-11 h-11 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
+                            >
+                              <Minus className="w-4 h-4" />
+                            </button>
+                            <div className="flex-1 text-center">
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={10}
+                                max={5000}
+                                step={10}
+                                value={customQty}
+                                onChange={(e) =>
+                                  setCustomQty(Math.max(10, parseInt(e.target.value, 10) || 10))
+                                }
+                                className="w-full text-center py-2 rounded-xl bg-white border border-[#2E1609]/[0.12] text-base font-bold text-[#241208] tabular-nums"
+                              />
+                              <span className="text-[10.5px] text-[#7A6353] block mt-0.5">
+                                unidades de doces
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setCustomQty((q) => Math.min(5000, q + 10))}
+                              className="w-11 h-11 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
+                            >
+                              <Plus className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* A definir depois */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPackageMode('to_define');
+                          setExtraQty(0);
+                        }}
+                        className={`w-full min-h-[50px] px-4 py-2.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
+                          packageMode === 'to_define'
+                            ? 'bg-[#241208] text-white border-[#241208]'
+                            : 'bg-white hover:bg-[#FAF4EC] text-[#5E4A3B] border-[#2E1609]/[0.1]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                              packageMode === 'to_define'
                                 ? 'border-[#DDA96D] bg-[#DDA96D] text-[#241208]'
                                 : 'border-[#C9B9A8] bg-white'
                             }`}
                           >
-                            {active && <Check className="w-3 h-3 stroke-[3]" />}
+                            {packageMode === 'to_define' && <Check className="w-3 h-3 stroke-[3]" />}
                           </span>
-                          <div className="min-w-0">
-                            <div className="text-sm font-semibold flex items-center gap-2 flex-wrap">
-                              <span>{pkg.label}</span>
-                              {pkg.badge && (
-                                <span
-                                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                    active
-                                      ? 'bg-[#DDA96D]/20 text-[#DDA96D]'
-                                      : 'bg-[#FAF2E6] text-[#8A5A2B]'
-                                  }`}
-                                >
-                                  {pkg.badge}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`text-[11px] block mt-0.5 leading-snug ${
-                                active ? 'text-[#D8C4B2]' : 'text-[#8E7765]'
-                              }`}
-                            >
-                              {compText || `Pacote pré-estabelecido (${pkg.quantity} un)`}
+                          <span className="text-xs sm:text-sm font-semibold">
+                            Quantidade a confirmar depois
+                          </span>
+                        </div>
+                        <span
+                          className={`text-[11px] ${
+                            packageMode === 'to_define' ? 'text-[#DDA96D]' : 'text-[#8E7765]'
+                          }`}
+                        >
+                          Só reserva
+                        </span>
+                      </button>
+                    </div>
+
+                    {/* Bloco de Doces Adicionais */}
+                    {packageMode !== 'to_define' && (
+                      <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E5CFAF]/80 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <span className="text-xs font-semibold text-[#241208] block">
+                              Quer incluir doces adicionais?
+                            </span>
+                            <span className="text-[10.5px] text-[#7A6353] tabular-nums">
+                              {formatCurrency(portalData.config.unitPricePerSweet || 1.29)} por doce adicional
                             </span>
                           </div>
+                          {extraQty > 0 && (
+                            <span className="px-2.5 py-0.5 rounded-full bg-[#241208] text-[#DDA96D] text-[11px] font-bold tabular-nums">
+                              +{extraQty} un
+                            </span>
+                          )}
                         </div>
 
-                        <strong className="text-sm font-bold tabular-nums shrink-0 mt-0.5">
-                          {formatCurrency(pkg.price)}
-                        </strong>
-                      </button>
-                    );
-                  })}
-
-                  {/* Outra quantidade */}
-                  <div
-                    className={`rounded-2xl border transition-all overflow-hidden ${
-                      packageMode === 'custom'
-                        ? 'bg-[#FAF4EC] border-[#241208]'
-                        : 'bg-white border-[#2E1609]/[0.1]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => setPackageMode('custom')}
-                      className="w-full min-h-[54px] px-4 py-3 text-left flex items-center justify-between gap-3 cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                            packageMode === 'custom'
-                              ? 'border-[#241208] bg-[#241208] text-[#DDA96D]'
-                              : 'border-[#C9B9A8] bg-white'
-                          }`}
-                        >
-                          {packageMode === 'custom' && <Check className="w-3 h-3 stroke-[3]" />}
-                        </span>
-                        <span className="text-sm font-semibold text-[#241208]">
-                          Outra quantidade
-                        </span>
-                      </div>
-                      {packageMode === 'custom' && (
-                        <strong className="text-sm font-bold text-[#241208] tabular-nums">
-                          {formatCurrency(selectedPackageSummary.price)}
-                        </strong>
-                      )}
-                    </button>
-
-                    {packageMode === 'custom' && (
-                      <div className="px-4 pb-4 pt-1 flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setCustomQty((q) => Math.max(10, q - 10))}
-                          className="w-11 h-11 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
-                        >
-                          <Minus className="w-4 h-4" />
-                        </button>
-                        <div className="flex-1 text-center">
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={10}
-                            max={5000}
-                            step={10}
-                            value={customQty}
-                            onChange={(e) =>
-                              setCustomQty(Math.max(10, parseInt(e.target.value, 10) || 10))
-                            }
-                            className="w-full text-center py-2 rounded-xl bg-white border border-[#2E1609]/[0.12] text-base font-bold text-[#241208] tabular-nums"
-                          />
-                          <span className="text-[10.5px] text-[#7A6353] block mt-0.5">
-                            unidades de doces
-                          </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {[0, 20, 30, 50, 100].map((q) => (
+                            <button
+                              key={q}
+                              type="button"
+                              onClick={() => setExtraQty(q)}
+                              className={`px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border transition-all cursor-pointer ${
+                                extraQty === q
+                                  ? 'bg-[#241208] text-white border-[#241208]'
+                                  : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                              }`}
+                            >
+                              {q === 0 ? 'Sem extras' : `+${q}`}
+                            </button>
+                          ))}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => setCustomQty((q) => Math.min(5000, q + 10))}
-                          className="w-11 h-11 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer"
-                        >
-                          <Plus className="w-4 h-4" />
-                        </button>
+
+                        {extraQty > 0 && (
+                          <div className="space-y-2 pt-1">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setExtraQty((q) => Math.max(0, q - 10))}
+                                className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
+                              >
+                                <Minus className="w-3.5 h-3.5" />
+                              </button>
+                              <input
+                                type="number"
+                                inputMode="numeric"
+                                min={0}
+                                max={3000}
+                                step={5}
+                                value={extraQty}
+                                onChange={(e) =>
+                                  setExtraQty(Math.max(0, parseInt(e.target.value, 10) || 0))
+                                }
+                                className="flex-1 text-center py-2 rounded-xl bg-white border border-[#2E1609]/[0.12] text-base font-bold text-[#241208] tabular-nums"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setExtraQty((q) => Math.min(3000, q + 10))}
+                                className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
+                              >
+                                <Plus className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              placeholder="Qual sabor nos adicionais? (opcional)"
+                              value={extraFlavorNote}
+                              onChange={(e) => setExtraFlavorNote(e.target.value)}
+                              className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D8C5B0] text-base text-[#241208] placeholder:text-[#A38E7C]"
+                            />
+                          </div>
+                        )}
                       </div>
                     )}
-                  </div>
-
-                  {/* A definir depois */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPackageMode('to_define');
-                      setExtraQty(0);
-                    }}
-                    className={`w-full min-h-[50px] px-4 py-2.5 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer ${
-                      packageMode === 'to_define'
-                        ? 'bg-[#241208] text-white border-[#241208]'
-                        : 'bg-white hover:bg-[#FAF4EC] text-[#5E4A3B] border-[#2E1609]/[0.1]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <span
-                        className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${
-                          packageMode === 'to_define'
-                            ? 'border-[#DDA96D] bg-[#DDA96D] text-[#241208]'
-                            : 'border-[#C9B9A8] bg-white'
-                        }`}
-                      >
-                        {packageMode === 'to_define' && <Check className="w-3 h-3 stroke-[3]" />}
-                      </span>
-                      <span className="text-xs sm:text-sm font-semibold">
-                        Quantidade a confirmar depois
-                      </span>
-                    </div>
-                    <span
-                      className={`text-[11px] ${
-                        packageMode === 'to_define' ? 'text-[#DDA96D]' : 'text-[#8E7765]'
-                      }`}
-                    >
-                      Reserva a data
-                    </span>
-                  </button>
-                </div>
-
-                {/* BLOCO DE DOCES ADICIONAIS (Opcional — R$ 1,29/un) */}
-                {packageMode !== 'to_define' && (
-                  <div className="p-3.5 rounded-2xl bg-[#FAF7F2] border border-[#E5CFAF]/80 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div>
-                        <span className="text-xs font-semibold text-[#241208] block">
-                          Doces adicionais (opcional)
-                        </span>
-                        <span className="text-[10.5px] text-[#7A6353] tabular-nums">
-                          {formatCurrency(portalData.config.unitPricePerSweet || 1.29)} por doce adicional
-                        </span>
-                      </div>
-                      {extraQty > 0 && (
-                        <span className="px-2.5 py-0.5 rounded-full bg-[#241208] text-[#DDA96D] text-[11px] font-bold tabular-nums">
-                          +{extraQty} un ({formatCurrency(selectedPackageSummary.extraPrice)})
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {[0, 20, 30, 50, 100].map((q) => (
-                        <button
-                          key={q}
-                          type="button"
-                          onClick={() => setExtraQty(q)}
-                          className={`px-3 py-1.5 rounded-full text-xs font-semibold tabular-nums border transition-all cursor-pointer ${
-                            extraQty === q
-                              ? 'bg-[#241208] text-white border-[#241208]'
-                              : 'bg-white text-[#5A4435] border-[#2E1609]/[0.1] hover:border-[#C69255]'
-                          }`}
-                        >
-                          {q === 0 ? 'Sem extras' : `+${q}`}
-                        </button>
-                      ))}
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setExtraQty((q) => Math.max(0, q - 10))}
-                        className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
-                        aria-label="Diminuir adicionais"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={3000}
-                        step={5}
-                        value={extraQty}
-                        onChange={(e) =>
-                          setExtraQty(Math.max(0, parseInt(e.target.value, 10) || 0))
-                        }
-                        className="flex-1 text-center py-2 rounded-xl bg-white border border-[#2E1609]/[0.12] text-base font-bold text-[#241208] tabular-nums"
-                        aria-label="Quantidade de doces adicionais"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setExtraQty((q) => Math.min(3000, q + 10))}
-                        className="w-9 h-9 rounded-xl bg-white border border-[#2E1609]/[0.12] flex items-center justify-center text-[#241208] active:scale-95 cursor-pointer shrink-0"
-                        aria-label="Aumentar adicionais"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {extraQty > 0 && (
-                      <div className="space-y-2 pt-1">
-                        <input
-                          type="text"
-                          placeholder="Qual sabor nos adicionais? (ex: +30 Ninho c/ Nutella, +20 Oreo)"
-                          value={extraFlavorNote}
-                          onChange={(e) => setExtraFlavorNote(e.target.value)}
-                          className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#D8C5B0] text-base text-[#241208] placeholder:text-[#A38E7C]"
-                        />
-                        <div className="text-[11px] font-semibold text-[#5E4A3B] tabular-nums flex items-center justify-between">
-                          <span>
-                            Total: {selectedPackageSummary.baseQuantity} + {extraQty} ={' '}
-                            <strong className="text-[#241208]">
-                              {selectedPackageSummary.quantity} doces
-                            </strong>
-                          </span>
-                          <strong className="text-[#241208]">
-                            {formatCurrency(selectedPackageSummary.price)}
-                          </strong>
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                  </motion.section>
                 )}
 
-                {/* Observação opcional */}
-                <div className="pt-1">
-                  <label className="block text-xs font-semibold text-[#5E4A3B] mb-1">
-                    Observação (opcional)
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="Ex: tema da festa, observação de sabores..."
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    className="w-full px-3.5 py-3 rounded-2xl apple-input text-base text-[#241208] placeholder:text-[#A38E7C]"
-                  />
-                </div>
-              </section>
+                {step === 4 && (
+                  <motion.section
+                    key="wizard-step-4"
+                    initial={{ opacity: 0, x: stepDirection * 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: stepDirection * -24 }}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                    className="apple-card rounded-[26px] p-5 space-y-4"
+                  >
+                    <div className="space-y-0.5">
+                      <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-emerald-700">
+                        Último passo
+                      </span>
+                      <h2 className="text-lg font-semibold text-[#241208] tracking-[-0.02em]">
+                        Confira e confirme
+                      </h2>
+                      <p className="text-xs text-[#7A6353]">
+                        Se estiver tudo certinho, toque no botão abaixo para enviar.
+                      </p>
+                    </div>
+
+                    <div className="rounded-2xl bg-[#FAF7F2] border border-[#2E1609]/[0.08] divide-y divide-[#2E1609]/[0.07] text-xs">
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#8E7765] block">
+                            Data e horário
+                          </span>
+                          <strong className="text-sm text-[#241208]">
+                            {formatDateShortBr(selectedDate)} às {scheduledTime}
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => goToStep(1)}
+                          className="text-[11px] font-semibold text-[#9B6B36] hover:underline shrink-0 cursor-pointer"
+                        >
+                          Alterar
+                        </button>
+                      </div>
+
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#8E7765] block">
+                            Festa / Cliente
+                          </span>
+                          <strong className="text-sm text-[#241208] break-words">
+                            {eventName.trim()}
+                          </strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => goToStep(2)}
+                          className="text-[11px] font-semibold text-[#9B6B36] hover:underline shrink-0 cursor-pointer"
+                        >
+                          Alterar
+                        </button>
+                      </div>
+
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#8E7765] block">
+                            Pacote
+                          </span>
+                          <strong className="text-sm text-[#241208] block">
+                            {selectedPackageSummary.label}
+                          </strong>
+                          {extraQty > 0 && extraFlavorNote.trim() && (
+                            <span className="text-[11px] text-[#7A6353] block mt-0.5">
+                              Adicionais: {extraFlavorNote.trim()}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="text-sm text-[#241208] tabular-nums block">
+                            {selectedPackageSummary.toDefine
+                              ? 'A definir'
+                              : formatCurrency(selectedPackageSummary.price)}
+                          </strong>
+                          <button
+                            type="button"
+                            onClick={() => goToStep(3)}
+                            className="text-[11px] font-semibold text-[#9B6B36] hover:underline cursor-pointer"
+                          >
+                            Alterar
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="p-3.5 flex items-center justify-between gap-2">
+                        <div>
+                          <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#8E7765] block">
+                            Registrado por
+                          </span>
+                          <strong className="text-sm text-emerald-800">{selectedStaff}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setIsChoosingStaff(true)}
+                          className="text-[11px] font-semibold text-[#9B6B36] hover:underline cursor-pointer"
+                        >
+                          Trocar
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5E4A3B] mb-1">
+                        Alguma observação? (opcional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ex: tema da festa, entregar antes..."
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        className="w-full px-3.5 py-3 rounded-2xl apple-input text-base text-[#241208] placeholder:text-[#A38E7C]"
+                      />
+                    </div>
+                  </motion.section>
+                )}
+              </AnimatePresence>
 
               {submitError && (
                 <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold flex items-start gap-2">
@@ -1349,9 +1573,9 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                   <span>{submitError}</span>
                 </div>
               )}
-            </form>
+            </div>
           ) : (
-            /* ============ ABA 2: ENCOMENDAS JÁ ENVIADAS (COM AUDITORIA) ============ */
+            /* ============ ABA 2: ENCOMENDAS JÁ ENVIADAS ============ */
             <section className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-[#241208]">
@@ -1391,7 +1615,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                   </p>
                   <button
                     type="button"
-                    onClick={() => setActiveTab('new')}
+                    onClick={() => {
+                      setStep(1);
+                      setActiveTab('new');
+                    }}
                     className="px-5 py-2.5 rounded-full bg-[#241208] text-white text-xs font-semibold cursor-pointer"
                   >
                     + Nova Encomenda
@@ -1482,43 +1709,46 @@ export default function PartnerPortalClient({ token }: { token: string }) {
           )}
         </main>
 
-        {/* Barra inferior fixa na zona do dedão (Mobile Thumb Zone) */}
-        {selectedStaff && !isChoosingStaff && !receiptOrder && activeTab === 'new' && (
+        {/* Rodapé fixo na zona do dedão com CTA da etapa atual */}
+        {showWizardChrome && (
           <div className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] z-30 apple-glass-white border-t border-[#2E1609]/[0.1] px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))] space-y-2">
-            <div className="flex items-center justify-between gap-2 text-[11px] text-[#6E5643]">
-              <span className="truncate">
-                {selectedDate ? (
-                  <>
-                    <strong className="text-[#241208]">{formatDateShortBr(selectedDate)}</strong>
-                    {' · '}
-                    {eventName.trim() || 'Digite o nome da festa'}
-                  </>
-                ) : (
-                  'Toque em uma data no calendário acima'
-                )}
-              </span>
-              <strong className="text-[#241208] tabular-nums shrink-0">
-                {selectedPackageSummary.toDefine
-                  ? 'A definir'
-                  : `${selectedPackageSummary.label} · ${formatCurrency(selectedPackageSummary.price)}`}
-              </strong>
-            </div>
+            {step === 3 && (
+              <div className="flex items-center justify-between text-[11px] text-[#6E5643] tabular-nums">
+                <span className="truncate">{selectedPackageSummary.label}</span>
+                <strong className="text-[#241208] shrink-0">
+                  {selectedPackageSummary.toDefine
+                    ? 'A definir'
+                    : formatCurrency(selectedPackageSummary.price)}
+                </strong>
+              </div>
+            )}
 
             <button
-              type="submit"
-              form="partner-order-form"
-              disabled={!canSubmit}
-              className="w-full min-h-[52px] rounded-full bg-[#241208] hover:bg-[#3A1E0E] disabled:opacity-45 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(36,18,8,0.25)] transition-all active:scale-[0.98] cursor-pointer"
+              type="button"
+              disabled={!canAdvanceStep}
+              onClick={handlePrimaryBottomAction}
+              className={`w-full min-h-[52px] rounded-full disabled:opacity-45 text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(36,18,8,0.22)] transition-all active:scale-[0.98] cursor-pointer ${
+                step === 4
+                  ? 'bg-emerald-700 hover:bg-emerald-800'
+                  : 'bg-[#241208] hover:bg-[#3A1E0E]'
+              }`}
             >
-              {isSubmitting ? (
-                <>
-                  <RefreshCw className="w-4 h-4 animate-spin text-[#DDA96D]" />
-                  <span>Registrando...</span>
-                </>
+              {step === 4 ? (
+                isSubmitting ? (
+                  <>
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <span>Registrando...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Confirmar Encomenda</span>
+                  </>
+                )
               ) : (
                 <>
-                  <CheckCircle2 className="w-4 h-4 text-[#DDA96D]" />
-                  <span>Confirmar Encomenda</span>
+                  <span>{step === 3 ? 'Revisar pedido' : 'Continuar'}</span>
+                  <ArrowRight className="w-4 h-4 text-[#DDA96D]" />
                 </>
               )}
             </button>

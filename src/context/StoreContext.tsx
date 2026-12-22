@@ -199,6 +199,7 @@ type StoreContextType = {
   // Dados do Cardápio & Loja
   settings: StoreSettings;
   updateSettings: (newSettings: Partial<StoreSettings>) => void;
+  saveSettingsNow: (newSettings: Partial<StoreSettings>) => Promise<{ ok: boolean; error?: string }>;
   categories: Category[];
   addCategory: (category: Omit<Category, 'id'>) => void;
   updateCategory: (id: string, updates: Partial<Category>) => void;
@@ -506,6 +507,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isFlushingRef = useRef<boolean>(false);
+  const activeFlushPromiseRef = useRef<Promise<boolean> | null>(null);
 
   // Timestamps das últimas escritas locais (protege edições recentes contra sobrescrita por fetch atrasado)
   const lastLocalWriteByKeyRef = useRef<Partial<Record<StoreStateKey, number>>>({});
@@ -610,114 +612,122 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
 
   const flushAllPendingWrites = async (): Promise<boolean> => {
     if (!isSupabaseConfigured) return false;
-    if (isFlushingRef.current) return true;
+    if (isFlushingRef.current && activeFlushPromiseRef.current) {
+      return activeFlushPromiseRef.current;
+    }
 
     const hasStateWrites = pendingWritesRef.current.size > 0;
     const hasOrderUpserts = pendingOrderUpsertsRef.current.size > 0;
     const hasOrderDeletes = pendingOrderDeletesRef.current.size > 0;
     if (!hasStateWrites && !hasOrderUpserts && !hasOrderDeletes) return true;
 
-    isFlushingRef.current = true;
-    setCloudSyncState('syncing');
-    let allSucceeded = true;
+    const run = async (): Promise<boolean> => {
+      isFlushingRef.current = true;
+      setCloudSyncState('syncing');
+      let allSucceeded = true;
 
-    try {
-      // 1. Gravar chaves pendentes de `store_state`
-      if (pendingWritesRef.current.size > 0) {
-        const snapshotEntries = Array.from(pendingWritesRef.current.entries());
-        const batch = snapshotEntries.map(([key, data]) => ({ key, data }));
-        const result = await upsertStoreStateBatch(batch);
+      try {
+        // 1. Gravar chaves pendentes de `store_state`
+        if (pendingWritesRef.current.size > 0) {
+          const snapshotEntries = Array.from(pendingWritesRef.current.entries());
+          const batch = snapshotEntries.map(([key, data]) => ({ key, data }));
+          const result = await upsertStoreStateBatch(batch);
 
-        if (result.ok) {
-          // Remove APENAS se não houve nova escrita mais recente para a mesma chave enquanto salvava
-          const confirmedKeys: StoreStateKey[] = [];
-          for (const [key, sentData] of snapshotEntries) {
-            if (pendingWritesRef.current.get(key) === sentData) {
-              pendingWritesRef.current.delete(key);
-              confirmedKeys.push(key);
+          if (result.ok) {
+            // Remove APENAS se não houve nova escrita mais recente para a mesma chave enquanto salvava
+            const confirmedKeys: StoreStateKey[] = [];
+            for (const [key, sentData] of snapshotEntries) {
+              if (pendingWritesRef.current.get(key) === sentData) {
+                pendingWritesRef.current.delete(key);
+                confirmedKeys.push(key);
+              }
             }
-          }
-          if (confirmedKeys.length > 0) {
-            clearPersistedDirtyKeys(confirmedKeys);
-          }
-        } else if (result.missingTable) {
-          allSucceeded = false;
-          setCloudSyncState('table_missing');
-          setCloudSyncError('Tabela store_state ainda não foi criada no Supabase.');
-        } else if (result.error?.includes('não autenticada')) {
-          // Ainda não está logado no admin — mantém na fila sem exibir erro falso na vitrine
-          allSucceeded = false;
-        } else {
-          allSucceeded = false;
-          setCloudSyncState('error');
-          setCloudSyncError(result.error || 'Sem conexão com o banco — tentando salvar novamente...');
-          scheduleRetry();
-        }
-      }
-
-      // 2. Gravar pedidos pendentes em `site_orders`
-      if (pendingOrderUpsertsRef.current.size > 0) {
-        const orderEntries = Array.from(pendingOrderUpsertsRef.current.entries());
-        const ordersToSave = orderEntries.map(([, ord]) => ord);
-        const orderRes =
-          ordersToSave.length === 1
-            ? await upsertOrderInSupabase(ordersToSave[0])
-            : await upsertOrdersBatchInSupabase(ordersToSave);
-
-        if (orderRes.ok) {
-          for (const [id, sentOrder] of orderEntries) {
-            if (pendingOrderUpsertsRef.current.get(id) === sentOrder) {
-              pendingOrderUpsertsRef.current.delete(id);
+            if (confirmedKeys.length > 0) {
+              clearPersistedDirtyKeys(confirmedKeys);
             }
-          }
-          syncPersistedDirtyOrders();
-        } else if (!orderRes.error?.includes('não autenticada')) {
-          allSucceeded = false;
-          setCloudSyncState('error');
-          setCloudSyncError(orderRes.error || 'Erro ao salvar encomenda no banco — tentando novamente...');
-          scheduleRetry();
-        } else {
-          allSucceeded = false;
-        }
-      }
-
-      // 3. Processar exclusões pendentes em `site_orders`
-      if (pendingOrderDeletesRef.current.size > 0) {
-        const deleteIds = Array.from(pendingOrderDeletesRef.current);
-        for (const id of deleteIds) {
-          const delRes = await deleteOrderFromSupabase(id);
-          if (delRes.ok) {
-            pendingOrderDeletesRef.current.delete(id);
-          } else if (!delRes.error?.includes('não autenticada')) {
+          } else if (result.missingTable) {
+            allSucceeded = false;
+            setCloudSyncState('table_missing');
+            setCloudSyncError('Tabela store_state ainda não foi criada no Supabase.');
+          } else if (result.error?.includes('não autenticada')) {
+            // Ainda não está logado no admin — mantém na fila sem exibir erro falso na vitrine
+            allSucceeded = false;
+          } else {
             allSucceeded = false;
             setCloudSyncState('error');
-            setCloudSyncError(delRes.error || 'Erro ao excluir encomenda no banco — tentando novamente...');
+            setCloudSyncError(result.error || 'Sem conexão com o banco — tentando salvar novamente...');
+            scheduleRetry();
+          }
+        }
+
+        // 2. Gravar pedidos pendentes em `site_orders`
+        if (pendingOrderUpsertsRef.current.size > 0) {
+          const orderEntries = Array.from(pendingOrderUpsertsRef.current.entries());
+          const ordersToSave = orderEntries.map(([, ord]) => ord);
+          const orderRes =
+            ordersToSave.length === 1
+              ? await upsertOrderInSupabase(ordersToSave[0])
+              : await upsertOrdersBatchInSupabase(ordersToSave);
+
+          if (orderRes.ok) {
+            for (const [id, sentOrder] of orderEntries) {
+              if (pendingOrderUpsertsRef.current.get(id) === sentOrder) {
+                pendingOrderUpsertsRef.current.delete(id);
+              }
+            }
+            syncPersistedDirtyOrders();
+          } else if (!orderRes.error?.includes('não autenticada')) {
+            allSucceeded = false;
+            setCloudSyncState('error');
+            setCloudSyncError(orderRes.error || 'Erro ao salvar encomenda no banco — tentando novamente...');
             scheduleRetry();
           } else {
             allSucceeded = false;
           }
         }
+
+        // 3. Processar exclusões pendentes em `site_orders`
+        if (pendingOrderDeletesRef.current.size > 0) {
+          const deleteIds = Array.from(pendingOrderDeletesRef.current);
+          for (const id of deleteIds) {
+            const delRes = await deleteOrderFromSupabase(id);
+            if (delRes.ok) {
+              pendingOrderDeletesRef.current.delete(id);
+            } else if (!delRes.error?.includes('não autenticada')) {
+              allSucceeded = false;
+              setCloudSyncState('error');
+              setCloudSyncError(delRes.error || 'Erro ao excluir encomenda no banco — tentando novamente...');
+              scheduleRetry();
+            } else {
+              allSucceeded = false;
+            }
+          }
+        }
+
+        if (allSucceeded) {
+          setCloudSyncState('synced');
+          setLastCloudSyncAt(new Date());
+          setCloudSyncError(null);
+        }
+      } finally {
+        isFlushingRef.current = false;
+        activeFlushPromiseRef.current = null;
+        // Se chegaram novas escritas durante o flush em voo, dispara imediatamente
+        if (
+          allSucceeded &&
+          (pendingWritesRef.current.size > 0 ||
+            pendingOrderUpsertsRef.current.size > 0 ||
+            pendingOrderDeletesRef.current.size > 0)
+        ) {
+          void flushAllPendingWrites();
+        }
       }
 
-      if (allSucceeded) {
-        setCloudSyncState('synced');
-        setLastCloudSyncAt(new Date());
-        setCloudSyncError(null);
-      }
-    } finally {
-      isFlushingRef.current = false;
-      // Se chegaram novas escritas durante o flush em voo, dispara imediatamente
-      if (
-        allSucceeded &&
-        (pendingWritesRef.current.size > 0 ||
-          pendingOrderUpsertsRef.current.size > 0 ||
-          pendingOrderDeletesRef.current.size > 0)
-      ) {
-        void flushAllPendingWrites();
-      }
-    }
+      return allSucceeded;
+    };
 
-    return allSucceeded;
+    activeFlushPromiseRef.current = run();
+    return activeFlushPromiseRef.current;
   };
 
   const scheduleCloudWrite = (key: StoreStateKey, data: unknown) => {
@@ -1606,6 +1616,66 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
   const updateSettings = (newSettings: Partial<StoreSettings>) => {
     markDirty('settings', 'public_settings');
     setSettings((prev) => ({ ...prev, ...newSettings }));
+  };
+
+  // Salvamento imediato e aguardado na nuvem (retorna sucesso real ou motivo exato do erro)
+  const saveSettingsNow = async (
+    newSettings: Partial<StoreSettings>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const nextSettings: StoreSettings = {
+      ...latestStateRef.current.settings,
+      ...newSettings,
+    };
+
+    const nowTs = Date.now();
+    latestStateRef.current.settings = nextSettings;
+    lastLocalWriteByKeyRef.current['settings'] = nowTs;
+    lastLocalWriteByKeyRef.current['public_settings'] = nowTs;
+    dirtyKeysRef.current.delete('settings');
+    dirtyKeysRef.current.delete('public_settings');
+    pendingWritesRef.current.delete('settings');
+    pendingWritesRef.current.delete('public_settings');
+
+    try {
+      localStorage.setItem('ana_melo_settings_v7', JSON.stringify(nextSettings));
+    } catch {}
+
+    setSettings(nextSettings);
+
+    if (!isSupabaseConfigured) {
+      return { ok: true };
+    }
+
+    // Marca como pendente em disco até o Supabase confirmar (protege contra F5 durante o envio)
+    markDirty('settings', 'public_settings');
+    dirtyKeysRef.current.delete('settings');
+    dirtyKeysRef.current.delete('public_settings');
+    setCloudSyncState('syncing');
+
+    const res = await upsertStoreStateBatch([
+      { key: 'settings', data: nextSettings },
+      { key: 'public_settings', data: buildPublicSettings(nextSettings) },
+    ]);
+
+    if (res.ok) {
+      const doneTs = Date.now();
+      lastLocalWriteByKeyRef.current['settings'] = doneTs;
+      lastLocalWriteByKeyRef.current['public_settings'] = doneTs;
+      clearPersistedDirtyKeys(['settings', 'public_settings']);
+      setCloudSyncState('synced');
+      setLastCloudSyncAt(new Date());
+      setCloudSyncError(null);
+      return { ok: true };
+    }
+
+    // Falhou: recoloca na fila de retry automático e devolve o erro real para a tela
+    scheduleCloudWrite('settings', nextSettings);
+    scheduleCloudWrite('public_settings', buildPublicSettings(nextSettings));
+    if (!res.error?.includes('não autenticada')) {
+      setCloudSyncState(res.missingTable ? 'table_missing' : 'error');
+      setCloudSyncError(res.error || 'Erro ao salvar configurações na nuvem.');
+    }
+    return { ok: false, error: res.error || 'Não foi possível confirmar o salvamento na nuvem.' };
   };
 
   // Funções de Categorias
@@ -4387,6 +4457,7 @@ function writeStorageStringArray(key: string, values: Iterable<string>) {
       value={{
         settings,
         updateSettings,
+        saveSettingsNow,
         categories,
         addCategory,
         updateCategory,

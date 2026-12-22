@@ -40,6 +40,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Link2,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
@@ -53,10 +54,13 @@ import { getAdminAuthHeaders } from '@/lib/auth-headers';
 import ConfirmDialog, { ConfirmDialogVariant } from '@/components/ConfirmDialog';
 
 export default function AdminConfiguracoesPage() {
-  const { settings, updateSettings, addBlockedDate, removeBlockedDate } = useStore();
+  const { settings, saveSettingsNow, addBlockedDate, removeBlockedDate } = useStore();
 
   const [formData, setFormData] = useState(settings);
+  const formDataRef = useRef(formData);
+  formDataRef.current = formData;
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string;
@@ -82,8 +86,8 @@ export default function AdminConfiguracoesPage() {
   const [passwordStatus, setPasswordStatus] = useState<{ success?: boolean; message?: string } | null>(null);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
 
-  const handleUpdatePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleUpdatePassword = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (!newPasswordInput || newPasswordInput.length < 6) {
       setPasswordStatus({ success: false, message: 'A senha deve ter pelo menos 6 caracteres.' });
       return;
@@ -406,19 +410,48 @@ export default function AdminConfiguracoesPage() {
   const [copiedTestPix, setCopiedTestPix] = useState(false);
   const [copiedFormattedKey, setCopiedFormattedKey] = useState(false);
   const [copiedPartnerLink, setCopiedPartnerLink] = useState(false);
+  const [copiedStaffLink, setCopiedStaffLink] = useState<string | null>(null);
+  const [isSavingPartnerPortal, setIsSavingPartnerPortal] = useState(false);
+  const [partnerPortalSaveError, setPartnerPortalSaveError] = useState<string | null>(null);
   const [newPartnerStaffName, setNewPartnerStaffName] = useState('');
   const [showCardGuide, setShowCardGuide] = useState(false);
 
   const partnerPortalConfig = resolvePartnerPortalConfig(formData.partnerPortal);
 
-  const updatePartnerPortal = (updates: Partial<typeof partnerPortalConfig>) => {
-    setFormData((prev) => ({
-      ...prev,
-      partnerPortal: {
-        ...resolvePartnerPortalConfig(prev.partnerPortal),
-        ...updates,
-      },
-    }));
+  const updatePartnerPortal = async (
+    updates: Partial<typeof partnerPortalConfig>,
+    persistImmediately = false,
+    successMessage?: string
+  ) => {
+    const basePortal = resolvePartnerPortalConfig(
+      formDataRef.current.partnerPortal ?? settings.partnerPortal
+    );
+    const nextPortal = {
+      ...basePortal,
+      ...updates,
+    };
+    const nextFormData = {
+      ...formDataRef.current,
+      partnerPortal: nextPortal,
+    };
+    formDataRef.current = nextFormData;
+    setFormData(nextFormData);
+
+    if (persistImmediately) {
+      setIsSavingPartnerPortal(true);
+      setPartnerPortalSaveError(null);
+      const res = await saveSettingsNow({ partnerPortal: nextPortal });
+      setIsSavingPartnerPortal(false);
+      if (res.ok) {
+        if (successMessage) showToast(successMessage);
+      } else {
+        const errText = res.error || 'Não foi possível salvar no servidor.';
+        setPartnerPortalSaveError(errText);
+        showToast(`Erro ao salvar na nuvem: ${errText}`);
+      }
+      return res;
+    }
+    return { ok: true };
   };
   const [mpStatus, setMpStatus] = useState<{ configured: boolean; isSandbox: boolean; loading: boolean }>({
     configured: false,
@@ -462,11 +495,21 @@ export default function AdminConfiguracoesPage() {
       .catch((err) => console.warn('Erro ao gerar QR Code de teste:', err));
   }, [showPixTester, formData.pixKey, formData.pixKeyType, formData.pixReceiverName, formData.pixCity, testPixAmount]);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings(formData);
-    setSavedSuccess(true);
-    setTimeout(() => setSavedSuccess(false), 2500);
+    setIsSavingSettings(true);
+    setPartnerPortalSaveError(null);
+    const res = await saveSettingsNow(formDataRef.current);
+    setIsSavingSettings(false);
+    if (res.ok) {
+      setSavedSuccess(true);
+      showToast('Configurações salvas e confirmadas na nuvem!');
+      setTimeout(() => setSavedSuccess(false), 2500);
+    } else {
+      const errText = res.error || 'Erro ao salvar na nuvem.';
+      setPartnerPortalSaveError(errText);
+      showToast(`Erro ao salvar: ${errText}`);
+    }
   };
 
   return (
@@ -1231,7 +1274,13 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
             </div>
             <ElasticSwitch
               checked={partnerPortalConfig.enabled}
-              onChange={(checked) => updatePartnerPortal({ enabled: checked })}
+              onChange={(checked) => {
+                void updatePartnerPortal(
+                  { enabled: checked },
+                  true,
+                  checked ? 'Portal do Parceiro ativado e salvo na nuvem!' : 'Portal do Parceiro desativado.'
+                );
+              }}
               ariaLabel="Ativar Portal Mobile do Parceiro"
             />
           </div>
@@ -1245,7 +1294,9 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 <input
                   type="text"
                   value={partnerPortalConfig.partnerName}
-                  onChange={(e) => updatePartnerPortal({ partnerName: e.target.value })}
+                  onChange={(e) => {
+                    void updatePartnerPortal({ partnerName: e.target.value });
+                  }}
                   placeholder="Ex: Buffet Alegria"
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs focus:outline-hidden focus:border-[#2E1609]"
                 />
@@ -1260,11 +1311,11 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   step="0.01"
                   min="0.10"
                   value={partnerPortalConfig.unitPricePerSweet}
-                  onChange={(e) =>
-                    updatePartnerPortal({
+                  onChange={(e) => {
+                    void updatePartnerPortal({
                       unitPricePerSweet: Math.max(0.1, parseFloat(e.target.value) || 1.29),
-                    })
-                  }
+                    });
+                  }}
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#D5BFA8] text-xs font-semibold tabular-nums focus:outline-hidden focus:border-[#2E1609]"
                 />
               </div>
@@ -1272,9 +1323,20 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
 
             {/* Link exclusivo do parceiro */}
             <div className="space-y-1.5">
-              <label className="block font-semibold text-[#2E1609]">
-                Link exclusivo para fixar no WhatsApp do Parceiro
-              </label>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block font-semibold text-[#2E1609]">
+                  Link exclusivo para fixar no WhatsApp do Parceiro
+                </label>
+                {partnerPortalConfig.token === 'demo' ? (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                    Link de demonstração — clique em Gerar novo link
+                  </span>
+                ) : (
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    {isSavingPartnerPortal ? 'Salvando na nuvem...' : 'Link exclusivo ativo'}
+                  </span>
+                )}
+              </div>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
@@ -1282,7 +1344,7 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   value={getPartnerPortalUrl(partnerPortalConfig.token)}
                   className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] font-mono text-[11px] text-[#2E1609] select-all truncate"
                 />
-                <div className="flex items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={async () => {
@@ -1315,18 +1377,33 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   </a>
                   <button
                     type="button"
+                    disabled={isSavingPartnerPortal}
                     onClick={() => {
                       const nextToken = generatePartnerPortalToken();
-                      updatePartnerPortal({ token: nextToken });
-                      showToast('Novo link seguro gerado! Clique em Salvar Configurações abaixo.');
+                      void updatePartnerPortal(
+                        { token: nextToken },
+                        true,
+                        'Novo link seguro gerado e confirmado na nuvem!'
+                      );
                     }}
                     title="Gerar novo link secreto (invalida o anterior)"
-                    className="p-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#7A5A43] cursor-pointer"
+                    className="px-3 py-2.5 rounded-xl bg-[#FAF7F3] border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#5A3821] font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isSavingPartnerPortal ? 'animate-spin' : ''}`}
+                    />
+                    <span>{isSavingPartnerPortal ? 'Salvando...' : 'Gerar novo link'}</span>
                   </button>
                 </div>
               </div>
+              {partnerPortalSaveError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[11px] flex items-center gap-2">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Falha ao confirmar na nuvem: <strong>{partnerPortalSaveError}</strong>. Verifique se você está logado no painel admin.
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Responsáveis que aparecem para seleção */}
@@ -1336,33 +1413,69 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   Nomes dos Responsáveis do Parceiro (auditoria)
                 </span>
                 <span className="text-[11px] text-[#7A5A43]">
-                  Quem abrir o link escolhe seu nome antes de enviar a encomenda. Fica registrado no seu calendário quem fez cada agendamento.
+                  Quem abrir pelo link geral escolhe o nome. Para pular essa etapa automaticamente, clique no ícone de link ao lado de cada nome e envie o link individual para a pessoa no WhatsApp.
                 </span>
               </div>
 
-              <div className="flex flex-wrap gap-1.5">
-                {partnerPortalConfig.staffNames.map((person) => (
-                  <span
-                    key={person}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white border border-[#D5BFA8] text-[#2E1609] text-xs font-semibold"
-                  >
-                    <span>{person}</span>
-                    {partnerPortalConfig.staffNames.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {partnerPortalConfig.staffNames.map((person) => {
+                  const isCopiedPerson = copiedStaffLink === person;
+                  return (
+                    <span
+                      key={person}
+                      className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full bg-white border border-[#D5BFA8] text-[#2E1609] text-xs font-semibold"
+                    >
+                      <span>{person}</span>
                       <button
                         type="button"
-                        onClick={() =>
-                          updatePartnerPortal({
-                            staffNames: partnerPortalConfig.staffNames.filter((n) => n !== person),
-                          })
-                        }
-                        className="text-[#9A8472] hover:text-rose-600 cursor-pointer"
-                        aria-label={`Remover ${person}`}
+                        onClick={async () => {
+                          const personalUrl = `${getPartnerPortalUrl(partnerPortalConfig.token)}?por=${encodeURIComponent(person)}`;
+                          try {
+                            await navigator.clipboard.writeText(personalUrl);
+                            setCopiedStaffLink(person);
+                            showToast(`Link individual de "${person}" copiado!`);
+                            setTimeout(
+                              () => setCopiedStaffLink((prev) => (prev === person ? null : prev)),
+                              2500
+                            );
+                          } catch {}
+                        }}
+                        title={`Copiar link individual de ${person} (já abre identificado)`}
+                        className={`p-1 rounded-full transition-colors cursor-pointer ${
+                          isCopiedPerson
+                            ? 'bg-emerald-50 text-emerald-700'
+                            : 'text-[#8C6A4A] hover:bg-[#FAF4EC] hover:text-[#2E1609]'
+                        }`}
+                        aria-label={`Copiar link individual de ${person}`}
                       >
-                        <Trash2 className="w-3 h-3" />
+                        {isCopiedPerson ? (
+                          <Check className="w-3 h-3" />
+                        ) : (
+                          <Link2 className="w-3 h-3" />
+                        )}
                       </button>
-                    )}
-                  </span>
-                ))}
+                      {partnerPortalConfig.staffNames.length > 1 && (
+                        <button
+                          type="button"
+                          disabled={isSavingPartnerPortal}
+                          onClick={() => {
+                            void updatePartnerPortal(
+                              {
+                                staffNames: partnerPortalConfig.staffNames.filter((n) => n !== person),
+                              },
+                              true,
+                              `"${person}" removido e salvo na nuvem.`
+                            );
+                          }}
+                          className="p-0.5 text-[#9A8472] hover:text-rose-600 cursor-pointer disabled:opacity-50"
+                          aria-label={`Remover ${person}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      )}
+                    </span>
+                  );
+                })}
               </div>
 
               <div className="flex gap-2">
@@ -1377,9 +1490,13 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                       const clean = newPartnerStaffName.trim();
                       if (!clean) return;
                       if (!partnerPortalConfig.staffNames.includes(clean)) {
-                        updatePartnerPortal({
-                          staffNames: [...partnerPortalConfig.staffNames, clean],
-                        });
+                        void updatePartnerPortal(
+                          {
+                            staffNames: [...partnerPortalConfig.staffNames, clean],
+                          },
+                          true,
+                          `Responsável "${clean}" salvo na nuvem!`
+                        );
                       }
                       setNewPartnerStaffName('');
                     }
@@ -1388,17 +1505,22 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 />
                 <button
                   type="button"
+                  disabled={isSavingPartnerPortal}
                   onClick={() => {
                     const clean = newPartnerStaffName.trim();
                     if (!clean) return;
                     if (!partnerPortalConfig.staffNames.includes(clean)) {
-                      updatePartnerPortal({
-                        staffNames: [...partnerPortalConfig.staffNames, clean],
-                      });
+                      void updatePartnerPortal(
+                        {
+                          staffNames: [...partnerPortalConfig.staffNames, clean],
+                        },
+                        true,
+                        `Responsável "${clean}" salvo na nuvem!`
+                      );
                     }
                     setNewPartnerStaffName('');
                   }}
-                  className="px-3.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  className="px-3.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-60"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Adicionar</span>
@@ -1411,7 +1533,13 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 </span>
                 <ElasticSwitch
                   checked={partnerPortalConfig.allowCustomStaffName ?? true}
-                  onChange={(checked) => updatePartnerPortal({ allowCustomStaffName: checked })}
+                  onChange={(checked) => {
+                    void updatePartnerPortal(
+                      { allowCustomStaffName: checked },
+                      true,
+                      'Preferência salva na nuvem!'
+                    );
+                  }}
                   ariaLabel="Permitir digitar outro nome no Portal do Parceiro"
                 />
               </div>
@@ -1428,26 +1556,31 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                     Você também pode simular reajustes e ver a margem de lucro de cada pacote em <strong>Receitas &amp; Custos &gt; Parceiro</strong>.
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    updatePartnerPortal({
-                      packages: [
-                        ...partnerPortalConfig.packages,
+                  <button
+                    type="button"
+                    disabled={isSavingPartnerPortal}
+                    onClick={() => {
+                      void updatePartnerPortal(
                         {
-                          id: `pkg-${Date.now()}`,
-                          label: '150 doces',
-                          quantity: 150,
-                          price: Math.round(150 * partnerPortalConfig.unitPricePerSweet * 100) / 100,
+                          packages: [
+                            ...partnerPortalConfig.packages,
+                            {
+                              id: `pkg-${Date.now()}`,
+                              label: '150 doces',
+                              quantity: 150,
+                              price: Math.round(150 * partnerPortalConfig.unitPricePerSweet * 100) / 100,
+                            },
+                          ],
                         },
-                      ],
-                    })
-                  }
-                  className="px-3 py-1.5 rounded-xl bg-white border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#2E1609] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5 text-[#C69255]" />
-                  <span>Novo Pacote</span>
-                </button>
+                        true,
+                        'Novo pacote adicionado e salvo na nuvem!'
+                      );
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-[#D5BFA8] hover:bg-[#EFE4D8] text-[#2E1609] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#C69255]" />
+                    <span>Novo Pacote</span>
+                  </button>
               </div>
 
               <div className="space-y-2">
@@ -1459,13 +1592,13 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                     <input
                       type="text"
                       value={pkg.label}
-                      onChange={(e) =>
-                        updatePartnerPortal({
+                      onChange={(e) => {
+                        void updatePartnerPortal({
                           packages: partnerPortalConfig.packages.map((p, i) =>
                             i === idx ? { ...p, label: e.target.value } : p
                           ),
-                        })
-                      }
+                        });
+                      }}
                       placeholder="Nome (ex: 120 doces)"
                       className="col-span-5 px-2.5 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-semibold text-[#2E1609]"
                     />
@@ -1474,15 +1607,15 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                       min={10}
                       step={10}
                       value={pkg.quantity}
-                      onChange={(e) =>
-                        updatePartnerPortal({
+                      onChange={(e) => {
+                        void updatePartnerPortal({
                           packages: partnerPortalConfig.packages.map((p, i) =>
                             i === idx
                               ? { ...p, quantity: Math.max(10, parseInt(e.target.value, 10) || 10) }
                               : p
                           ),
-                        })
-                      }
+                        });
+                      }}
                       title="Quantidade de doces"
                       className="col-span-3 px-2 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-semibold text-center tabular-nums"
                     />
@@ -1491,15 +1624,15 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                       step="0.10"
                       min={0}
                       value={pkg.price}
-                      onChange={(e) =>
-                        updatePartnerPortal({
+                      onChange={(e) => {
+                        void updatePartnerPortal({
                           packages: partnerPortalConfig.packages.map((p, i) =>
                             i === idx
                               ? { ...p, price: Math.max(0, parseFloat(e.target.value) || 0) }
                               : p
                           ),
-                        })
-                      }
+                        });
+                      }}
                       title="Preço em R$"
                       className="col-span-3 px-2 py-1.5 rounded-lg border border-[#D5BFA8] text-xs font-bold text-right tabular-nums"
                     />
@@ -1507,12 +1640,17 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                       {partnerPortalConfig.packages.length > 1 && (
                         <button
                           type="button"
-                          onClick={() =>
-                            updatePartnerPortal({
-                              packages: partnerPortalConfig.packages.filter((_, i) => i !== idx),
-                            })
-                          }
-                          className="p-1.5 rounded-lg text-[#9A8472] hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                          disabled={isSavingPartnerPortal}
+                          onClick={() => {
+                            void updatePartnerPortal(
+                              {
+                                packages: partnerPortalConfig.packages.filter((_, i) => i !== idx),
+                              },
+                              true,
+                              'Pacote removido e salvo na nuvem!'
+                            );
+                          }}
+                          className="p-1.5 rounded-lg text-[#9A8472] hover:text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
                           title="Remover pacote"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1521,6 +1659,24 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                     </div>
                   </div>
                 ))}
+              </div>
+
+              <div className="pt-2 flex justify-end">
+                <button
+                  type="button"
+                  disabled={isSavingPartnerPortal}
+                  onClick={() => {
+                    void updatePartnerPortal(
+                      {},
+                      true,
+                      'Alterações do Portal do Parceiro salvas e confirmadas na nuvem!'
+                    );
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                >
+                  <Save className="w-3.5 h-3.5 text-[#C69255]" />
+                  <span>{isSavingPartnerPortal ? 'Salvando na nuvem...' : 'Salvar Portal do Parceiro'}</span>
+                </button>
               </div>
             </div>
           </div>
@@ -1606,7 +1762,7 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
             </div>
           )}
 
-          <form onSubmit={handleUpdatePassword} className="space-y-4 max-w-lg">
+          <div className="space-y-4 max-w-lg">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-semibold text-[#2E1609] mb-1.5">
@@ -1614,7 +1770,6 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 </label>
                 <input
                   type="password"
-                  required
                   minLength={6}
                   value={newPasswordInput}
                   onChange={(e) => setNewPasswordInput(e.target.value)}
@@ -1628,7 +1783,6 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                 </label>
                 <input
                   type="password"
-                  required
                   minLength={6}
                   value={confirmPasswordInput}
                   onChange={(e) => setConfirmPasswordInput(e.target.value)}
@@ -1638,14 +1792,15 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
             </div>
 
             <button
-              type="submit"
+              type="button"
+              onClick={() => void handleUpdatePassword()}
               disabled={isUpdatingPassword}
-              className="px-5 py-2.5 rounded-xl bg-[#2E1609] hover:bg-[#3D1F0D] text-white text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50"
+              className="px-5 py-2.5 rounded-xl bg-[#2E1609] hover:bg-[#3D1F0D] text-white text-xs font-semibold flex items-center gap-2 shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
             >
               <KeyRound className="w-3.5 h-3.5 text-[#C69255]" />
               <span>{isUpdatingPassword ? 'Salvando nova senha...' : 'Atualizar Minha Senha'}</span>
             </button>
-          </form>
+          </div>
         </div>
 
         {/* Gestão de Usuários e Autorizações (Supabase Auth) */}
@@ -1830,10 +1985,17 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
         <div className="flex items-center gap-3">
           <button
             type="submit"
-            className="px-6 py-3 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition-all active:scale-95"
+            disabled={isSavingSettings}
+            className="px-6 py-3 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white font-semibold text-sm flex items-center gap-2 shadow-sm transition-all active:scale-95 disabled:opacity-60 cursor-pointer"
           >
             {savedSuccess ? <Check className="w-4 h-4" /> : <Save className="w-4 h-4" />}
-            <span>{savedSuccess ? 'Configurações Salvas!' : 'Salvar Alterações'}</span>
+            <span>
+              {isSavingSettings
+                ? 'Salvando na nuvem...'
+                : savedSuccess
+                ? 'Configurações Salvas!'
+                : 'Salvar Alterações'}
+            </span>
           </button>
         </div>
       </form>
