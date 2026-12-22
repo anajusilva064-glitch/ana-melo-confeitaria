@@ -499,7 +499,7 @@ export type QuoteItem = {
 
 export type QuoteDefaults = {
   defaultValidityDays: number; // padrão: 7 dias
-  weddingSurchargePercent: number; // padrão: 20% para casamentos (produção intensiva)
+  weddingSurchargePercent: number; // padrão: 30% para eventos especiais / casamentos
   specialWrapperFeePerHundred?: number; // padrão: R$ 5,00 a cada 100 doces (cliente fornece)
   introMessage: string;
   reservationTerms: string;
@@ -507,6 +507,8 @@ export type QuoteDefaults = {
   pickupCareTerms: string;
   cancellationTerms: string;
   specialWrappersTerms?: string;
+  premiumPackageTitle?: string;
+  premiumPackageNote?: string;
   footerNote: string;
 };
 
@@ -532,6 +534,9 @@ export type Quote = {
   surchargePercent?: number; // % extra opcional (ex: casamento / produção intensiva)
   surchargeAmount?: number; // valor em R$ do acréscimo
   surchargeEmbeddedInItems?: boolean; // padrão true: dilui discretamente no preço dos itens pro cliente
+  showPremiumPackageNote?: boolean; // padrão true quando surchargePercent > 0: explica a modalidade Pacote Premium
+  premiumPackageTitle?: string;
+  premiumPackageNote?: string;
   specialWrapperOption?: SpecialWrapperOption; // 'none' | 'acetate' | 'floral' (fornecidas pelo cliente)
   specialWrapperFeePerHundred?: number; // padrão R$ 5,00 a cada 100 doces
   specialWrapperAmount?: number; // valor em R$ calculado sobre o total de doces

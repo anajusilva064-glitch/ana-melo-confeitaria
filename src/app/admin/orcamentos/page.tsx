@@ -13,6 +13,8 @@ import {
   SpecialWrapperOption,
 } from '@/types';
 import {
+  DEFAULT_PREMIUM_PACKAGE_NOTE,
+  DEFAULT_PREMIUM_PACKAGE_TITLE,
   DEFAULT_QUOTE_DEFAULTS,
   DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
   DEFAULT_SPECIAL_WRAPPERS_TERMS,
@@ -203,6 +205,13 @@ export default function AdminOrcamentosPage() {
   const [items, setItems] = useState<QuoteItem[]>([]);
   const [surchargePercentInput, setSurchargePercentInput] = useState('');
   const [surchargeEmbeddedInItems, setSurchargeEmbeddedInItems] = useState(true);
+  const [showPremiumPackageNote, setShowPremiumPackageNote] = useState(true);
+  const [premiumPackageTitle, setPremiumPackageTitle] = useState(
+    resolvedDefaults.premiumPackageTitle || DEFAULT_PREMIUM_PACKAGE_TITLE
+  );
+  const [premiumPackageNote, setPremiumPackageNote] = useState(
+    resolvedDefaults.premiumPackageNote || DEFAULT_PREMIUM_PACKAGE_NOTE
+  );
   const [specialWrapperOption, setSpecialWrapperOption] = useState<SpecialWrapperOption>('none');
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountValueInput, setDiscountValueInput] = useState('');
@@ -338,6 +347,9 @@ export default function AdminOrcamentosPage() {
     setItems([]);
     setSurchargePercentInput('');
     setSurchargeEmbeddedInItems(true);
+    setShowPremiumPackageNote(true);
+    setPremiumPackageTitle(defs.premiumPackageTitle || DEFAULT_PREMIUM_PACKAGE_TITLE);
+    setPremiumPackageNote(defs.premiumPackageNote || DEFAULT_PREMIUM_PACKAGE_NOTE);
     setSpecialWrapperOption('none');
     setDiscountType('fixed');
     setDiscountValueInput('');
@@ -380,6 +392,17 @@ export default function AdminOrcamentosPage() {
     setItems(q.items || []);
     setSurchargePercentInput(q.surchargePercent ? String(q.surchargePercent) : '');
     setSurchargeEmbeddedInItems(q.surchargeEmbeddedInItems !== false);
+    setShowPremiumPackageNote(q.showPremiumPackageNote !== false);
+    setPremiumPackageTitle(
+      q.premiumPackageTitle ||
+        resolvedDefaults.premiumPackageTitle ||
+        DEFAULT_PREMIUM_PACKAGE_TITLE
+    );
+    setPremiumPackageNote(
+      q.premiumPackageNote ||
+        resolvedDefaults.premiumPackageNote ||
+        DEFAULT_PREMIUM_PACKAGE_NOTE
+    );
     setSpecialWrapperOption(q.specialWrapperOption || 'none');
     setDiscountType(q.discountType || 'fixed');
     setDiscountValueInput(q.discountValue ? String(q.discountValue) : '');
@@ -725,6 +748,15 @@ export default function AdminOrcamentosPage() {
       surchargePercent: parsedSurchargePercent > 0 ? parsedSurchargePercent : undefined,
       surchargeAmount: liveTotals.surchargeAmount > 0 ? liveTotals.surchargeAmount : undefined,
       surchargeEmbeddedInItems: parsedSurchargePercent > 0 ? surchargeEmbeddedInItems : undefined,
+      showPremiumPackageNote: parsedSurchargePercent > 0 ? showPremiumPackageNote : false,
+      premiumPackageTitle:
+        parsedSurchargePercent > 0 && showPremiumPackageNote
+          ? premiumPackageTitle.trim() || DEFAULT_PREMIUM_PACKAGE_TITLE
+          : undefined,
+      premiumPackageNote:
+        parsedSurchargePercent > 0 && showPremiumPackageNote
+          ? premiumPackageNote.trim() || DEFAULT_PREMIUM_PACKAGE_NOTE
+          : undefined,
       specialWrapperOption,
       specialWrapperFeePerHundred,
       specialWrapperAmount: liveTotals.specialWrapperAmount,
@@ -2027,25 +2059,46 @@ export default function AdminOrcamentosPage() {
                 </div>
 
                 <AnimatedCollapse open={parsedSurchargePercent > 0}>
-                  <div
-                    onClick={() => setSurchargeEmbeddedInItems((v) => !v)}
-                    className="pt-2.5 border-t border-[#2E1609]/[0.08] flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div>
-                      <span className="font-semibold text-[#241208] block">
-                        Embutir discretamente no valor dos itens (recomendado)
-                      </span>
-                      <span className="text-[10.5px] text-[#7A6353]">
-                        {surchargeEmbeddedInItems
-                          ? `A cliente vê os preços já ajustados (+${formatCurrency(liveTotals.surchargeAmount)} diluído), sem linha de taxa extra.`
-                          : `Exibe uma linha separada "Produção especial: +${formatCurrency(liveTotals.surchargeAmount)}" na proposta.`}
-                      </span>
+                  <div className="space-y-2.5 pt-2.5 border-t border-[#2E1609]/[0.08]">
+                    <div
+                      onClick={() => setSurchargeEmbeddedInItems((v) => !v)}
+                      className="flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#241208] block">
+                          Embutir discretamente no valor dos itens (recomendado)
+                        </span>
+                        <span className="text-[10.5px] text-[#7A6353]">
+                          {surchargeEmbeddedInItems
+                            ? `A cliente vê os preços já ajustados (+${formatCurrency(liveTotals.surchargeAmount)} diluído), sem linha de taxa extra.`
+                            : `Exibe uma linha separada "Produção especial: +${formatCurrency(liveTotals.surchargeAmount)}" na proposta.`}
+                        </span>
+                      </div>
+                      <ElasticSwitch
+                        checked={surchargeEmbeddedInItems}
+                        onChange={setSurchargeEmbeddedInItems}
+                        ariaLabel="Embutir acréscimo no valor dos itens"
+                      />
                     </div>
-                    <ElasticSwitch
-                      checked={surchargeEmbeddedInItems}
-                      onChange={setSurchargeEmbeddedInItems}
-                      ariaLabel="Embutir acréscimo no valor dos itens"
-                    />
+
+                    <div
+                      onClick={() => setShowPremiumPackageNote((v) => !v)}
+                      className="pt-2.5 border-t border-[#2E1609]/[0.07] flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div>
+                        <span className="font-semibold text-[#241208] block">
+                          Exibir explicação &ldquo;Pacote Premium — Eventos Especiais&rdquo;
+                        </span>
+                        <span className="text-[10.5px] text-[#7A6353]">
+                          Justifica o valor diferenciado com elegância (acabamento, padronização e dedicação extra).
+                        </span>
+                      </div>
+                      <ElasticSwitch
+                        checked={showPremiumPackageNote}
+                        onChange={setShowPremiumPackageNote}
+                        ariaLabel="Exibir nota de Pacote Premium na proposta"
+                      />
+                    </div>
                   </div>
                 </AnimatedCollapse>
               </div>
@@ -2305,6 +2358,19 @@ export default function AdminOrcamentosPage() {
                           className="w-full px-3 py-2 rounded-xl apple-input"
                         />
                       </div>
+                      {parsedSurchargePercent > 0 && showPremiumPackageNote && (
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="font-semibold text-[#5A4435] block">
+                            Pacote Premium — Eventos Especiais (use {'{percent}'} para o % automático)
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={premiumPackageNote}
+                            onChange={(e) => setPremiumPackageNote(e.target.value)}
+                            className="w-full px-3 py-2 rounded-xl apple-input"
+                          />
+                        </div>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Mensagem de rodapé</label>
@@ -2691,6 +2757,23 @@ export default function AdminOrcamentosPage() {
                 }
                 className="w-full px-3.5 py-2.5 rounded-xl apple-input"
               />
+            </div>
+
+            <div className="sm:col-span-2 space-y-1">
+              <label className="font-semibold text-[#241208] block">
+                Pacote Premium — Eventos Especiais (aparece quando há acréscimo de casamento / evento especial)
+              </label>
+              <textarea
+                rows={3}
+                value={defaultsDraft.premiumPackageNote ?? DEFAULT_PREMIUM_PACKAGE_NOTE}
+                onChange={(e) =>
+                  setDefaultsDraft((prev) => ({ ...prev, premiumPackageNote: e.target.value }))
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl apple-input"
+              />
+              <span className="text-[10.5px] text-[#8E7765] block">
+                Dica: mantenha <code>{'{percent}'}</code> no texto para preencher automaticamente o percentual do orçamento (ex: 30%).
+              </span>
             </div>
           </div>
 

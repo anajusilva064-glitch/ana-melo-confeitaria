@@ -18,9 +18,21 @@ export const DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED = 5;
 export const DEFAULT_SPECIAL_WRAPPERS_TERMS =
   'Forminhas de acetato ou florais (pétalas): fornecidas pelo cliente, com acréscimo de R$ 5,00 a cada 100 doces.';
 
+export const DEFAULT_PREMIUM_PACKAGE_TITLE = 'Pacote Premium — Eventos Especiais';
+
+export const DEFAULT_PREMIUM_PACKAGE_NOTE =
+  'Produção diferenciada, com atenção especial aos detalhes, acabamento refinado, padronização e cuidado extra na apresentação de cada doce. Por exigir maior tempo de produção e dedicação em cada unidade, esta modalidade possui precificação especial, com acréscimo de {percent}% sobre os valores convencionais.';
+
+export function formatPremiumPackageNote(template?: string, percent?: number): string {
+  const base = (template || '').trim() || DEFAULT_PREMIUM_PACKAGE_NOTE;
+  const pct = typeof percent === 'number' && percent > 0 ? percent : 30;
+  const formattedPct = Number.isInteger(pct) ? String(pct) : String(pct).replace('.', ',');
+  return base.replace(/\{percent\}/gi, formattedPct);
+}
+
 export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
   defaultValidityDays: 7,
-  weddingSurchargePercent: 20,
+  weddingSurchargePercent: 30,
   specialWrapperFeePerHundred: DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
   introMessage:
     'Uma seleção preparada especialmente para sua ocasião, com produção artesanal e atenção aos detalhes.',
@@ -33,6 +45,8 @@ export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
   cancellationTerms:
     'Ajustes de sabores ou quantidades podem ser solicitados com até 5 dias de antecedência. Em cancelamentos fora desse prazo, o sinal não é reembolsável.',
   specialWrappersTerms: DEFAULT_SPECIAL_WRAPPERS_TERMS,
+  premiumPackageTitle: DEFAULT_PREMIUM_PACKAGE_TITLE,
+  premiumPackageNote: DEFAULT_PREMIUM_PACKAGE_NOTE,
   footerNote: 'Para dúvidas ou ajustes, entre em contato pelo WhatsApp.',
 };
 
@@ -75,6 +89,14 @@ export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): 
       typeof custom?.specialWrappersTerms === 'string' && custom.specialWrappersTerms.trim()
         ? custom.specialWrappersTerms
         : DEFAULT_SPECIAL_WRAPPERS_TERMS,
+    premiumPackageTitle:
+      typeof custom?.premiumPackageTitle === 'string' && custom.premiumPackageTitle.trim()
+        ? custom.premiumPackageTitle
+        : DEFAULT_PREMIUM_PACKAGE_TITLE,
+    premiumPackageNote:
+      typeof custom?.premiumPackageNote === 'string' && custom.premiumPackageNote.trim()
+        ? custom.premiumPackageNote
+        : DEFAULT_PREMIUM_PACKAGE_NOTE,
     footerNote:
       typeof custom?.footerNote === 'string' && custom.footerNote.trim()
         ? custom.footerNote
@@ -562,9 +584,29 @@ export function sanitizeQuoteForPublic(quote: Quote): PublicQuoteData {
   const { internalNotes, convertedOrderId, convertedOrderNumber, ...safe } = quote;
   const visible = getCustomerVisibleQuoteBreakdown(safe);
 
+  // Resolve aviso elegante "Pacote Premium — Eventos Especiais" quando houver acréscimo ativo
+  const hasPremiumSurcharge = (safe.surchargePercent || 0) > 0 || (safe.surchargeAmount || 0) > 0;
+  const shouldShowPremium = hasPremiumSurcharge && safe.showPremiumPackageNote !== false;
+  const resolvedPremiumFields = shouldShowPremium
+    ? {
+        showPremiumPackageNote: true,
+        premiumPackageTitle:
+          safe.premiumPackageTitle?.trim() || DEFAULT_PREMIUM_PACKAGE_TITLE,
+        premiumPackageNote: formatPremiumPackageNote(
+          safe.premiumPackageNote,
+          safe.surchargePercent
+        ),
+      }
+    : {
+        showPremiumPackageNote: false,
+        premiumPackageTitle: undefined,
+        premiumPackageNote: undefined,
+      };
+
   if (!visible.showSeparateSurcharge && (safe.surchargeAmount || 0) > 0) {
     return {
       ...safe,
+      ...resolvedPremiumFields,
       items: visible.items,
       subtotal: visible.subtotal,
       surchargePercent: undefined,
@@ -573,7 +615,10 @@ export function sanitizeQuoteForPublic(quote: Quote): PublicQuoteData {
     };
   }
 
-  return safe;
+  return {
+    ...safe,
+    ...resolvedPremiumFields,
+  };
 }
 
 /** Gera texto minimalista e elegante pronto para envio pelo WhatsApp com o link da proposta */

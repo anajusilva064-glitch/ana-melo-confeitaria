@@ -1,9 +1,14 @@
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import html2canvas from 'html2canvas-pro';
 import { jsPDF } from 'jspdf';
 import { PublicQuoteData } from '@/types';
-import { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
+import QuoteProposalDocument, { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
 import {
+  DEFAULT_PREMIUM_PACKAGE_TITLE,
   DEFAULT_SPECIAL_WRAPPERS_TERMS,
   formatDateBR,
+  formatPremiumPackageNote,
   getCustomerVisibleQuoteBreakdown,
   getSpecialWrapperLabel,
   isQuoteExpired,
@@ -103,10 +108,179 @@ async function loadCircularLogoDataUrl(): Promise<string | null> {
   }
 }
 
+/** Carrega `/logo.png` como Data URL inline para garantir renderização instantânea no PDF */
+async function loadLogoInlineDataUrl(): Promise<string> {
+  if (typeof window === 'undefined') return '/logo.png';
+  try {
+    const res = await fetch('/logo.png', { cache: 'force-cache' });
+    if (!res.ok) return '/logo.png';
+    const blob = await res.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () =>
+        resolve(typeof reader.result === 'string' ? reader.result : '/logo.png');
+      reader.onerror = () => resolve('/logo.png');
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return '/logo.png';
+  }
+}
+
+/**
+ * Renderiza o próprio layout editorial `<QuoteProposalDocument pdfMode />` em alta definição
+ * (com fontes reais Playfair Display + Inter, ícones, cores e cards idênticos ao preview)
+ * e encaixa com elegância em 1 única página A4.
+ */
+async function renderVisualPreviewPdf(
+  quote: PublicQuoteData,
+  store: QuoteStoreBrand
+): Promise<jsPDF | null> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return null;
+
+  const host = document.createElement('div');
+  host.style.position = 'fixed';
+  host.style.left = '-10000px';
+  host.style.top = '0';
+  host.style.width = '794px';
+  host.style.background = '#F6F1EA';
+  host.style.pointerEvents = 'none';
+  host.style.zIndex = '-1';
+  document.body.appendChild(host);
+
+  const root = createRoot(host);
+
+  try {
+    const inlineLogo = await loadLogoInlineDataUrl();
+
+    root.render(
+      React.createElement(QuoteProposalDocument, {
+        quote,
+        store,
+        pdfMode: true,
+        logoSrc: inlineLogo,
+      })
+    );
+
+    // Aguarda fontes carregarem e o React pintar completamente o DOM
+    if (document.fonts?.ready) {
+      await document.fonts.ready;
+    }
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+
+    const target = host.firstElementChild as HTMLElement | null;
+    if (!target) return null;
+
+    // Aguarda todas as imagens dentro do documento (logo)
+    const imgs = Array.from(target.querySelectorAll('img'));
+    await Promise.all(
+      imgs.map(
+        (img) =>
+          img.complete
+            ? Promise.resolve()
+            : new Promise<void>((res) => {
+                img.onload = () => res();
+                img.onerror = () => res();
+              })
+      )
+    );
+    await new Promise<void>((resolve) => setTimeout(resolve, 60));
+
+    const captureWidth = target.offsetWidth || 794;
+    const captureHeight = Math.ceil(target.scrollHeight || target.offsetHeight || 1050);
+
+    const canvas = await html2canvas(target, {
+      scale: 2.5,
+      useCORS: true,
+      allowTaint: false,
+      backgroundColor: '#F6F1EA',
+      logging: false,
+      width: captureWidth,
+      height: captureHeight,
+      windowWidth: captureWidth,
+      windowHeight: captureHeight,
+      scrollX: 0,
+      scrollY: 0,
+    });
+
+    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.95);
+
+    const pageW = 210;
+    const pageH = 297;
+    const framePad = 5; // 5mm simétricos ao redor do cartão arredondado sobre o fundo creme editorial
+    const usableW = pageW - framePad * 2; // 200mm
+    const usableH = pageH - framePad * 2; // 287mm
+    const naturalRatioH = (canvas.height / canvas.width) * usableW;
+
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4',
+      compress: true,
+    });
+
+    // Fundo creme editorial suave (mesmo do preview) destacando perfeitamente os cantos arredondados
+    const paintPageBg = () => {
+      doc.setFillColor(246, 241, 234);
+      doc.rect(0, 0, pageW, pageH, 'F');
+    };
+    paintPageBg();
+
+    if (naturalRatioH <= usableH) {
+      // Cabe perfeitamente em 1 página A4 com moldura simétrica de 5mm!
+      doc.addImage(jpegDataUrl, 'JPEG', framePad, framePad, usableW, naturalRatioH, undefined, 'FAST');
+    } else if (naturalRatioH <= usableH * 1.28) {
+      // Passou só um pouquinho de 1 página: ajusta escala mantendo 5mm de respiro em cima e embaixo!
+      const drawH = usableH;
+      const drawW = (canvas.width / canvas.height) * drawH;
+      const offsetX = (pageW - drawW) / 2;
+      doc.addImage(jpegDataUrl, 'JPEG', offsetX, framePad, drawW, drawH, undefined, 'FAST');
+    } else {
+      // Orçamento muito extenso (muitos itens): distribui em páginas A4 limpas
+      let remainingH = naturalRatioH;
+      let yOffset = framePad;
+      let pageIndex = 0;
+      while (remainingH > 1) {
+        if (pageIndex > 0) {
+          doc.addPage();
+          paintPageBg();
+        }
+        doc.addImage(jpegDataUrl, 'JPEG', framePad, yOffset, usableW, naturalRatioH, undefined, 'FAST');
+        remainingH -= pageH;
+        yOffset -= pageH;
+        pageIndex += 1;
+      }
+    }
+
+    return doc;
+  } catch (err) {
+    console.warn('[quote-pdf] Fallback para PDF vetorial compacto:', err);
+    return null;
+  } finally {
+    try {
+      root.unmount();
+    } catch {}
+    try {
+      host.remove();
+    } catch {}
+  }
+}
+
 export async function generateQuotePdfDocument(
   quote: PublicQuoteData,
   store: QuoteStoreBrand
 ): Promise<{ doc: jsPDF; fileName: string }> {
+  const fileName = buildSafeFileName(quote);
+
+  // 1. Prioridade: gera PDF fiel ao preview editorial (mesmas fontes, ícones, cards e design!)
+  const visualDoc = await renderVisualPreviewPdf(quote, store);
+  if (visualDoc) {
+    return { doc: visualDoc, fileName };
+  }
+
+  // 2. Fallback vetorial compacto (caso algum navegador bloqueie captura SVG/Canvas)
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -116,10 +290,10 @@ export async function generateQuotePdfDocument(
 
   const pageW = 210;
   const pageH = 297;
-  const marginX = 18;
-  const contentW = pageW - marginX * 2; // 174mm
-  const footerLineY = pageH - 16; // 281mm
-  const bottomSafeY = pageH - 24; // 273mm — 8mm garantidos acima da linha do rodapé!
+  const marginX = 14;
+  const contentW = pageW - marginX * 2; // 182mm
+  const footerLineY = pageH - 12; // 285mm
+  const bottomSafeY = pageH - 16; // 281mm — 4mm garantidos acima da linha do rodapé!
 
   const logoDataUrl = await loadCircularLogoDataUrl();
   const expired = isQuoteExpired(quote);
@@ -131,25 +305,25 @@ export async function generateQuotePdfDocument(
 
   const drawContinuationHeader = () => {
     doc.setFillColor(...ESPRESSO);
-    doc.rect(0, 0, pageW, 12, 'F');
+    doc.rect(0, 0, pageW, 10, 'F');
     doc.setFillColor(...GOLD);
-    doc.rect(0, 12, pageW, 0.7, 'F');
+    doc.rect(0, 10, pageW, 0.6, 'F');
 
     doc.setFont('times', 'bold');
-    doc.setFontSize(9.5);
+    doc.setFontSize(9);
     doc.setTextColor(...WHITE);
-    doc.text(cleanPdfText(store.storeName || 'Ana Melo Confeitaria'), marginX, 7.8);
+    doc.text(cleanPdfText(store.storeName || 'Ana Melo Confeitaria'), marginX, 6.6);
 
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.8);
+    doc.setFontSize(7.4);
     doc.setTextColor(...GOLD_SOFT);
     doc.text(
       cleanPdfText(`${quote.quoteNumber}  ·  ${quote.customerName}`),
       pageW - marginX,
-      7.8,
+      6.6,
       { align: 'right' }
     );
-    y = 22;
+    y = 17;
   };
 
   const ensureSpace = (neededMm: number) => {
@@ -168,7 +342,7 @@ export async function generateQuotePdfDocument(
       doc.line(marginX, footerLineY, pageW - marginX, footerLineY);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.5);
+      doc.setFontSize(7.2);
       doc.setTextColor(...TEXT_MUTED);
 
       const leftText = cleanPdfText(
@@ -176,58 +350,58 @@ export async function generateQuotePdfDocument(
           .filter(Boolean)
           .join('   ·   ')
       );
-      doc.text(leftText, marginX, footerLineY + 5.5);
+      doc.text(leftText, marginX, footerLineY + 4.5);
 
       const rightText =
         totalPages > 1
           ? cleanPdfText(`${quote.quoteNumber}   ·   ${p}/${totalPages}`)
           : cleanPdfText(store.publicAddressText || 'Umuarama - PR');
-      doc.text(rightText, pageW - marginX, footerLineY + 5.5, { align: 'right' });
+      doc.text(rightText, pageW - marginX, footerLineY + 4.5, { align: 'right' });
     }
   };
 
   // ============================================================================
-  // 1. CABEÇALHO EDITORIAL BOUTIQUE (CLEAN & CHIQUE)
+  // 1. CABEÇALHO EDITORIAL BOUTIQUE (COMPACTO & REFINADO)
   // ============================================================================
-  const headerH = 38;
+  const headerH = 26;
   doc.setFillColor(...ESPRESSO);
   doc.rect(0, 0, pageW, headerH, 'F');
   doc.setFillColor(...GOLD);
-  doc.rect(0, headerH, pageW, 0.9, 'F');
+  doc.rect(0, headerH, pageW, 0.8, 'F');
 
   let brandX = marginX;
   if (logoDataUrl) {
-    doc.addImage(logoDataUrl, 'PNG', marginX, 7.5, 23, 23);
-    brandX = marginX + 28;
+    doc.addImage(logoDataUrl, 'PNG', marginX, 4.5, 17, 17);
+    brandX = marginX + 21;
   }
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(18.5);
+  doc.setFontSize(16);
   doc.setTextColor(...WHITE);
-  doc.text(cleanPdfText(store.storeName || 'Ana Melo Confeitaria'), brandX, 18.5);
+  doc.text(cleanPdfText(store.storeName || 'Ana Melo Confeitaria'), brandX, 13.2);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(8.2);
+  doc.setFontSize(7.5);
   doc.setTextColor(218, 200, 182);
   doc.text(
     cleanPdfText(store.tagline || 'Confeitaria artesanal sob encomenda · Umuarama, PR'),
     brandX,
-    24.5
+    18.2
   );
 
   // Bloco direito super limpo: número + validade
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
+  doc.setFontSize(6.3);
   doc.setTextColor(...GOLD_SOFT);
-  doc.text('PROPOSTA DE ENCOMENDA', pageW - marginX, 13, { align: 'right' });
+  doc.text('PROPOSTA DE ENCOMENDA', pageW - marginX, 9.2, { align: 'right' });
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(10.5);
+  doc.setFontSize(9.8);
   doc.setTextColor(...WHITE);
-  doc.text(cleanPdfText(quote.quoteNumber), pageW - marginX, 18.8, { align: 'right' });
+  doc.text(cleanPdfText(quote.quoteNumber), pageW - marginX, 14.2, { align: 'right' });
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
+  doc.setFontSize(7.2);
   doc.setTextColor(210, 192, 174);
   const dateMeta = createdDateStr
     ? `${formatDateBR(createdDateStr)}  ·  Válido até ${formatDateBR(quote.validUntil)}`
@@ -235,33 +409,33 @@ export async function generateQuotePdfDocument(
   doc.text(
     cleanPdfText(expired ? `Validade encerrada em ${formatDateBR(quote.validUntil)}` : dateMeta),
     pageW - marginX,
-    24.8,
+    19.2,
     { align: 'right' }
   );
 
-  y = headerH + 11;
+  y = headerH + 7.5;
 
   // ============================================================================
-  // 2. CLIENTE + FAIXA DE METADADOS DO EVENTO (MINIMALISTA, SEM EXCESSO DE CAIXAS)
+  // 2. CLIENTE + FAIXA DE METADADOS DO EVENTO (COMPACTA E MINIMALISTA)
   // ============================================================================
   doc.setFont('times', 'bold');
-  doc.setFontSize(17.5);
+  doc.setFontSize(15);
   doc.setTextColor(...ESPRESSO);
   doc.text(cleanPdfText(quote.customerName || 'Cliente'), marginX, y);
-  y += 5.5;
+  y += 4.3;
 
   if (quote.introMessage?.trim()) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(9);
+    doc.setFontSize(8.1);
     doc.setTextColor(...TEXT_BODY);
     const introLines = doc.splitTextToSize(cleanPdfText(quote.introMessage), contentW);
     doc.text(introLines, marginX, y);
-    y += introLines.length * 4.3 + 5;
+    y += introLines.length * 3.6 + 2.8;
   } else {
-    y += 3;
+    y += 1.5;
   }
 
-  // Faixa elegante única com divisórias finas (só mostra o que importa!)
+  // Faixa elegante única com divisórias finas
   const metaFields: Array<{ label: string; value: string }> = [
     { label: 'OCASIÃO', value: quote.eventLabel?.trim() || 'Encomenda Especial' },
     {
@@ -279,11 +453,11 @@ export async function generateQuotePdfDocument(
     },
   ];
 
-  const stripH = 15;
+  const stripH = 11.5;
   doc.setFillColor(...CREAM_BG);
   doc.setDrawColor(...LINE_SUBTLE);
   doc.setLineWidth(0.25);
-  doc.roundedRect(marginX, y, contentW, stripH, 3, 3, 'FD');
+  doc.roundedRect(marginX, y, contentW, stripH, 2.5, 2.5, 'FD');
 
   const colWidth = contentW / metaFields.length;
   metaFields.forEach((field, idx) => {
@@ -291,37 +465,78 @@ export async function generateQuotePdfDocument(
     if (idx > 0) {
       doc.setDrawColor(...LINE_SUBTLE);
       doc.setLineWidth(0.25);
-      doc.line(fx, y + 3.2, fx, y + stripH - 3.2);
+      doc.line(fx, y + 2.4, fx, y + stripH - 2.4);
     }
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.1);
+    doc.setTextColor(...GOLD_DARK);
+    doc.text(cleanPdfText(field.label), fx + 3.5, y + 4.3);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.2);
+    doc.setTextColor(...ESPRESSO);
+    const valClipped = doc.splitTextToSize(cleanPdfText(field.value), colWidth - 7)[0] || '';
+    doc.text(valClipped, fx + 3.5, y + 8.8);
+  });
+
+  y += stripH + 6;
+
+  // Destaque Pacote Premium — Eventos Especiais (fallback vetorial)
+  const shouldShowPremiumFallback = Boolean(
+    quote.showPremiumPackageNote === true ||
+      ((quote.surchargePercent || 0) > 0 && quote.showPremiumPackageNote !== false)
+  );
+  if (shouldShowPremiumFallback) {
+    const premTitle = cleanPdfText(
+      (quote.premiumPackageTitle?.trim() || DEFAULT_PREMIUM_PACKAGE_TITLE).toUpperCase()
+    );
+    const premBody = cleanPdfText(
+      formatPremiumPackageNote(quote.premiumPackageNote, quote.surchargePercent)
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    const premLines = doc.splitTextToSize(premBody, contentW - 8);
+    const premH = 6.5 + premLines.length * 3.4 + 2.5;
+    ensureSpace(premH + 3);
+
+    doc.setFillColor(250, 244, 235);
+    doc.setDrawColor(229, 207, 175);
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX, y, contentW, premH, 2.5, 2.5, 'FD');
+    doc.setFillColor(...GOLD);
+    doc.roundedRect(marginX, y + 2, 1.0, premH - 4, 0.5, 0.5, 'F');
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.6);
     doc.setTextColor(...GOLD_DARK);
-    doc.text(cleanPdfText(field.label), fx + 4, y + 5.6);
+    doc.text(premTitle, marginX + 4.2, y + 4.4);
 
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(8.8);
-    doc.setTextColor(...ESPRESSO);
-    const valClipped = doc.splitTextToSize(cleanPdfText(field.value), colWidth - 8)[0] || '';
-    doc.text(valClipped, fx + 4, y + 11.2);
-  });
-
-  y += stripH + 10;
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(...TEXT_BODY);
+    let py = y + 8.0;
+    for (const ln of premLines) {
+      doc.text(ln, marginX + 4.2, py);
+      py += 3.4;
+    }
+    y += premH + 4.5;
+  }
 
   // ============================================================================
-  // 3. ITENS DA PROPOSTA (CARDS AREJADOS COM GRADE DE SABORES EM 2 COLUNAS!)
+  // 3. ITENS DA PROPOSTA (CARDS COMPACTOS COM SABORES EM 2 OU 3 COLUNAS)
   // ============================================================================
-  ensureSpace(16);
+  ensureSpace(14);
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(13.5);
+  doc.setFontSize(11.8);
   doc.setTextColor(...ESPRESSO);
   doc.text('Itens da Encomenda', marginX, y);
 
   // Filete dourado curto sob o título da seção
   doc.setFillColor(...GOLD);
-  doc.rect(marginX, y + 2, 14, 0.7, 'F');
-  y += 8;
+  doc.rect(marginX, y + 1.5, 12, 0.6, 'F');
+  y += 5.8;
 
   for (let idx = 0; idx < displayItems.length; idx++) {
     const item = displayItems[idx];
@@ -374,114 +589,115 @@ export async function generateQuotePdfDocument(
       });
     }
 
-    // Calcula altura exata do card do item com folga real
-    const innerW = contentW - 10;
+    // Calcula altura exata do card do item com proporções enxutas
+    const innerW = contentW - 8.5;
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
-    const titleLines = doc.splitTextToSize(cleanPdfText(item.title), innerW - 38);
+    doc.setFontSize(9.2);
+    const titleLines = doc.splitTextToSize(cleanPdfText(item.title), innerW - 36);
 
-    const flavorRows = Math.ceil(parsedFlavors.length / 2);
-    const flavorBlockH = parsedFlavors.length > 0 ? 5.5 + flavorRows * 5.2 + 2 : 0;
+    const flavorCols = parsedFlavors.length >= 4 ? 3 : 2;
+    const flavorRows = Math.ceil(parsedFlavors.length / flavorCols);
+    const flavorBlockH = parsedFlavors.length > 0 ? 4.3 + flavorRows * 3.9 + 1.2 : 0;
 
+    // Agrupa especificações curtas de bolo/doces em linhas compactas separadas por " · "
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.3);
+    doc.setFontSize(7.6);
     const wrappedSpecs: string[] = [];
-    for (const sp of specLines) {
-      const full = sp.label ? `${sp.label}: ${sp.text}` : sp.text;
-      wrappedSpecs.push(...doc.splitTextToSize(full, innerW));
+    if (specLines.length > 0) {
+      const joined = specLines
+        .map((sp) => (sp.label ? `${sp.label}: ${sp.text}` : sp.text))
+        .join('  ·  ');
+      wrappedSpecs.push(...doc.splitTextToSize(joined, innerW));
     }
-    const specsH = wrappedSpecs.length > 0 ? wrappedSpecs.length * 4.2 + 2.5 : 0;
+    const specsH = wrappedSpecs.length > 0 ? wrappedSpecs.length * 3.5 + 1.8 : 0;
 
-    const itemHeaderH = Math.max(7, titleLines.length * 4.8);
-    const cardH = 5.5 + itemHeaderH + flavorBlockH + specsH + 4;
+    const hasSubUnitPrice =
+      (item.kind === 'product' || item.kind === 'custom') && item.quantity > 1;
+    const itemHeaderH = Math.max(hasSubUnitPrice ? 7.8 : 5.2, titleLines.length * 4.1);
+    const cardH = 3.8 + itemHeaderH + flavorBlockH + specsH + 2.8;
 
-    ensureSpace(cardH + 3.5);
+    ensureSpace(cardH + 2.2);
 
     // Card suave do item
     doc.setFillColor(...WHITE);
     doc.setDrawColor(...LINE_SUBTLE);
-    doc.setLineWidth(0.28);
-    doc.roundedRect(marginX, y, contentW, cardH, 3.5, 3.5, 'FD');
+    doc.setLineWidth(0.25);
+    doc.roundedRect(marginX, y, contentW, cardH, 2.8, 2.8, 'FD');
 
     // Acento vertical fino dourado à esquerda
     doc.setFillColor(...GOLD);
-    doc.roundedRect(marginX, y + 3.5, 1.1, cardH - 7, 0.5, 0.5, 'F');
+    doc.roundedRect(marginX, y + 2.5, 1.0, cardH - 5, 0.5, 0.5, 'F');
 
-    let iy = y + 6.5;
+    let iy = y + 5.0;
 
-    // Linha 1: Título à esquerda + Preço (e qtd se aplicável) à direita
+    // Linha 1: Título à esquerda + Preço à direita
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10);
+    doc.setFontSize(9.2);
     doc.setTextColor(...ESPRESSO);
-    doc.text(titleLines, marginX + 5.5, iy);
+    doc.text(titleLines, marginX + 4.5, iy);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(10.5);
+    doc.setFontSize(9.5);
     doc.setTextColor(...ESPRESSO);
-    doc.text(cleanPdfText(formatCurrency(item.totalPrice)), pageW - marginX - 5, iy, {
+    doc.text(cleanPdfText(formatCurrency(item.totalPrice)), pageW - marginX - 4, iy, {
       align: 'right',
     });
 
-    // Sub-legenda discreta sob o preço apenas quando há multiplicação (ex: "2 un · R$ 45,00/un")
-    if (item.kind === 'product' || item.kind === 'custom') {
-      if (item.quantity > 1) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7.5);
-        doc.setTextColor(...TEXT_MUTED);
-        doc.text(
-          cleanPdfText(`${item.quantity} ${item.unitLabel} · ${formatCurrency(item.unitPrice)}/${item.unitLabel}`),
-          pageW - marginX - 5,
-          iy + 4.3,
-          { align: 'right' }
-        );
-      }
+    if (hasSubUnitPrice) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(...TEXT_MUTED);
+      doc.text(
+        cleanPdfText(`${item.quantity} ${item.unitLabel} · ${formatCurrency(item.unitPrice)}/${item.unitLabel}`),
+        pageW - marginX - 4,
+        iy + 3.6,
+        { align: 'right' }
+      );
     }
 
-    iy += itemHeaderH + 1.5;
+    iy += itemHeaderH + 0.8;
 
-    // Grade elegante de sabores em 2 colunas (limpa e super legível!)
+    // Grade compacta de sabores em 2 ou 3 colunas
     if (parsedFlavors.length > 0) {
       doc.setDrawColor(242, 235, 226);
       doc.setLineWidth(0.2);
-      doc.line(marginX + 5.5, iy - 1.5, pageW - marginX - 5, iy - 1.5);
+      doc.line(marginX + 4.5, iy - 1.2, pageW - marginX - 4, iy - 1.2);
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7);
+      doc.setFontSize(6.4);
       doc.setTextColor(...GOLD_DARK);
-      doc.text('SABORES', marginX + 5.5, iy + 2.5);
-      iy += 6;
+      doc.text('SABORES', marginX + 4.5, iy + 1.8);
+      iy += 4.6;
 
-      const halfColW = (innerW - 6) / 2;
+      const colGapF = 4;
+      const singleColW = (innerW - colGapF * (flavorCols - 1)) / flavorCols;
       for (let r = 0; r < flavorRows; r++) {
-        const left = parsedFlavors[r * 2];
-        const right = parsedFlavors[r * 2 + 1];
+        for (let c = 0; c < flavorCols; c++) {
+          const entry = parsedFlavors[r * flavorCols + c];
+          if (!entry) continue;
+          const fx = marginX + 4.5 + c * (singleColW + colGapF);
 
-        const drawFlavorEntry = (entry: { qty: string; name: string }, fx: number) => {
-          // Bolinha dourada delicada
           doc.setFillColor(...GOLD);
-          doc.circle(fx + 1.2, iy - 1, 0.75, 'F');
+          doc.circle(fx + 1.0, iy - 0.9, 0.65, 'F');
 
-          let textX = fx + 3.8;
+          let textX = fx + 3.0;
           if (entry.qty) {
             doc.setFont('helvetica', 'bold');
-            doc.setFontSize(8.3);
+            doc.setFontSize(7.7);
             doc.setTextColor(...ESPRESSO_MED);
             doc.text(entry.qty, textX, iy);
-            textX += doc.getTextWidth(entry.qty) + 2;
+            textX += doc.getTextWidth(entry.qty) + 1.5;
           }
           doc.setFont('helvetica', 'normal');
-          doc.setFontSize(8.3);
+          doc.setFontSize(7.7);
           doc.setTextColor(...TEXT_BODY);
           const clippedName =
-            doc.splitTextToSize(entry.name, halfColW - (textX - fx) - 2)[0] || '';
+            doc.splitTextToSize(entry.name, singleColW - (textX - fx) - 1)[0] || '';
           doc.text(clippedName, textX, iy);
-        };
-
-        if (left) drawFlavorEntry(left, marginX + 5.5);
-        if (right) drawFlavorEntry(right, marginX + 5.5 + halfColW + 6);
-        iy += 5.2;
+        }
+        iy += 3.9;
       }
-      iy += 1;
+      iy += 0.6;
     }
 
     // Especificações (Bolo, Forminhas, Descrição)
@@ -489,25 +705,25 @@ export async function generateQuotePdfDocument(
       if (!hasFlavors) {
         doc.setDrawColor(242, 235, 226);
         doc.setLineWidth(0.2);
-        doc.line(marginX + 5.5, iy - 1.5, pageW - marginX - 5, iy - 1.5);
-        iy += 2;
+        doc.line(marginX + 4.5, iy - 1.2, pageW - marginX - 4, iy - 1.2);
+        iy += 1.4;
       }
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.2);
+      doc.setFontSize(7.6);
       doc.setTextColor(...TEXT_BODY);
       for (const line of wrappedSpecs) {
-        doc.text(line, marginX + 5.5, iy);
-        iy += 4.2;
+        doc.text(line, marginX + 4.5, iy);
+        iy += 3.5;
       }
     }
 
-    y += cardH + 3.5;
+    y += cardH + 2.2;
   }
 
-  y += 3;
+  y += 2.5;
 
   // ============================================================================
-  // 4. INVESTIMENTO & CONDIÇÃO DE PAGAMENTO (HARMONIOSO E LIMPO)
+  // 4. INVESTIMENTO & CONDIÇÃO DE PAGAMENTO (COMPACTO E EQUILIBRADO)
   // ============================================================================
   const cardTotal = quote.passCardFeeToCustomer
     ? calculateCardChargeWithFee(quote.totalAmount, quote.cardFeePercent || 4.99)
@@ -541,26 +757,26 @@ export async function generateQuotePdfDocument(
     (specialWrapperAmt > 0 ? 1 : 0) +
     (quote.discountAmount > 0 ? 1 : 0) +
     (quote.deliveryType === 'delivery' ? 1 : 0);
-  const summaryTopH = hasAdjustments ? Math.max(24, 9 + adjustmentRowsCount * 4.8) : 18;
-  const depositRowH = hasDepositBox ? 20 : 0;
-  const cardRowH = hasCardNote ? 9 : 0;
-  const summaryH = summaryTopH + depositRowH + cardRowH + 8;
+  const summaryTopH = hasAdjustments ? Math.max(17, 6.5 + adjustmentRowsCount * 4.0) : 13.5;
+  const depositRowH = hasDepositBox ? 14.5 : 0;
+  const cardRowH = hasCardNote ? 5.8 : 0;
+  const summaryH = summaryTopH + depositRowH + cardRowH + 4.5;
 
-  ensureSpace(summaryH + 6);
+  ensureSpace(summaryH + 4);
 
   doc.setFillColor(...CREAM_CARD);
   doc.setDrawColor(...LINE_SUBTLE);
-  doc.setLineWidth(0.3);
-  doc.roundedRect(marginX, y, contentW, summaryH, 4, 4, 'FD');
+  doc.setLineWidth(0.28);
+  doc.roundedRect(marginX, y, contentW, summaryH, 3.2, 3.2, 'FD');
 
-  const pad = 6;
-  let sy = y + 7.5;
+  const pad = 4.8;
+  let sy = y + 5.8;
 
-  // Esquerda: Subtotal / Produção especial / Forminhas especiais / Desconto / Entrega (só exibe detalhes quando existem!)
+  // Esquerda: Subtotal / Produção especial / Forminhas especiais / Desconto / Entrega
   if (hasAdjustments) {
-    const leftValX = marginX + 94;
+    const leftValX = marginX + 98;
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(7.9);
     doc.setTextColor(...TEXT_BODY);
     doc.text('Subtotal', marginX + pad, sy);
     doc.setFont('helvetica', 'bold');
@@ -569,7 +785,7 @@ export async function generateQuotePdfDocument(
       align: 'right',
     });
 
-    let leftY = sy + 4.8;
+    let leftY = sy + 4.0;
     if (visibleBreakdown.showSeparateSurcharge && visibleBreakdown.separateSurchargeAmount > 0) {
       doc.setFont('helvetica', 'normal');
       doc.setTextColor(...TEXT_BODY);
@@ -582,7 +798,7 @@ export async function generateQuotePdfDocument(
         leftY,
         { align: 'right' }
       );
-      leftY += 4.8;
+      leftY += 4.0;
     }
     if (specialWrapperAmt > 0) {
       doc.setFont('helvetica', 'normal');
@@ -593,7 +809,7 @@ export async function generateQuotePdfDocument(
       doc.text(cleanPdfText(`+ ${formatCurrency(specialWrapperAmt)}`), leftValX, leftY, {
         align: 'right',
       });
-      leftY += 4.8;
+      leftY += 4.0;
     }
     if (quote.discountAmount > 0) {
       doc.setFont('helvetica', 'normal');
@@ -609,7 +825,7 @@ export async function generateQuotePdfDocument(
       doc.text(cleanPdfText(`- ${formatCurrency(quote.discountAmount)}`), leftValX, leftY, {
         align: 'right',
       });
-      leftY += 4.8;
+      leftY += 4.0;
     }
     if (quote.deliveryType === 'delivery') {
       doc.setFont('helvetica', 'normal');
@@ -626,102 +842,102 @@ export async function generateQuotePdfDocument(
     }
   } else {
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
+    doc.setFontSize(6.6);
     doc.setTextColor(...GOLD_DARK);
     doc.text('RESUMO', marginX + pad, sy);
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.5);
+    doc.setFontSize(8);
     doc.setTextColor(...TEXT_BODY);
     doc.text(
       cleanPdfText(`${quote.items.length} ${quote.items.length === 1 ? 'item' : 'itens'} · Retirada no ateliê`),
       marginX + pad,
-      sy + 5.5
+      sy + 4.4
     );
   }
 
   // Direita: Valor Total em destaque serifa
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
+  doc.setFontSize(6.6);
   doc.setTextColor(...GOLD_DARK);
   doc.text('VALOR TOTAL', pageW - marginX - pad, sy - 0.5, { align: 'right' });
 
   doc.setFont('times', 'bold');
-  doc.setFontSize(21);
+  doc.setFontSize(18);
   doc.setTextColor(...ESPRESSO);
-  doc.text(cleanPdfText(formatCurrency(quote.totalAmount)), pageW - marginX - pad, sy + 8, {
+  doc.text(cleanPdfText(formatCurrency(quote.totalAmount)), pageW - marginX - pad, sy + 6.4, {
     align: 'right',
   });
 
-  sy = y + summaryTopH + 2;
+  sy = y + summaryTopH + 1.2;
 
   if (hasDepositBox) {
-    const gap = 4;
+    const gap = 3.5;
     const halfW = (contentW - pad * 2 - gap) / 2;
-    const boxH = 16.5;
+    const boxH = 12.2;
 
-    // Caixa 1: Sinal para Reserva (Espresso elegante)
+    // Caixa 1: Sinal para Reserva
     doc.setFillColor(...ESPRESSO);
-    doc.roundedRect(marginX + pad, sy, halfW, boxH, 3, 3, 'F');
+    doc.roundedRect(marginX + pad, sy, halfW, boxH, 2.5, 2.5, 'F');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.4);
     doc.setTextColor(...GOLD_SOFT);
     doc.text(
       cleanPdfText(`SINAL PARA RESERVA (${quote.depositPercent}%)`),
-      marginX + pad + 4,
-      sy + 5.5
+      marginX + pad + 3.5,
+      sy + 4.4
     );
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
+    doc.setFontSize(7);
     doc.setTextColor(216, 198, 180);
-    doc.text('Na confirmação da data', marginX + pad + 4, sy + 11);
+    doc.text('Na confirmação da data', marginX + pad + 3.5, sy + 8.8);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(10.8);
     doc.setTextColor(...WHITE);
     doc.text(
       cleanPdfText(formatCurrency(quote.depositAmount)),
-      marginX + pad + halfW - 4,
-      sy + 10.6,
+      marginX + pad + halfW - 3.5,
+      sy + 7.9,
       { align: 'right' }
     );
 
-    // Caixa 2: Saldo Restante (Branca limpa)
+    // Caixa 2: Saldo Restante
     const bx2 = marginX + pad + halfW + gap;
     doc.setFillColor(...WHITE);
     doc.setDrawColor(...LINE_SUBTLE);
     doc.setLineWidth(0.25);
-    doc.roundedRect(bx2, sy, halfW, boxH, 3, 3, 'FD');
+    doc.roundedRect(bx2, sy, halfW, boxH, 2.5, 2.5, 'FD');
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.8);
+    doc.setFontSize(6.4);
     doc.setTextColor(...TEXT_MUTED);
     doc.text(
       cleanPdfText(`SALDO RESTANTE (${100 - quote.depositPercent}%)`),
-      bx2 + 4,
-      sy + 5.5
+      bx2 + 3.5,
+      sy + 4.4
     );
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.4);
+    doc.setFontSize(7);
     doc.setTextColor(...TEXT_BODY);
-    doc.text('Até a véspera da retirada', bx2 + 4, sy + 11);
+    doc.text('Até a véspera da retirada', bx2 + 3.5, sy + 8.8);
 
     doc.setFont('helvetica', 'bold');
-    doc.setFontSize(12);
+    doc.setFontSize(10.8);
     doc.setTextColor(...ESPRESSO);
     doc.text(
       cleanPdfText(formatCurrency(quote.remainingAmount)),
-      bx2 + halfW - 4,
-      sy + 10.6,
+      bx2 + halfW - 3.5,
+      sy + 7.9,
       { align: 'right' }
     );
 
-    sy += boxH + 4;
+    sy += boxH + 2.4;
   }
 
   if (hasCardNote) {
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(7.6);
+    doc.setFontSize(7.1);
     doc.setTextColor(...TEXT_MUTED);
     const feeTxt =
       quote.passCardFeeToCustomer && cardTotal.feeAmount > 0
@@ -730,13 +946,13 @@ export async function generateQuotePdfDocument(
     const line = quote.enableHalfDeposit
       ? `Pix sem taxa · Cartão de crédito: sinal ${formatCurrency(cardDeposit.grossAmount)} ou total ${formatCurrency(cardTotal.grossAmount)}${feeTxt}`
       : `Pix sem taxa (${formatCurrency(quote.totalAmount)}) · Cartão de crédito: ${formatCurrency(cardTotal.grossAmount)}${feeTxt}`;
-    doc.text(cleanPdfText(line), marginX + pad, sy + 2.8);
+    doc.text(cleanPdfText(line), marginX + pad, sy + 2.2);
   }
 
-  y += summaryH + 10;
+  y += summaryH + 6.2;
 
   // ============================================================================
-  // 5. CONDIÇÕES DA ENCOMENDA (GRADE 2x2 LIMPA, SEM CAIXAS PESADAS)
+  // 5. CONDIÇÕES DA ENCOMENDA (GRADE 2 COLUNAS COMPACTA + FORMINHAS ESPECIAIS)
   // ============================================================================
   const extraLocationLine =
     quote.deliveryType === 'delivery' && quote.deliveryAddress?.trim()
@@ -770,31 +986,31 @@ export async function generateQuotePdfDocument(
   ];
 
   if (infoBlocks.length > 0) {
-    const colGap = 8;
+    const colGap = 6;
     const colW = (contentW - colGap) / 2;
 
-    // Pré-calcula a primeira linha de blocos para não deixar o título órfão no fim da página!
+    // Pré-calcula a primeira linha de blocos para não deixar o título órfão no fim da página
     doc.setFont('helvetica', 'normal');
-    doc.setFontSize(8.1);
+    doc.setFontSize(7.4);
     const firstIsFull = Boolean(infoBlocks[0].fullWidth);
     const firstLeftH =
       doc.splitTextToSize(cleanPdfText(infoBlocks[0].body), firstIsFull ? contentW : colW).length *
-      4.1;
+      3.3;
     const firstRightH =
       !firstIsFull && infoBlocks[1] && !infoBlocks[1].fullWidth
-        ? doc.splitTextToSize(cleanPdfText(infoBlocks[1].body), colW).length * 4.1
+        ? doc.splitTextToSize(cleanPdfText(infoBlocks[1].body), colW).length * 3.3
         : 0;
-    const firstPairH = Math.max(firstLeftH, firstRightH) + 12;
+    const firstPairH = Math.max(firstLeftH, firstRightH) + 8;
 
-    ensureSpace(14 + firstPairH);
+    ensureSpace(10 + firstPairH);
 
     doc.setFont('times', 'bold');
-    doc.setFontSize(13.5);
+    doc.setFontSize(11.8);
     doc.setTextColor(...ESPRESSO);
     doc.text('Condições da Encomenda', marginX, y);
     doc.setFillColor(...GOLD);
-    doc.rect(marginX, y + 2, 14, 0.7, 'F');
-    y += 9;
+    doc.rect(marginX, y + 1.5, 12, 0.6, 'F');
+    y += 5.8;
 
     const drawCleanInfoColumn = (
       block: { title: string; body: string },
@@ -803,23 +1019,23 @@ export async function generateQuotePdfDocument(
       width: number
     ) => {
       doc.setDrawColor(...LINE_SUBTLE);
-      doc.setLineWidth(0.25);
+      doc.setLineWidth(0.22);
       doc.line(bx, y, bx + width, y);
       doc.setFillColor(...GOLD);
-      doc.rect(bx, y - 0.3, 10, 0.6, 'F');
+      doc.rect(bx, y - 0.25, 8, 0.5, 'F');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(8.8);
+      doc.setFontSize(8.0);
       doc.setTextColor(...ESPRESSO);
-      doc.text(cleanPdfText(block.title), bx, y + 5.5);
+      doc.text(cleanPdfText(block.title), bx, y + 4.0);
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.1);
+      doc.setFontSize(7.4);
       doc.setTextColor(...TEXT_BODY);
-      let ly = y + 10.2;
+      let ly = y + 7.6;
       for (const line of lines) {
         doc.text(line, bx, ly);
-        ly += 4.1;
+        ly += 3.3;
       }
     };
 
@@ -828,12 +1044,12 @@ export async function generateQuotePdfDocument(
       const left = infoBlocks[idx];
       if (left.fullWidth) {
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.1);
+        doc.setFontSize(7.4);
         const fullLines = doc.splitTextToSize(cleanPdfText(left.body), contentW);
-        const rowH = 7.5 + fullLines.length * 4.1 + 4;
+        const rowH = 5.6 + fullLines.length * 3.3 + 2.2;
         ensureSpace(rowH);
         drawCleanInfoColumn(left, fullLines, marginX, contentW);
-        y += rowH + 2;
+        y += rowH + 1.5;
         idx += 1;
         continue;
       }
@@ -842,12 +1058,12 @@ export async function generateQuotePdfDocument(
       const right = nextBlock && !nextBlock.fullWidth ? nextBlock : undefined;
 
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(8.1);
+      doc.setFontSize(7.4);
       const leftLines = doc.splitTextToSize(cleanPdfText(left.body), colW);
       const rightLines = right ? doc.splitTextToSize(cleanPdfText(right.body), colW) : [];
 
       const maxLines = Math.max(leftLines.length, rightLines.length);
-      const rowH = 7.5 + maxLines * 4.1 + 4;
+      const rowH = 5.6 + maxLines * 3.3 + 2.2;
 
       ensureSpace(rowH);
 
@@ -859,32 +1075,31 @@ export async function generateQuotePdfDocument(
         idx += 1;
       }
 
-      y += rowH + 2;
+      y += rowH + 1.5;
     }
   }
 
   // ============================================================================
-  // 6. ENCERRAMENTO EDITORIAL (SEM CAIXA VERDE, COM RESPIRO GARANTIDO!)
+  // 6. ENCERRAMENTO EDITORIAL (ENXUTO, SEM EMPURRAR PÁGINA EXTRA!)
   // ============================================================================
   if (quote.footerNote?.trim()) {
     doc.setFont('times', 'italic');
-    doc.setFontSize(9.5);
-    const noteLines = doc.splitTextToSize(cleanPdfText(quote.footerNote), contentW - 20);
-    const noteH = noteLines.length * 4.5 + 10;
+    doc.setFontSize(8.2);
+    const noteLines = doc.splitTextToSize(cleanPdfText(quote.footerNote), contentW - 16);
+    const noteH = noteLines.length * 3.6 + 5.5;
 
-    ensureSpace(noteH + 4);
+    ensureSpace(noteH);
 
-    // Pequeno ornamento dourado centralizado
     doc.setFillColor(...GOLD);
-    doc.rect(pageW / 2 - 12, y + 2, 24, 0.5, 'F');
+    doc.rect(pageW / 2 - 10, y + 1, 20, 0.45, 'F');
 
     doc.setFont('times', 'italic');
-    doc.setFontSize(9.5);
+    doc.setFontSize(8.2);
     doc.setTextColor(...ESPRESSO_MED);
-    let ny = y + 8;
+    let ny = y + 5.2;
     for (const line of noteLines) {
       doc.text(line, pageW / 2, ny, { align: 'center' });
-      ny += 4.5;
+      ny += 3.6;
     }
   }
 
