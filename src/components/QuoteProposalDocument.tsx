@@ -1,8 +1,16 @@
 'use client';
 
 import React from 'react';
-import { PublicQuoteData } from '@/types';
-import { formatDateBR, getCustomerVisibleQuoteBreakdown, isQuoteExpired } from '@/lib/quotes';
+import { PublicQuoteData, SpecialWrapperOption } from '@/types';
+import {
+  DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
+  DEFAULT_SPECIAL_WRAPPERS_TERMS,
+  calculateSpecialWrapperFee,
+  formatDateBR,
+  getCustomerVisibleQuoteBreakdown,
+  getSpecialWrapperLabel,
+  isQuoteExpired,
+} from '@/lib/quotes';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -18,6 +26,7 @@ import {
   AlertCircle,
   Heart,
   FileText,
+  Package,
 } from 'lucide-react';
 import { InstagramIcon } from '@/components/InstagramIcon';
 
@@ -35,17 +44,45 @@ type QuoteProposalDocumentProps = {
   quote: PublicQuoteData;
   store: QuoteStoreBrand;
   compact?: boolean;
+  onSelectSpecialWrapper?: (option: SpecialWrapperOption) => void;
 };
 
 export default function QuoteProposalDocument({
   quote,
   store,
   compact = false,
+  onSelectSpecialWrapper,
 }: QuoteProposalDocumentProps) {
   const expired = isQuoteExpired(quote);
   const createdDateStr = quote.createdAt ? quote.createdAt.slice(0, 10) : '';
   const visibleBreakdown = getCustomerVisibleQuoteBreakdown(quote);
   const displayItems = visibleBreakdown.items;
+  const wrapperFeePerHundred =
+    quote.specialWrapperFeePerHundred ?? DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED;
+  const specialWrapperOption: SpecialWrapperOption = quote.specialWrapperOption || 'none';
+  const specialWrapperCalc = calculateSpecialWrapperFee(
+    quote.items || [],
+    specialWrapperOption,
+    wrapperFeePerHundred
+  );
+  const specialWrapperPreviewFee = calculateSpecialWrapperFee(
+    quote.items || [],
+    'acetate',
+    wrapperFeePerHundred
+  );
+  const specialWrapperAmount =
+    typeof quote.specialWrapperAmount === 'number'
+      ? quote.specialWrapperAmount
+      : specialWrapperCalc.amount;
+  const specialWrappersTermsText =
+    quote.specialWrappersTerms?.trim() || DEFAULT_SPECIAL_WRAPPERS_TERMS;
+  const canCustomerSelectWrapper = Boolean(
+    onSelectSpecialWrapper &&
+      specialWrapperPreviewFee.sweetUnits > 0 &&
+      quote.status !== 'approved' &&
+      quote.status !== 'declined' &&
+      !expired
+  );
 
   const cardTotal = quote.passCardFeeToCustomer
     ? calculateCardChargeWithFee(quote.totalAmount, quote.cardFeePercent || 4.99)
@@ -281,55 +318,61 @@ export default function QuoteProposalDocument({
                       </div>
                     )}
 
-                    {item.customDetails &&
-                      (item.customDetails.wrapperType ||
-                        item.customDetails.size ||
-                        item.customDetails.dough ||
-                        item.customDetails.fillings?.length ||
-                        item.customDetails.topping ||
-                        item.customDetails.extras?.length ||
-                        item.customDetails.cakeMessage) && (
+                    {((item.kind === 'sweets') ||
+                      (item.customDetails &&
+                        (item.customDetails.wrapperType ||
+                          item.customDetails.size ||
+                          item.customDetails.dough ||
+                          item.customDetails.fillings?.length ||
+                          item.customDetails.topping ||
+                          item.customDetails.extras?.length ||
+                          item.customDetails.cakeMessage))) && (
                         <div className="pt-2 border-t border-[#2E1609]/[0.06] pl-1 flex flex-wrap gap-x-4 gap-y-1 text-[11.5px] text-[#6A5545]">
-                          {item.customDetails.size && (
+                          {item.customDetails?.size && (
                             <span>
                               <strong className="text-[#241208]">Tamanho:</strong> {item.customDetails.size}
                             </span>
                           )}
-                          {item.customDetails.dough && (
+                          {item.customDetails?.dough && (
                             <span>
                               <strong className="text-[#241208]">Massa:</strong> {item.customDetails.dough}
                             </span>
                           )}
-                          {item.customDetails.fillings?.length ? (
+                          {item.customDetails?.fillings?.length ? (
                             <span>
                               <strong className="text-[#241208]">Recheios:</strong>{' '}
                               {item.customDetails.fillings.join(' + ')}
                             </span>
                           ) : null}
-                          {item.customDetails.topping && (
+                          {item.customDetails?.topping && (
                             <span>
                               <strong className="text-[#241208]">Cobertura:</strong>{' '}
                               {item.customDetails.topping}
                             </span>
                           )}
-                          {item.customDetails.extras?.length ? (
+                          {item.customDetails?.extras?.length ? (
                             <span>
                               <strong className="text-[#241208]">Adicionais:</strong>{' '}
                               {item.customDetails.extras.join(', ')}
                             </span>
                           ) : null}
-                          {item.customDetails.cakeMessage && (
+                          {item.customDetails?.cakeMessage && (
                             <span>
                               <strong className="text-[#241208]">Tema / Frase:</strong> &ldquo;
                               {item.customDetails.cakeMessage}&rdquo;
                             </span>
                           )}
-                          {item.customDetails.wrapperType && (
+                          {item.kind === 'sweets' ? (
+                            <span>
+                              <strong className="text-[#241208]">Forminhas:</strong>{' '}
+                              {getSpecialWrapperLabel(specialWrapperOption)}
+                            </span>
+                          ) : item.customDetails?.wrapperType ? (
                             <span>
                               <strong className="text-[#241208]">Forminhas:</strong>{' '}
                               {item.customDetails.wrapperType}
                             </span>
-                          )}
+                          ) : null}
                         </div>
                       )}
                   </div>
@@ -354,6 +397,14 @@ export default function QuoteProposalDocument({
                   <span>Produção especial</span>
                   <span className="font-medium text-[#241208] tabular-nums">
                     + {formatCurrency(visibleBreakdown.separateSurchargeAmount)}
+                  </span>
+                </div>
+              )}
+              {specialWrapperOption !== 'none' && specialWrapperAmount > 0 && (
+                <div className="flex items-center justify-between gap-6">
+                  <span>{getSpecialWrapperLabel(specialWrapperOption)}</span>
+                  <span className="font-medium text-[#241208] tabular-nums shrink-0">
+                    + {formatCurrency(specialWrapperAmount)}
                   </span>
                 </div>
               )}
@@ -517,6 +568,75 @@ export default function QuoteProposalDocument({
                 </p>
               </div>
             )}
+
+            <div className="quote-avoid-break sm:col-span-2 p-4 rounded-2xl bg-[#FCF9F4] border border-[#2E1609]/[0.07] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-[#241208] flex items-center gap-1.5">
+                  <Package className="w-3.5 h-3.5 text-[#C69255]" />
+                  <span>Forminhas Especiais</span>
+                </h4>
+                {specialWrapperOption !== 'none' && specialWrapperAmount > 0 && (
+                  <span className="text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full bg-[#FAF2E6] border border-[#E6C9A2] text-[#7A5124] tabular-nums">
+                    Incluído: + {formatCurrency(specialWrapperAmount)}
+                  </span>
+                )}
+              </div>
+
+              <p className="text-[11.5px] text-[#6A5545] leading-relaxed whitespace-pre-line">
+                {specialWrappersTermsText}
+              </p>
+
+              {canCustomerSelectWrapper && onSelectSpecialWrapper && (
+                <div className="no-print pt-2 border-t border-[#2E1609]/[0.07] space-y-2">
+                  <span className="text-[11px] font-medium text-[#5E4A3B] block">
+                    Deseja incluir forminhas especiais neste orçamento? ({specialWrapperPreviewFee.sweetUnits} doces ·{' '}
+                    {formatCurrency(wrapperFeePerHundred)} por cento):
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { id: 'none', label: 'Tradicional (inclusa)', extra: 0 },
+                        {
+                          id: 'acetate',
+                          label: 'Acetato (forneço as forminhas)',
+                          extra: specialWrapperPreviewFee.amount,
+                        },
+                        {
+                          id: 'floral',
+                          label: 'Florais / Pétalas (forneço as forminhas)',
+                          extra: specialWrapperPreviewFee.amount,
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = specialWrapperOption === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onSelectSpecialWrapper(opt.id)}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border transition-colors cursor-pointer inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-[#241208] text-white border-[#241208] shadow-2xs'
+                              : 'bg-white text-[#5E4A3B] border-[#2E1609]/[0.12] hover:border-[#C69255]'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {opt.extra > 0 && (
+                            <span
+                              className={`tabular-nums ${
+                                active ? 'text-[#DDA96D]' : 'text-[#8A5A2B]'
+                              }`}
+                            >
+                              +{formatCurrency(opt.extra)}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </section>
 

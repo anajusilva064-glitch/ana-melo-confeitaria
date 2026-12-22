@@ -163,7 +163,7 @@ export default function CustomOrderModal() {
   const wrapperOption = wrappers.find((w) => w.id === selectedWrapperId);
   const wrapperExtra =
     wrapperOption && wrapperOption.extraPrice > 0 && currentTotalSweetUnits > 0
-      ? wrapperOption.extraPrice * Math.max(1, Math.round(currentTotalSweetUnits / 100))
+      ? Math.round((currentTotalSweetUnits / 100) * wrapperOption.extraPrice * 100) / 100
       : 0;
 
   const sweetTotalPrice = Math.round((sweetsSubtotal + wrapperExtra) * 100) / 100;
@@ -961,7 +961,7 @@ export default function CustomOrderModal() {
                                     </span>
                                     {wrap.extraPrice > 0 && (
                                       <span className="block text-[11px] text-[#8A5A2B]">
-                                        +{formatCurrency(wrap.extraPrice)}/cento
+                                        Cliente fornece as forminhas · +{formatCurrency(wrap.extraPrice)}/cento
                                       </span>
                                     )}
                                   </span>

@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BlockedDate,
@@ -13,7 +12,6 @@ import {
 import { formatCurrency } from '@/lib/utils';
 import {
   DEFAULT_PARTNER_PORTAL_PACKAGES,
-  DEFAULT_PARTNER_STAFF_NAMES,
   formatPackageCompositionInline,
   resolvePartnerPortalConfig,
 } from '@/lib/partner-portal';
@@ -35,7 +33,6 @@ import {
   Plus,
   RefreshCw,
   Send,
-  UserCheck,
 } from 'lucide-react';
 
 type PortalOrderSummary = {
@@ -138,18 +135,9 @@ function formatSubmittedTimestamp(iso?: string): string {
 }
 
 export default function PartnerPortalClient({ token }: { token: string }) {
-  const searchParams = useSearchParams();
-  const staffFromUrl = (searchParams?.get('por') || '').trim().slice(0, 60);
-
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [portalData, setPortalData] = useState<PortalPayload | null>(null);
-
-  // Identidade de quem está registrando (salvo no celular)
-  const [selectedStaff, setSelectedStaff] = useState<string>('');
-  const [isChoosingStaff, setIsChoosingStaff] = useState<boolean>(false);
-  const [customStaffMode, setCustomStaffMode] = useState<boolean>(false);
-  const [customStaffInput, setCustomStaffInput] = useState<string>('');
 
   // Abas principais & Wizard passo a passo
   const [activeTab, setActiveTab] = useState<'new' | 'list'>('new');
@@ -176,8 +164,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [receiptOrder, setReceiptOrder] = useState<PortalOrderSummary | null>(null);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
-
-  const staffStorageKey = `ana_melo_partner_staff_${token}`;
 
   const goToStep = (next: WizardStep) => {
     setSubmitError(null);
@@ -276,10 +262,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
         mode: json.mode === 'local_preview' ? 'local_preview' : 'live',
         config: {
           partnerName: json.config?.partnerName || 'Parceiro Ana Melo',
-          staffNames:
-            Array.isArray(json.config?.staffNames) && json.config.staffNames.length > 0
-              ? json.config.staffNames
-              : DEFAULT_PARTNER_STAFF_NAMES,
+          staffNames: Array.isArray(json.config?.staffNames) ? json.config.staffNames : [],
           allowCustomStaffName: json.config?.allowCustomStaffName ?? true,
           unitPricePerSweet: Number(json.config?.unitPricePerSweet) || 1.29,
           packages:
@@ -303,51 +286,16 @@ export default function PartnerPortalClient({ token }: { token: string }) {
       if (hydrated.config.packages[0]?.id) {
         setPackageMode(hydrated.config.packages[0].id);
       }
-
-      try {
-        if (staffFromUrl) {
-          setSelectedStaff(staffFromUrl);
-          setIsChoosingStaff(false);
-          localStorage.setItem(staffStorageKey, staffFromUrl);
-        } else {
-          const savedStaff = localStorage.getItem(staffStorageKey);
-          const cleanSaved = savedStaff?.trim() || '';
-          const isStillValid =
-            cleanSaved &&
-            (hydrated.config.allowCustomStaffName ||
-              hydrated.config.staffNames.includes(cleanSaved));
-          if (isStillValid) {
-            setSelectedStaff(cleanSaved);
-            setIsChoosingStaff(false);
-          } else {
-            setIsChoosingStaff(true);
-          }
-        }
-      } catch {
-        setIsChoosingStaff(!staffFromUrl);
-      }
     } catch {
       setErrorMsg('Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.');
     } finally {
       setLoading(false);
     }
-  }, [token, staffStorageKey, staffFromUrl, hydrateFromLocalIfPreview]);
+  }, [token, hydrateFromLocalIfPreview]);
 
   useEffect(() => {
     void loadPortal();
   }, [loadPortal]);
-
-  const handleSelectStaff = (name: string) => {
-    const clean = name.trim();
-    if (!clean) return;
-    setSelectedStaff(clean);
-    setIsChoosingStaff(false);
-    setCustomStaffMode(false);
-    setCustomStaffInput('');
-    try {
-      localStorage.setItem(staffStorageKey, clean);
-    } catch {}
-  };
 
   const blockedMap = useMemo(() => {
     const map = new Map<string, BlockedDate>();
@@ -472,11 +420,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
   const handleSubmitOrder = async () => {
     setSubmitError(null);
 
-    if (!selectedStaff.trim()) {
-      setIsChoosingStaff(true);
-      setSubmitError('Primeiro selecione quem está registrando.');
-      return;
-    }
     if (!selectedDate) {
       goToStep(1);
       setSubmitError('Toque no dia da festa no calendário.');
@@ -494,7 +437,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          submittedBy: selectedStaff.trim(),
           eventName: eventName.trim(),
           scheduledDate: selectedDate,
           scheduledTime,
@@ -583,7 +525,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
           'Festa / Cliente': ord.eventName,
           Pacote: ord.packageType,
           'Valor (R$)': ord.totalAmount > 0 ? ord.totalAmount : 'A definir',
-          'Registrado por': ord.submittedBy || 'Planilha anterior',
           'Enviado em': formatSubmittedTimestamp(ord.submittedAt),
           Protocolo: ord.orderNumber,
           Observacoes: ord.notes || '',
@@ -688,9 +629,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
     );
   }
 
-  const showWizardChrome = Boolean(
-    selectedStaff && !isChoosingStaff && !receiptOrder && activeTab === 'new'
-  );
+  const showWizardChrome = Boolean(!receiptOrder && activeTab === 'new');
 
   return (
     <div className="min-h-[100dvh] bg-[#F6F1EA] text-[#241208] overflow-x-hidden">
@@ -709,23 +648,10 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                 {portalData.config.partnerName}
               </h1>
             </div>
-
-            {selectedStaff && !isChoosingStaff && (
-              <button
-                type="button"
-                onClick={() => setIsChoosingStaff(true)}
-                className="px-2.5 py-1.5 rounded-full bg-white border border-[#2E1609]/[0.1] text-[11px] font-semibold text-[#241208] inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
-                title="Trocar quem está registrando"
-              >
-                <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span className="max-w-[96px] truncate">{selectedStaff}</span>
-                <span className="text-[#9B6B36] text-[10px]">Trocar</span>
-              </button>
-            )}
           </div>
 
           {/* Abas principais */}
-          {selectedStaff && !isChoosingStaff && !receiptOrder && (
+          {!receiptOrder && (
             <div className="grid grid-cols-2 gap-1.5 bg-[#EFE8DF] p-1 rounded-2xl">
               <button
                 type="button"
@@ -790,85 +716,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
 
         {/* Conteúdo Principal */}
         <main className="flex-1 px-4 pt-4 pb-32">
-          {/* ============ PASSO 0: SELECIONAR QUEM ESTÁ REGISTRANDO ============ */}
-          {isChoosingStaff ? (
-            <section className="apple-card rounded-[26px] p-5 space-y-4">
-              <div className="space-y-1 text-center">
-                <div className="w-12 h-12 rounded-2xl bg-[#FAF2E6] border border-[#EED9BD] text-[#9B6B36] flex items-center justify-center mx-auto mb-2">
-                  <UserCheck className="w-6 h-6" />
-                </div>
-                <h2 className="text-lg font-semibold text-[#241208] tracking-[-0.02em]">
-                  Quem está registrando?
-                </h2>
-                <p className="text-xs text-[#7A6353] leading-relaxed">
-                  Toque no seu nome para começar. Ele fica salvo junto com o pedido.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {portalData.config.staffNames.map((person) => {
-                  const isCurrent = selectedStaff === person;
-                  return (
-                    <button
-                      key={person}
-                      type="button"
-                      onClick={() => handleSelectStaff(person)}
-                      className={`min-h-[54px] px-3.5 py-3 rounded-2xl border text-sm font-semibold transition-all active:scale-[0.98] cursor-pointer flex items-center justify-center gap-1.5 text-center ${
-                        isCurrent
-                          ? 'bg-[#241208] text-white border-[#241208] shadow-sm'
-                          : 'bg-white hover:bg-[#FAF4EC] text-[#241208] border-[#2E1609]/[0.12]'
-                      }`}
-                    >
-                      {isCurrent && <Check className="w-4 h-4 text-[#DDA96D] shrink-0" />}
-                      <span className="truncate">{person}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {portalData.config.allowCustomStaffName && (
-                <div className="pt-2 border-t border-[#2E1609]/[0.07]">
-                  {!customStaffMode ? (
-                    <button
-                      type="button"
-                      onClick={() => setCustomStaffMode(true)}
-                      className="w-full py-3 rounded-2xl border border-dashed border-[#C69255]/70 bg-[#FAF7F2] text-xs font-semibold text-[#8A5A2B] hover:bg-[#FAF2E6] cursor-pointer"
-                    >
-                      + Meu nome não está na lista (digitar)
-                    </button>
-                  ) : (
-                    <div className="space-y-2">
-                      <input
-                        type="text"
-                        autoFocus
-                        placeholder="Digite seu nome (ex: Fernanda)"
-                        value={customStaffInput}
-                        onChange={(e) => setCustomStaffInput(e.target.value)}
-                        className="w-full px-4 py-3 rounded-2xl apple-input text-base text-[#241208]"
-                      />
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          disabled={customStaffInput.trim().length < 2}
-                          onClick={() => handleSelectStaff(customStaffInput)}
-                          className="flex-1 py-3 rounded-full bg-[#241208] disabled:opacity-40 text-white text-sm font-semibold cursor-pointer"
-                        >
-                          Continuar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCustomStaffMode(false)}
-                          className="px-4 py-3 rounded-full bg-[#EFE8DF] text-[#5E4A3B] text-xs font-semibold cursor-pointer"
-                        >
-                          Voltar
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          ) : receiptOrder ? (
+          {receiptOrder ? (
             /* ============ TELA DE COMPROVANTE INSTANTÂNEO ============ */
             <section className="space-y-4">
               <div className="apple-card rounded-[28px] p-6 text-center space-y-4 border-emerald-200/80">
@@ -915,11 +763,7 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                       </strong>
                     </div>
                   )}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E1609]/[0.07]">
-                    <span className="text-[#7A6353]">Registrado por</span>
-                    <strong className="text-emerald-800">{receiptOrder.submittedBy}</strong>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-[#8E7765]">
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#2E1609]/[0.07] text-[11px] text-[#8E7765]">
                     <span>Data/hora do envio</span>
                     <span className="tabular-nums">
                       {formatSubmittedTimestamp(receiptOrder.submittedAt)}
@@ -1533,22 +1377,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                           </button>
                         </div>
                       </div>
-
-                      <div className="p-3.5 flex items-center justify-between gap-2">
-                        <div>
-                          <span className="text-[10.5px] uppercase tracking-[0.05em] text-[#8E7765] block">
-                            Registrado por
-                          </span>
-                          <strong className="text-sm text-emerald-800">{selectedStaff}</strong>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setIsChoosingStaff(true)}
-                          className="text-[11px] font-semibold text-[#9B6B36] hover:underline cursor-pointer"
-                        >
-                          Trocar
-                        </button>
-                      </div>
                     </div>
 
                     <div>
@@ -1657,16 +1485,9 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                           </div>
                           <div className="pt-1.5 mt-1 border-t border-[#2E1609]/[0.06] flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-[#8E7765]">
                             <span>
-                              {ord.submittedBy ? (
-                                <>
-                                  Por <strong className="text-[#5E4A3B]">{ord.submittedBy}</strong>
-                                  {ord.submittedAt
-                                    ? ` · ${formatSubmittedTimestamp(ord.submittedAt)}`
-                                    : ''}
-                                </>
-                              ) : (
-                                'Via planilha anterior'
-                              )}
+                              {ord.submittedAt
+                                ? `Enviado em ${formatSubmittedTimestamp(ord.submittedAt)}`
+                                : 'Registrado na agenda'}
                             </span>
                             <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
                               Na agenda
@@ -1695,7 +1516,6 @@ export default function PartnerPortalClient({ token }: { token: string }) {
                         </div>
                         <div className="text-[11px] text-[#7A6353] truncate">
                           {ord.packageType}
-                          {ord.submittedBy ? ` · Por ${ord.submittedBy}` : ''}
                         </div>
                       </div>
                       <span className="font-semibold text-[#5E4A3B] tabular-nums shrink-0">

@@ -7,14 +7,21 @@ import {
   QuoteDefaults,
   QuoteItem,
   Recipe,
+  SpecialWrapperOption,
   StoreSettings,
 } from '@/types';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { formatCurrency, getLocalDateString } from '@/lib/utils';
 
+export const DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED = 5;
+
+export const DEFAULT_SPECIAL_WRAPPERS_TERMS =
+  'Forminhas de acetato ou florais (pétalas): fornecidas pelo cliente, com acréscimo de R$ 5,00 a cada 100 doces.';
+
 export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
   defaultValidityDays: 7,
   weddingSurchargePercent: 20,
+  specialWrapperFeePerHundred: DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
   introMessage:
     'Uma seleção preparada especialmente para sua ocasião, com produção artesanal e atenção aos detalhes.',
   reservationTerms:
@@ -25,6 +32,7 @@ export const DEFAULT_QUOTE_DEFAULTS: QuoteDefaults = {
     'Retirada no ateliê, em horário combinado. O endereço será enviado após a confirmação da encomenda. Transporte em superfície plana, em local refrigerado e longe do sol.',
   cancellationTerms:
     'Ajustes de sabores ou quantidades podem ser solicitados com até 5 dias de antecedência. Em cancelamentos fora desse prazo, o sinal não é reembolsável.',
+  specialWrappersTerms: DEFAULT_SPECIAL_WRAPPERS_TERMS,
   footerNote: 'Para dúvidas ou ajustes, entre em contato pelo WhatsApp.',
 };
 
@@ -39,6 +47,10 @@ export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): 
       typeof custom?.weddingSurchargePercent === 'number' && custom.weddingSurchargePercent >= 0
         ? Math.min(200, Math.round(custom.weddingSurchargePercent * 10) / 10)
         : DEFAULT_QUOTE_DEFAULTS.weddingSurchargePercent,
+    specialWrapperFeePerHundred:
+      typeof custom?.specialWrapperFeePerHundred === 'number' && custom.specialWrapperFeePerHundred >= 0
+        ? Math.round(custom.specialWrapperFeePerHundred * 100) / 100
+        : DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
     introMessage:
       typeof custom?.introMessage === 'string' && custom.introMessage.trim()
         ? custom.introMessage
@@ -59,10 +71,79 @@ export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): 
       typeof custom?.cancellationTerms === 'string' && custom.cancellationTerms.trim()
         ? custom.cancellationTerms
         : DEFAULT_QUOTE_DEFAULTS.cancellationTerms,
+    specialWrappersTerms:
+      typeof custom?.specialWrappersTerms === 'string' && custom.specialWrappersTerms.trim()
+        ? custom.specialWrappersTerms
+        : DEFAULT_SPECIAL_WRAPPERS_TERMS,
     footerNote:
       typeof custom?.footerNote === 'string' && custom.footerNote.trim()
         ? custom.footerNote
         : DEFAULT_QUOTE_DEFAULTS.footerNote,
+  };
+}
+
+/** Soma o total de unidades de doces presentes nos itens do orçamento */
+export function countQuoteSweetUnits(items: QuoteItem[]): number {
+  let total = 0;
+  for (const item of items) {
+    if (!item) continue;
+    if (item.kind === 'sweets') {
+      total += Math.max(0, Number(item.quantity) || 0);
+      continue;
+    }
+    if (item.kind === 'cake') continue;
+    const titleLower = (item.title || '').toLowerCase();
+    if (titleLower.includes('meio cento')) {
+      total += Math.max(1, Number(item.quantity) || 1) * 50;
+    } else if (titleLower.includes('cento')) {
+      total += Math.max(1, Number(item.quantity) || 1) * 100;
+    } else if (
+      (titleLower.includes('doce') ||
+        titleLower.includes('brigadeiro') ||
+        titleLower.includes('beijinho') ||
+        titleLower.includes('trufa') ||
+        titleLower.includes('bombom')) &&
+      (item.unitLabel || '').toLowerCase() === 'un' &&
+      (Number(item.quantity) || 0) >= 10
+    ) {
+      total += Math.max(0, Number(item.quantity) || 0);
+    }
+  }
+  return Math.round(total);
+}
+
+export function getSpecialWrapperLabel(option?: SpecialWrapperOption): string {
+  if (option === 'acetate') return 'Forminhas de acetato (fornecidas pelo cliente)';
+  if (option === 'floral') return 'Forminhas florais / pétalas (fornecidas pelo cliente)';
+  return 'Forminhas tradicionais (inclusas)';
+}
+
+export function calculateSpecialWrapperFee(
+  items: QuoteItem[],
+  option?: SpecialWrapperOption,
+  feePerHundred: number = DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED
+): {
+  sweetUnits: number;
+  feePerHundred: number;
+  amount: number;
+  label: string;
+} {
+  const sweetUnits = countQuoteSweetUnits(items);
+  const safeFee = Math.max(0, Math.round((Number(feePerHundred) || DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED) * 100) / 100);
+  if (!option || option === 'none' || sweetUnits <= 0 || safeFee <= 0) {
+    return {
+      sweetUnits,
+      feePerHundred: safeFee,
+      amount: 0,
+      label: getSpecialWrapperLabel('none'),
+    };
+  }
+  const amount = Math.round((sweetUnits / 100) * safeFee * 100) / 100;
+  return {
+    sweetUnits,
+    feePerHundred: safeFee,
+    amount,
+    label: getSpecialWrapperLabel(option),
   };
 }
 
@@ -132,6 +213,8 @@ export function daysSinceIsoDate(iso?: string): number {
 export function calculateQuoteTotals(params: {
   items: QuoteItem[];
   surchargePercent?: number;
+  specialWrapperOption?: SpecialWrapperOption;
+  specialWrapperFeePerHundred?: number;
   discountType: 'fixed' | 'percent';
   discountValue: number;
   deliveryType: 'pickup' | 'delivery';
@@ -154,6 +237,13 @@ export function calculateQuoteTotals(params: {
 
   const subtotalWithSurcharge = Math.round((baseSubtotal + surchargeAmount) * 100) / 100;
 
+  const wrapperCalc = calculateSpecialWrapperFee(
+    params.items,
+    params.specialWrapperOption,
+    params.specialWrapperFeePerHundred ?? DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED
+  );
+  const specialWrapperAmount = wrapperCalc.amount;
+
   const rawDiscount = Math.max(0, Number(params.discountValue) || 0);
   const discountAmount =
     params.discountType === 'percent'
@@ -165,7 +255,7 @@ export function calculateQuoteTotals(params: {
 
   const totalAmount = Math.max(
     0,
-    Math.round((subtotalWithSurcharge - discountAmount + deliveryFee) * 100) / 100
+    Math.round((subtotalWithSurcharge + specialWrapperAmount - discountAmount + deliveryFee) * 100) / 100
   );
   const depositPercent = params.enableHalfDeposit ? Math.max(10, Math.min(90, params.depositPercent ?? 50)) : 100;
   const depositAmount = params.enableHalfDeposit
@@ -190,6 +280,8 @@ export function calculateQuoteTotals(params: {
     baseSubtotal,
     surchargePercent: safeSurchargePct,
     surchargeAmount,
+    specialWrapperSweetUnits: wrapperCalc.sweetUnits,
+    specialWrapperAmount,
     subtotal: subtotalWithSurcharge,
     discountAmount,
     deliveryFee,
@@ -199,6 +291,43 @@ export function calculateQuoteTotals(params: {
     remainingAmount,
     cardTotal,
     cardDeposit,
+  };
+}
+
+/** Recalcula uma proposta pública ao alternar a escolha de forminhas especiais (acetato ou florais/pétalas) */
+export function applyQuoteSpecialWrapperSelection(
+  quote: PublicQuoteData,
+  nextOption: SpecialWrapperOption
+): PublicQuoteData {
+  const feePerHundred = quote.specialWrapperFeePerHundred ?? DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED;
+  const prevWrapperAmount = Math.max(0, Number(quote.specialWrapperAmount) || 0);
+  const calc = calculateSpecialWrapperFee(quote.items || [], nextOption, feePerHundred);
+
+  // Recalcula a partir do total base sem a forminha anterior, preservando exatamente descontos/acréscimos/entrega
+  const totalWithoutWrapper = Math.max(
+    0,
+    Math.round((quote.totalAmount - prevWrapperAmount) * 100) / 100
+  );
+  const nextTotal = Math.max(
+    0,
+    Math.round((totalWithoutWrapper + calc.amount) * 100) / 100
+  );
+  const depositPercent = quote.enableHalfDeposit ? quote.depositPercent || 50 : 100;
+  const nextDeposit = quote.enableHalfDeposit
+    ? Math.round(nextTotal * (depositPercent / 100) * 100) / 100
+    : nextTotal;
+  const nextRemaining = quote.enableHalfDeposit
+    ? Math.max(0, Math.round((nextTotal - nextDeposit) * 100) / 100)
+    : 0;
+
+  return {
+    ...quote,
+    specialWrapperOption: nextOption,
+    specialWrapperFeePerHundred: feePerHundred,
+    specialWrapperAmount: calc.amount,
+    totalAmount: nextTotal,
+    depositAmount: nextDeposit,
+    remainingAmount: nextRemaining,
   };
 }
 
@@ -477,12 +606,24 @@ export function buildQuoteWhatsAppMessage(
     lines.push(`• ${item.title}: ${formatCurrency(item.totalPrice)}`);
   }
 
+  const specialWrapperAmt = Math.max(0, Number(quote.specialWrapperAmount) || 0);
+
   lines.push('');
-  if (visible.showSeparateSurcharge || quote.discountAmount > 0 || (quote.deliveryType === 'delivery' && quote.deliveryFee > 0)) {
+  if (
+    visible.showSeparateSurcharge ||
+    specialWrapperAmt > 0 ||
+    quote.discountAmount > 0 ||
+    (quote.deliveryType === 'delivery' && quote.deliveryFee > 0)
+  ) {
     lines.push(`Subtotal: ${formatCurrency(visible.subtotal)}`);
   }
   if (visible.showSeparateSurcharge && visible.separateSurchargeAmount > 0) {
     lines.push(`Produção especial: +${formatCurrency(visible.separateSurchargeAmount)}`);
+  }
+  if (specialWrapperAmt > 0 && quote.specialWrapperOption && quote.specialWrapperOption !== 'none') {
+    lines.push(
+      `${getSpecialWrapperLabel(quote.specialWrapperOption)}: +${formatCurrency(specialWrapperAmt)}`
+    );
   }
   if (quote.discountAmount > 0) {
     lines.push(`Desconto: -${formatCurrency(quote.discountAmount)}`);
@@ -537,6 +678,17 @@ export function buildOrderPayloadFromQuote(
 
   const fallbackDate = quote.eventDate || addDaysToDateStr(getLocalDateString(), 3);
   const notesParts = [`Originado do orçamento ${quote.quoteNumber}`];
+  if (
+    quote.specialWrapperOption &&
+    quote.specialWrapperOption !== 'none' &&
+    (quote.specialWrapperAmount || 0) > 0
+  ) {
+    notesParts.push(
+      `${getSpecialWrapperLabel(quote.specialWrapperOption)}: +${formatCurrency(
+        quote.specialWrapperAmount || 0
+      )}`
+    );
+  }
   if (quote.discountAmount > 0) {
     notesParts.push(`Desconto aplicado: ${formatCurrency(quote.discountAmount)}`);
   }

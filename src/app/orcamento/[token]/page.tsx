@@ -1,11 +1,16 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import QuoteProposalDocument, { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
-import { PublicQuoteData, Quote } from '@/types';
-import { formatDateBR, sanitizeQuoteForPublic } from '@/lib/quotes';
+import { PublicQuoteData, Quote, SpecialWrapperOption } from '@/types';
+import {
+  applyQuoteSpecialWrapperSelection,
+  formatDateBR,
+  getSpecialWrapperLabel,
+  sanitizeQuoteForPublic,
+} from '@/lib/quotes';
 import { downloadQuotePdf } from '@/lib/quote-pdf';
 import { formatCurrency } from '@/lib/utils';
 import {
@@ -25,6 +30,7 @@ export default function PublicQuotePage() {
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [quote, setQuote] = useState<PublicQuoteData | null>(null);
+  const [selectedWrapperOption, setSelectedWrapperOption] = useState<SpecialWrapperOption>('none');
   const [store, setStore] = useState<QuoteStoreBrand>({
     storeName: 'Ana Melo Confeitaria',
     tagline: 'Doces finos, gourmet e bolos artesanais sob encomenda',
@@ -53,7 +59,9 @@ export default function PublicQuotePage() {
         if (!active) return;
 
         if (res.ok && data?.success && data?.quote) {
-          setQuote(data.quote as PublicQuoteData);
+          const loaded = data.quote as PublicQuoteData;
+          setQuote(loaded);
+          setSelectedWrapperOption(loaded.specialWrapperOption || 'none');
           if (data.store) {
             setStore(data.store as QuoteStoreBrand);
           }
@@ -73,8 +81,13 @@ export default function PublicQuotePage() {
             ? list.find((q) => q?.publicToken === token)
             : undefined;
           if (localFound && active) {
-            setQuote(sanitizeQuoteForPublic(localFound));
-            const rawSettings = localStorage.getItem('ana_melo_settings');
+            const sanitized = sanitizeQuoteForPublic(localFound);
+            setQuote(sanitized);
+            setSelectedWrapperOption(sanitized.specialWrapperOption || 'none');
+            const rawSettings =
+              localStorage.getItem('ana_melo_settings_v7') ||
+              localStorage.getItem('ana_melo_settings_v6') ||
+              localStorage.getItem('ana_melo_settings');
             if (rawSettings) {
               const parsedSettings = JSON.parse(rawSettings);
               setStore({
@@ -107,11 +120,16 @@ export default function PublicQuotePage() {
     };
   }, [token]);
 
+  const effectiveQuote = useMemo(
+    () => (quote ? applyQuoteSpecialWrapperSelection(quote, selectedWrapperOption) : null),
+    [quote, selectedWrapperOption]
+  );
+
   const handleDownloadPdf = async () => {
-    if (!quote || downloadingPdf) return;
+    if (!effectiveQuote || downloadingPdf) return;
     setDownloadingPdf(true);
     try {
-      await downloadQuotePdf(quote, store);
+      await downloadQuotePdf(effectiveQuote, store);
     } finally {
       setDownloadingPdf(false);
     }
@@ -120,16 +138,26 @@ export default function PublicQuotePage() {
   const rawDigits = (store.whatsapp || '44999739472').replace(/\D/g, '');
   const fullWa = rawDigits.startsWith('55') ? rawDigits : `55${rawDigits}`;
 
-  const approveMessage = quote
-    ? `Olá. Visualizei a Proposta de Encomenda *${quote.quoteNumber}* (${formatCurrency(
-        quote.totalAmount
+  const wrapperApprovalNote =
+    effectiveQuote &&
+    effectiveQuote.specialWrapperOption &&
+    effectiveQuote.specialWrapperOption !== 'none' &&
+    (effectiveQuote.specialWrapperAmount || 0) > 0
+      ? ` — com ${getSpecialWrapperLabel(effectiveQuote.specialWrapperOption).toLowerCase()} (+${formatCurrency(
+          effectiveQuote.specialWrapperAmount || 0
+        )})`
+      : '';
+
+  const approveMessage = effectiveQuote
+    ? `Olá. Visualizei a Proposta de Encomenda *${effectiveQuote.quoteNumber}* (${formatCurrency(
+        effectiveQuote.totalAmount
       )}${
-        quote.eventDate ? ` · ${formatDateBR(quote.eventDate)}` : ''
-      }) e gostaria de confirmar a reserva da data.`
+        effectiveQuote.eventDate ? ` · ${formatDateBR(effectiveQuote.eventDate)}` : ''
+      }${wrapperApprovalNote}) e gostaria de confirmar a reserva da data.`
     : 'Olá. Gostaria de falar sobre minha Proposta de Encomenda.';
 
-  const questionMessage = quote
-    ? `Olá. Visualizei a Proposta de Encomenda *${quote.quoteNumber}* e gostaria de esclarecer uma dúvida.`
+  const questionMessage = effectiveQuote
+    ? `Olá. Visualizei a Proposta de Encomenda *${effectiveQuote.quoteNumber}* e gostaria de esclarecer uma dúvida.`
     : 'Olá. Gostaria de esclarecer uma dúvida sobre a proposta.';
 
   return (
@@ -218,7 +246,13 @@ export default function PublicQuotePage() {
           </div>
         ) : (
           <div className="space-y-5 apple-page-enter">
-            <QuoteProposalDocument quote={quote} store={store} />
+            {effectiveQuote && (
+              <QuoteProposalDocument
+                quote={effectiveQuote}
+                store={store}
+                onSelectSpecialWrapper={setSelectedWrapperOption}
+              />
+            )}
 
             {/* Ações no rodapé para desktop */}
             <div className="no-print hidden sm:flex items-center justify-between gap-3 p-4 rounded-[22px] bg-white/90 border border-[#2E1609]/[0.08] shadow-xs">

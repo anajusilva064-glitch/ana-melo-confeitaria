@@ -40,7 +40,6 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
-  Link2,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { generatePixPayload, validatePixKey, formatPixKey } from '@/lib/pix';
@@ -410,10 +409,8 @@ export default function AdminConfiguracoesPage() {
   const [copiedTestPix, setCopiedTestPix] = useState(false);
   const [copiedFormattedKey, setCopiedFormattedKey] = useState(false);
   const [copiedPartnerLink, setCopiedPartnerLink] = useState(false);
-  const [copiedStaffLink, setCopiedStaffLink] = useState<string | null>(null);
   const [isSavingPartnerPortal, setIsSavingPartnerPortal] = useState(false);
   const [partnerPortalSaveError, setPartnerPortalSaveError] = useState<string | null>(null);
-  const [newPartnerStaffName, setNewPartnerStaffName] = useState('');
   const [showCardGuide, setShowCardGuide] = useState(false);
 
   const partnerPortalConfig = resolvePartnerPortalConfig(formData.partnerPortal);
@@ -1404,145 +1401,6 @@ MERCADOPAGO_ACCESS_TOKEN=APP_USR-ou-TEST-...`}
                   </span>
                 </div>
               )}
-            </div>
-
-            {/* Responsáveis que aparecem para seleção */}
-            <div className="p-4 rounded-xl bg-[#FAF7F3] border border-[#E8D5C4] space-y-3">
-              <div>
-                <span className="font-semibold text-[#2E1609] block">
-                  Nomes dos Responsáveis do Parceiro (auditoria)
-                </span>
-                <span className="text-[11px] text-[#7A5A43]">
-                  Quem abrir pelo link geral escolhe o nome. Para pular essa etapa automaticamente, clique no ícone de link ao lado de cada nome e envie o link individual para a pessoa no WhatsApp.
-                </span>
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {partnerPortalConfig.staffNames.map((person) => {
-                  const isCopiedPerson = copiedStaffLink === person;
-                  return (
-                    <span
-                      key={person}
-                      className="inline-flex items-center gap-1.5 pl-3 pr-2 py-1.5 rounded-full bg-white border border-[#D5BFA8] text-[#2E1609] text-xs font-semibold"
-                    >
-                      <span>{person}</span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const personalUrl = `${getPartnerPortalUrl(partnerPortalConfig.token)}?por=${encodeURIComponent(person)}`;
-                          try {
-                            await navigator.clipboard.writeText(personalUrl);
-                            setCopiedStaffLink(person);
-                            showToast(`Link individual de "${person}" copiado!`);
-                            setTimeout(
-                              () => setCopiedStaffLink((prev) => (prev === person ? null : prev)),
-                              2500
-                            );
-                          } catch {}
-                        }}
-                        title={`Copiar link individual de ${person} (já abre identificado)`}
-                        className={`p-1 rounded-full transition-colors cursor-pointer ${
-                          isCopiedPerson
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'text-[#8C6A4A] hover:bg-[#FAF4EC] hover:text-[#2E1609]'
-                        }`}
-                        aria-label={`Copiar link individual de ${person}`}
-                      >
-                        {isCopiedPerson ? (
-                          <Check className="w-3 h-3" />
-                        ) : (
-                          <Link2 className="w-3 h-3" />
-                        )}
-                      </button>
-                      {partnerPortalConfig.staffNames.length > 1 && (
-                        <button
-                          type="button"
-                          disabled={isSavingPartnerPortal}
-                          onClick={() => {
-                            void updatePartnerPortal(
-                              {
-                                staffNames: partnerPortalConfig.staffNames.filter((n) => n !== person),
-                              },
-                              true,
-                              `"${person}" removido e salvo na nuvem.`
-                            );
-                          }}
-                          className="p-0.5 text-[#9A8472] hover:text-rose-600 cursor-pointer disabled:opacity-50"
-                          aria-label={`Remover ${person}`}
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      )}
-                    </span>
-                  );
-                })}
-              </div>
-
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  placeholder="Adicionar responsável (ex: Juliana, Marcos...)"
-                  value={newPartnerStaffName}
-                  onChange={(e) => setNewPartnerStaffName(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      const clean = newPartnerStaffName.trim();
-                      if (!clean) return;
-                      if (!partnerPortalConfig.staffNames.includes(clean)) {
-                        void updatePartnerPortal(
-                          {
-                            staffNames: [...partnerPortalConfig.staffNames, clean],
-                          },
-                          true,
-                          `Responsável "${clean}" salvo na nuvem!`
-                        );
-                      }
-                      setNewPartnerStaffName('');
-                    }
-                  }}
-                  className="flex-1 px-3 py-2 rounded-xl border border-[#D5BFA8] bg-white text-xs focus:outline-hidden focus:border-[#2E1609]"
-                />
-                <button
-                  type="button"
-                  disabled={isSavingPartnerPortal}
-                  onClick={() => {
-                    const clean = newPartnerStaffName.trim();
-                    if (!clean) return;
-                    if (!partnerPortalConfig.staffNames.includes(clean)) {
-                      void updatePartnerPortal(
-                        {
-                          staffNames: [...partnerPortalConfig.staffNames, clean],
-                        },
-                        true,
-                        `Responsável "${clean}" salvo na nuvem!`
-                      );
-                    }
-                    setNewPartnerStaffName('');
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-[#2E1609] hover:bg-[#1F1108] text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-60"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Adicionar</span>
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-3 pt-2 border-t border-[#E8D5C4]">
-                <span className="text-[11px] text-[#5A3821]">
-                  Permitir opção &ldquo;Outro nome&rdquo; caso alguém novo registre
-                </span>
-                <ElasticSwitch
-                  checked={partnerPortalConfig.allowCustomStaffName ?? true}
-                  onChange={(checked) => {
-                    void updatePartnerPortal(
-                      { allowCustomStaffName: checked },
-                      true,
-                      'Preferência salva na nuvem!'
-                    );
-                  }}
-                  ariaLabel="Permitir digitar outro nome no Portal do Parceiro"
-                />
-              </div>
             </div>
 
             {/* Pacotes pré-estabelecidos (100% editáveis) */}

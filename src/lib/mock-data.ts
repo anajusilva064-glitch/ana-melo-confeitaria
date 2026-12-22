@@ -262,8 +262,8 @@ export const initialCustomOptions: CustomOrderOption[] = [
   // Cardápio Oficial - Ana Melo Confeitaria
   // ========================================================
   { id: 'opt-wrap-1', type: 'wrapper', name: 'Forminha Tradicional 4 Pétalas (Inclusa)', description: 'Forminha clássica nas cores do evento (sem acréscimo)', extraPrice: 0, isAvailable: true },
-  { id: 'opt-wrap-2', type: 'wrapper', name: 'Forminhas de Acetato (+ R$ 5,00/cento)', description: 'O cliente deverá fornecer as forminhas, com acréscimo de R$ 5,00 por cento', extraPrice: 5.00, isAvailable: true },
-  { id: 'opt-wrap-3', type: 'wrapper', name: 'Forminhas Florais (+ R$ 5,00/cento)', description: 'O cliente deverá fornecer as forminhas, com acréscimo de R$ 5,00 por cento', extraPrice: 5.00, isAvailable: true },
+  { id: 'opt-wrap-2', type: 'wrapper', name: 'Forminhas de Acetato (Cliente fornece · + R$ 5,00/cento)', description: 'O cliente deverá fornecer as forminhas, com acréscimo de R$ 5,00 a cada 100 doces', extraPrice: 5.00, isAvailable: true },
+  { id: 'opt-wrap-3', type: 'wrapper', name: 'Forminhas Florais / Pétalas (Cliente fornece · + R$ 5,00/cento)', description: 'O cliente deverá fornecer as forminhas, com acréscimo de R$ 5,00 a cada 100 doces', extraPrice: 5.00, isAvailable: true },
 
   // ========================================================
   // 5. TAMANHOS DE BOLO

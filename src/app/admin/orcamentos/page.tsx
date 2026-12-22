@@ -10,9 +10,12 @@ import {
   QuoteDefaults,
   QuoteItem,
   QuoteStatus,
+  SpecialWrapperOption,
 } from '@/types';
 import {
   DEFAULT_QUOTE_DEFAULTS,
+  DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED,
+  DEFAULT_SPECIAL_WRAPPERS_TERMS,
   addDaysToDateStr,
   buildQuoteWhatsAppMessage,
   calculatePartyRecommendation,
@@ -20,6 +23,7 @@ import {
   daysSinceIsoDate,
   estimateQuoteInternalCost,
   formatDateBR,
+  getSpecialWrapperLabel,
   isQuoteExpired,
   resolveQuoteDefaults,
 } from '@/lib/quotes';
@@ -199,6 +203,7 @@ export default function AdminOrcamentosPage() {
   const [items, setItems] = useState<QuoteItem[]>([]);
   const [surchargePercentInput, setSurchargePercentInput] = useState('');
   const [surchargeEmbeddedInItems, setSurchargeEmbeddedInItems] = useState(true);
+  const [specialWrapperOption, setSpecialWrapperOption] = useState<SpecialWrapperOption>('none');
   const [discountType, setDiscountType] = useState<'fixed' | 'percent'>('fixed');
   const [discountValueInput, setDiscountValueInput] = useState('');
   const [deliveryType, setDeliveryType] = useState<'pickup' | 'delivery'>('pickup');
@@ -217,6 +222,9 @@ export default function AdminOrcamentosPage() {
   const [paymentTerms, setPaymentTerms] = useState(resolvedDefaults.paymentTerms);
   const [pickupCareTerms, setPickupCareTerms] = useState(resolvedDefaults.pickupCareTerms);
   const [cancellationTerms, setCancellationTerms] = useState(resolvedDefaults.cancellationTerms);
+  const [specialWrappersTerms, setSpecialWrappersTerms] = useState(
+    resolvedDefaults.specialWrappersTerms || DEFAULT_SPECIAL_WRAPPERS_TERMS
+  );
   const [footerNote, setFooterNote] = useState(resolvedDefaults.footerNote);
   const [internalNotes, setInternalNotes] = useState('');
   const [showTermsEditor, setShowTermsEditor] = useState(false);
@@ -229,7 +237,6 @@ export default function AdminOrcamentosPage() {
   // Doces
   const [sweetLineFilter, setSweetLineFilter] = useState<'all' | 'traditional' | 'gourmet' | 'fine'>('all');
   const [sweetDraftQtys, setSweetDraftQtys] = useState<Record<string, number>>({});
-  const [selectedWrapperId, setSelectedWrapperId] = useState('');
 
   // Bolo
   const cakeProductBase = useMemo(
@@ -243,7 +250,6 @@ export default function AdminOrcamentosPage() {
   const cakeFillings = useMemo(() => customOptions.filter((o) => o.type === 'filling' && o.isAvailable), [customOptions]);
   const cakeToppings = useMemo(() => customOptions.filter((o) => o.type === 'topping' && o.isAvailable), [customOptions]);
   const cakeExtras = useMemo(() => customOptions.filter((o) => o.type === 'extra' && o.isAvailable), [customOptions]);
-  const wrappers = useMemo(() => customOptions.filter((o) => o.type === 'wrapper' && o.isAvailable), [customOptions]);
 
   const sweetOptions = useMemo(() => {
     return customOptions.filter((o) => {
@@ -298,6 +304,13 @@ export default function AdminOrcamentosPage() {
           0,
           Math.min(200, Number(defaultsDraft.weddingSurchargePercent) || 0)
         ),
+        specialWrapperFeePerHundred: Math.max(
+          0,
+          Math.round(
+            (Number(defaultsDraft.specialWrapperFeePerHundred) ||
+              DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED) * 100
+          ) / 100
+        ),
       },
     });
     showToast('Textos e regras padrão salvos e sincronizados na nuvem!');
@@ -325,6 +338,7 @@ export default function AdminOrcamentosPage() {
     setItems([]);
     setSurchargePercentInput('');
     setSurchargeEmbeddedInItems(true);
+    setSpecialWrapperOption('none');
     setDiscountType('fixed');
     setDiscountValueInput('');
     setDeliveryType('pickup');
@@ -339,11 +353,11 @@ export default function AdminOrcamentosPage() {
     setPaymentTerms(defs.paymentTerms);
     setPickupCareTerms(defs.pickupCareTerms);
     setCancellationTerms(defs.cancellationTerms);
+    setSpecialWrappersTerms(defs.specialWrappersTerms || DEFAULT_SPECIAL_WRAPPERS_TERMS);
     setFooterNote(defs.footerNote);
     setInternalNotes('');
     setShowTermsEditor(false);
     setSweetDraftQtys({});
-    setSelectedWrapperId(wrappers[0]?.id || '');
     setCakeSizeId(cakeSizes[0]?.id || '');
     setCakeDoughId(cakeDoughs[0]?.id || '');
     setCakeFillingIds(cakeFillings[0]?.id ? [cakeFillings[0].id] : []);
@@ -366,6 +380,7 @@ export default function AdminOrcamentosPage() {
     setItems(q.items || []);
     setSurchargePercentInput(q.surchargePercent ? String(q.surchargePercent) : '');
     setSurchargeEmbeddedInItems(q.surchargeEmbeddedInItems !== false);
+    setSpecialWrapperOption(q.specialWrapperOption || 'none');
     setDiscountType(q.discountType || 'fixed');
     setDiscountValueInput(q.discountValue ? String(q.discountValue) : '');
     setDeliveryType(q.deliveryType || 'pickup');
@@ -380,6 +395,11 @@ export default function AdminOrcamentosPage() {
     setPaymentTerms(q.paymentTerms);
     setPickupCareTerms(q.pickupCareTerms);
     setCancellationTerms(q.cancellationTerms);
+    setSpecialWrappersTerms(
+      q.specialWrappersTerms ||
+        resolvedDefaults.specialWrappersTerms ||
+        DEFAULT_SPECIAL_WRAPPERS_TERMS
+    );
     setFooterNote(q.footerNote);
     setInternalNotes(q.internalNotes || '');
     setShowTermsEditor(false);
@@ -402,11 +422,16 @@ export default function AdminOrcamentosPage() {
     [parsedGuests]
   );
 
+  const specialWrapperFeePerHundred =
+    resolvedDefaults.specialWrapperFeePerHundred ?? DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED;
+
   const liveTotals = useMemo(
     () =>
       calculateQuoteTotals({
         items,
         surchargePercent: parsedSurchargePercent,
+        specialWrapperOption,
+        specialWrapperFeePerHundred,
         discountType,
         discountValue: parsedDiscountValue,
         deliveryType,
@@ -419,6 +444,8 @@ export default function AdminOrcamentosPage() {
     [
       items,
       parsedSurchargePercent,
+      specialWrapperOption,
+      specialWrapperFeePerHundred,
       discountType,
       parsedDiscountValue,
       deliveryType,
@@ -468,14 +495,9 @@ export default function AdminOrcamentosPage() {
     }
     const totalUnits = entries.reduce((s, e) => s + e.qty, 0);
     const sweetsSubtotal = entries.reduce((s, e) => s + e.qty * e.unitPrice, 0);
-    const wrapper = wrappers.find((w) => w.id === selectedWrapperId) || wrappers[0];
-    const wrapperExtra =
-      wrapper && wrapper.extraPrice > 0 && totalUnits > 0
-        ? wrapper.extraPrice * Math.max(1, Math.round(totalUnits / 100))
-        : 0;
-    const total = Math.round((sweetsSubtotal + wrapperExtra) * 100) / 100;
-    return { entries, totalUnits, wrapper, wrapperExtra, total };
-  }, [sweetDraftQtys, customOptions, wrappers, selectedWrapperId]);
+    const total = Math.round(sweetsSubtotal * 100) / 100;
+    return { entries, totalUnits, total };
+  }, [sweetDraftQtys, customOptions]);
 
   const handleAddSweetsItem = () => {
     if (sweetSelectionSummary.totalUnits <= 0) {
@@ -509,7 +531,7 @@ export default function AdminOrcamentosPage() {
       customDetails: {
         sweetPackageSize: `${sweetSelectionSummary.totalUnits} unidades`,
         selectedFlavors: flavorsList,
-        wrapperType: sweetSelectionSummary.wrapper?.name,
+        wrapperType: getSpecialWrapperLabel(specialWrapperOption),
       },
     };
 
@@ -675,6 +697,18 @@ export default function AdminOrcamentosPage() {
     const todayStr = getLocalDateString();
     const safeValidityDays = Math.max(1, Math.min(90, Number(validityDays) || 7));
     const validUntil = addDaysToDateStr(todayStr, safeValidityDays);
+    const resolvedWrapperLabel = getSpecialWrapperLabel(specialWrapperOption);
+    const normalizedItems: QuoteItem[] = items.map((it) =>
+      it.kind === 'sweets'
+        ? {
+            ...it,
+            customDetails: {
+              ...it.customDetails,
+              wrapperType: resolvedWrapperLabel,
+            },
+          }
+        : it
+    );
 
     const payload = {
       status: nextStatus || 'draft',
@@ -686,11 +720,14 @@ export default function AdminOrcamentosPage() {
       eventDate: eventDate || undefined,
       eventTime: eventTime || undefined,
       guestCount: parsedGuests > 0 ? parsedGuests : undefined,
-      items,
+      items: normalizedItems,
       subtotal: liveTotals.subtotal,
       surchargePercent: parsedSurchargePercent > 0 ? parsedSurchargePercent : undefined,
       surchargeAmount: liveTotals.surchargeAmount > 0 ? liveTotals.surchargeAmount : undefined,
       surchargeEmbeddedInItems: parsedSurchargePercent > 0 ? surchargeEmbeddedInItems : undefined,
+      specialWrapperOption,
+      specialWrapperFeePerHundred,
+      specialWrapperAmount: liveTotals.specialWrapperAmount,
       discountType,
       discountValue: parsedDiscountValue,
       discountAmount: liveTotals.discountAmount,
@@ -712,6 +749,7 @@ export default function AdminOrcamentosPage() {
       paymentTerms,
       pickupCareTerms,
       cancellationTerms,
+      specialWrappersTerms,
       footerNote,
       internalNotes: internalNotes.trim() || undefined,
       sentAt: nextStatus === 'sent' ? new Date().toISOString() : undefined,
@@ -1501,21 +1539,6 @@ export default function AdminOrcamentosPage() {
                         { id: 'fine', label: 'Finos' },
                       ]}
                     />
-
-                    {wrappers.length > 0 && (
-                      <AppleSelect
-                        size="sm"
-                        value={selectedWrapperId || wrappers[0]?.id || ''}
-                        onChange={setSelectedWrapperId}
-                        className="rounded-full"
-                        options={wrappers.map((w) => ({
-                          value: w.id,
-                          label: `Forminha: ${w.name}${
-                            w.extraPrice > 0 ? ` (+${formatCurrency(w.extraPrice)}/cento)` : ''
-                          }`,
-                        }))}
-                      />
-                    )}
                   </div>
 
                   <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
@@ -2027,6 +2050,64 @@ export default function AdminOrcamentosPage() {
                 </AnimatedCollapse>
               </div>
 
+              {/* Forminhas Especiais (Acetato ou Florais / Pétalas — cliente fornece) */}
+              <div
+                className={`p-3.5 rounded-2xl border space-y-2.5 transition-colors ${
+                  specialWrapperOption !== 'none'
+                    ? 'bg-[#FAF2E6]/80 border-[#E3C9A8]'
+                    : 'bg-[#FAF7F2] border-[#2E1609]/[0.07]'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <span className="font-semibold text-[#241208] block">
+                      Forminhas Especiais (Acetato ou Florais / Pétalas)
+                    </span>
+                    <span className="text-[10.5px] text-[#7A6353]">
+                      O cliente fornece as forminhas · acréscimo de{' '}
+                      <strong>{formatCurrency(specialWrapperFeePerHundred)}</strong> a cada 100 doces.
+                      O aviso já sai em todos os orçamentos e o cliente também pode marcar online.
+                    </span>
+                  </div>
+                  {liveTotals.specialWrapperAmount > 0 && (
+                    <span className="text-xs font-bold text-[#8A5A2B] tabular-nums shrink-0">
+                      + {formatCurrency(liveTotals.specialWrapperAmount)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { id: 'none', label: 'Tradicional (inclusa)' },
+                      { id: 'acetate', label: `Acetato (+${formatCurrency(specialWrapperFeePerHundred)}/cento)` },
+                      { id: 'floral', label: `Florais / Pétalas (+${formatCurrency(specialWrapperFeePerHundred)}/cento)` },
+                    ] as const
+                  ).map((opt) => {
+                    const active = specialWrapperOption === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setSpecialWrapperOption(opt.id)}
+                        className={`px-3 py-1.5 rounded-full text-[11px] font-semibold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#241208] text-white border-[#241208]'
+                            : 'bg-white text-[#5E4A3B] border-[#2E1609]/[0.1] hover:border-[#C69255]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                  {liveTotals.specialWrapperSweetUnits > 0 && (
+                    <span className="text-[10.5px] text-[#8E7765] ml-auto tabular-nums">
+                      Base: {liveTotals.specialWrapperSweetUnits} doces
+                    </span>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="font-semibold text-[#5A4435] block">Desconto</label>
@@ -2213,6 +2294,17 @@ export default function AdminOrcamentosPage() {
                           className="w-full px-3 py-2 rounded-xl apple-input"
                         />
                       </div>
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="font-semibold text-[#5A4435] block">
+                          Forminhas Especiais (exibido em todos os orçamentos)
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={specialWrappersTerms}
+                          onChange={(e) => setSpecialWrappersTerms(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl apple-input"
+                        />
+                      </div>
                     </div>
                     <div className="space-y-1">
                       <label className="font-semibold text-[#5A4435] block">Mensagem de rodapé</label>
@@ -2274,6 +2366,16 @@ export default function AdminOrcamentosPage() {
                     </span>
                     <span className="tabular-nums font-semibold">
                       + <RollingCurrency value={liveTotals.surchargeAmount} />
+                    </span>
+                  </div>
+                )}
+                {specialWrapperOption !== 'none' && liveTotals.specialWrapperAmount > 0 && (
+                  <div className="flex justify-between text-[#DDA96D]">
+                    <span className="truncate pr-2">
+                      {getSpecialWrapperLabel(specialWrapperOption)}
+                    </span>
+                    <span className="tabular-nums font-semibold shrink-0">
+                      + <RollingCurrency value={liveTotals.specialWrapperAmount} />
                     </span>
                   </div>
                 )}
@@ -2437,7 +2539,7 @@ export default function AdminOrcamentosPage() {
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="space-y-1">
               <label className="font-semibold text-[#241208] block">
                 Validade padrão da proposta (dias)
@@ -2476,7 +2578,32 @@ export default function AdminOrcamentosPage() {
                 className="w-full px-3.5 py-2.5 rounded-xl apple-input tabular-nums"
               />
               <span className="text-[10.5px] text-[#8E7765] block">
-                Sugerido automaticamente ao escolher &ldquo;Casamento / Bodas&rdquo; (embutido no valor dos itens).
+                Sugerido automaticamente ao escolher &ldquo;Casamento / Bodas&rdquo;.
+              </span>
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-[#241208] block">
+                Forminhas especiais (R$ por cento)
+              </label>
+              <input
+                type="number"
+                min="0"
+                step="0.5"
+                value={
+                  defaultsDraft.specialWrapperFeePerHundred ??
+                  DEFAULT_SPECIAL_WRAPPER_FEE_PER_HUNDRED
+                }
+                onChange={(e) =>
+                  setDefaultsDraft((prev) => ({
+                    ...prev,
+                    specialWrapperFeePerHundred: Math.max(0, parseFloat(e.target.value) || 0),
+                  }))
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl apple-input tabular-nums"
+              />
+              <span className="text-[10.5px] text-[#8E7765] block">
+                Valor por 100 doces para acetato ou florais/pétalas fornecidas pelo cliente.
               </span>
             </div>
           </div>
@@ -2547,6 +2674,20 @@ export default function AdminOrcamentosPage() {
                 value={defaultsDraft.cancellationTerms}
                 onChange={(e) =>
                   setDefaultsDraft((prev) => ({ ...prev, cancellationTerms: e.target.value }))
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl apple-input"
+              />
+            </div>
+
+            <div className="sm:col-span-2 space-y-1">
+              <label className="font-semibold text-[#241208] block">
+                Forminhas Especiais (aparece em todos os orçamentos)
+              </label>
+              <textarea
+                rows={2}
+                value={defaultsDraft.specialWrappersTerms ?? DEFAULT_SPECIAL_WRAPPERS_TERMS}
+                onChange={(e) =>
+                  setDefaultsDraft((prev) => ({ ...prev, specialWrappersTerms: e.target.value }))
                 }
                 className="w-full px-3.5 py-2.5 rounded-xl apple-input"
               />

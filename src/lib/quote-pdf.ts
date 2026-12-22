@@ -1,7 +1,13 @@
 import { jsPDF } from 'jspdf';
 import { PublicQuoteData } from '@/types';
 import { QuoteStoreBrand } from '@/components/QuoteProposalDocument';
-import { formatDateBR, getCustomerVisibleQuoteBreakdown, isQuoteExpired } from '@/lib/quotes';
+import {
+  DEFAULT_SPECIAL_WRAPPERS_TERMS,
+  formatDateBR,
+  getCustomerVisibleQuoteBreakdown,
+  getSpecialWrapperLabel,
+  isQuoteExpired,
+} from '@/lib/quotes';
 import { calculateCardChargeWithFee } from '@/lib/payment-fees';
 import { formatCurrency } from '@/lib/utils';
 
@@ -356,7 +362,12 @@ export async function generateQuotePdfDocument(
         text: cleanPdfText(`"${item.customDetails.cakeMessage}"`),
       });
     }
-    if (item.customDetails?.wrapperType) {
+    if (item.kind === 'sweets') {
+      specLines.push({
+        label: 'Forminhas',
+        text: cleanPdfText(getSpecialWrapperLabel(quote.specialWrapperOption || 'none')),
+      });
+    } else if (item.customDetails?.wrapperType) {
       specLines.push({
         label: 'Forminhas',
         text: cleanPdfText(item.customDetails.wrapperType),
@@ -505,8 +516,20 @@ export async function generateQuotePdfDocument(
     ? calculateCardChargeWithFee(quote.depositAmount, quote.cardFeePercent || 4.99)
     : { netAmount: quote.depositAmount, feeAmount: 0, grossAmount: quote.depositAmount };
 
+  const specialWrapperAmt =
+    quote.specialWrapperOption && quote.specialWrapperOption !== 'none'
+      ? Math.max(0, Number(quote.specialWrapperAmount) || 0)
+      : 0;
+  const specialWrapperPdfLabel =
+    quote.specialWrapperOption === 'acetate'
+      ? 'Forminhas de acetato (cliente fornece)'
+      : quote.specialWrapperOption === 'floral'
+      ? 'Forminhas florais (cliente fornece)'
+      : getSpecialWrapperLabel(quote.specialWrapperOption);
+
   const hasAdjustments =
     visibleBreakdown.showSeparateSurcharge ||
+    specialWrapperAmt > 0 ||
     quote.discountAmount > 0 ||
     quote.deliveryType === 'delivery';
   const hasDepositBox = quote.enableHalfDeposit && quote.totalAmount > 0;
@@ -515,6 +538,7 @@ export async function generateQuotePdfDocument(
   const adjustmentRowsCount =
     1 +
     (visibleBreakdown.showSeparateSurcharge ? 1 : 0) +
+    (specialWrapperAmt > 0 ? 1 : 0) +
     (quote.discountAmount > 0 ? 1 : 0) +
     (quote.deliveryType === 'delivery' ? 1 : 0);
   const summaryTopH = hasAdjustments ? Math.max(24, 9 + adjustmentRowsCount * 4.8) : 18;
@@ -532,15 +556,16 @@ export async function generateQuotePdfDocument(
   const pad = 6;
   let sy = y + 7.5;
 
-  // Esquerda: Subtotal / Produção especial / Desconto / Entrega (só exibe detalhes quando existem!)
+  // Esquerda: Subtotal / Produção especial / Forminhas especiais / Desconto / Entrega (só exibe detalhes quando existem!)
   if (hasAdjustments) {
+    const leftValX = marginX + 94;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.5);
     doc.setTextColor(...TEXT_BODY);
     doc.text('Subtotal', marginX + pad, sy);
     doc.setFont('helvetica', 'bold');
     doc.setTextColor(...ESPRESSO);
-    doc.text(cleanPdfText(formatCurrency(visibleBreakdown.subtotal)), marginX + 68, sy, {
+    doc.text(cleanPdfText(formatCurrency(visibleBreakdown.subtotal)), leftValX, sy, {
       align: 'right',
     });
 
@@ -553,10 +578,21 @@ export async function generateQuotePdfDocument(
       doc.setTextColor(...ESPRESSO);
       doc.text(
         cleanPdfText(`+ ${formatCurrency(visibleBreakdown.separateSurchargeAmount)}`),
-        marginX + 68,
+        leftValX,
         leftY,
         { align: 'right' }
       );
+      leftY += 4.8;
+    }
+    if (specialWrapperAmt > 0) {
+      doc.setFont('helvetica', 'normal');
+      doc.setTextColor(...TEXT_BODY);
+      doc.text(cleanPdfText(specialWrapperPdfLabel), marginX + pad, leftY);
+      doc.setFont('helvetica', 'bold');
+      doc.setTextColor(...ESPRESSO);
+      doc.text(cleanPdfText(`+ ${formatCurrency(specialWrapperAmt)}`), leftValX, leftY, {
+        align: 'right',
+      });
       leftY += 4.8;
     }
     if (quote.discountAmount > 0) {
@@ -570,7 +606,7 @@ export async function generateQuotePdfDocument(
         leftY
       );
       doc.setFont('helvetica', 'bold');
-      doc.text(cleanPdfText(`- ${formatCurrency(quote.discountAmount)}`), marginX + 68, leftY, {
+      doc.text(cleanPdfText(`- ${formatCurrency(quote.discountAmount)}`), leftValX, leftY, {
         align: 'right',
       });
       leftY += 4.8;
@@ -583,7 +619,7 @@ export async function generateQuotePdfDocument(
       doc.setTextColor(...ESPRESSO);
       doc.text(
         cleanPdfText(quote.deliveryFee > 0 ? formatCurrency(quote.deliveryFee) : 'Cortesia'),
-        marginX + 68,
+        leftValX,
         leftY,
         { align: 'right' }
       );
@@ -709,7 +745,10 @@ export async function generateQuotePdfDocument(
       ? `\nEndereço: ${store.address.trim()}`
       : '';
 
-  const infoBlocks: Array<{ title: string; body: string }> = [
+  const specialWrappersText =
+    quote.specialWrappersTerms?.trim() || DEFAULT_SPECIAL_WRAPPERS_TERMS;
+
+  const infoBlocks: Array<{ title: string; body: string; fullWidth?: boolean }> = [
     ...(quote.reservationTerms?.trim()
       ? [{ title: 'Sinal para Reserva', body: quote.reservationTerms.trim() }]
       : []),
@@ -727,6 +766,7 @@ export async function generateQuotePdfDocument(
     ...(quote.cancellationTerms?.trim()
       ? [{ title: 'Alterações e Cancelamentos', body: quote.cancellationTerms.trim() }]
       : []),
+    { title: 'Forminhas Especiais', body: specialWrappersText, fullWidth: true },
   ];
 
   if (infoBlocks.length > 0) {
@@ -736,10 +776,14 @@ export async function generateQuotePdfDocument(
     // Pré-calcula a primeira linha de blocos para não deixar o título órfão no fim da página!
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(8.1);
-    const firstLeftH = doc.splitTextToSize(cleanPdfText(infoBlocks[0].body), colW).length * 4.1;
-    const firstRightH = infoBlocks[1]
-      ? doc.splitTextToSize(cleanPdfText(infoBlocks[1].body), colW).length * 4.1
-      : 0;
+    const firstIsFull = Boolean(infoBlocks[0].fullWidth);
+    const firstLeftH =
+      doc.splitTextToSize(cleanPdfText(infoBlocks[0].body), firstIsFull ? contentW : colW).length *
+      4.1;
+    const firstRightH =
+      !firstIsFull && infoBlocks[1] && !infoBlocks[1].fullWidth
+        ? doc.splitTextToSize(cleanPdfText(infoBlocks[1].body), colW).length * 4.1
+        : 0;
     const firstPairH = Math.max(firstLeftH, firstRightH) + 12;
 
     ensureSpace(14 + firstPairH);
@@ -752,9 +796,50 @@ export async function generateQuotePdfDocument(
     doc.rect(marginX, y + 2, 14, 0.7, 'F');
     y += 9;
 
-    for (let i = 0; i < infoBlocks.length; i += 2) {
-      const left = infoBlocks[i];
-      const right = infoBlocks[i + 1];
+    const drawCleanInfoColumn = (
+      block: { title: string; body: string },
+      lines: string[],
+      bx: number,
+      width: number
+    ) => {
+      doc.setDrawColor(...LINE_SUBTLE);
+      doc.setLineWidth(0.25);
+      doc.line(bx, y, bx + width, y);
+      doc.setFillColor(...GOLD);
+      doc.rect(bx, y - 0.3, 10, 0.6, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.8);
+      doc.setTextColor(...ESPRESSO);
+      doc.text(cleanPdfText(block.title), bx, y + 5.5);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.1);
+      doc.setTextColor(...TEXT_BODY);
+      let ly = y + 10.2;
+      for (const line of lines) {
+        doc.text(line, bx, ly);
+        ly += 4.1;
+      }
+    };
+
+    let idx = 0;
+    while (idx < infoBlocks.length) {
+      const left = infoBlocks[idx];
+      if (left.fullWidth) {
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.1);
+        const fullLines = doc.splitTextToSize(cleanPdfText(left.body), contentW);
+        const rowH = 7.5 + fullLines.length * 4.1 + 4;
+        ensureSpace(rowH);
+        drawCleanInfoColumn(left, fullLines, marginX, contentW);
+        y += rowH + 2;
+        idx += 1;
+        continue;
+      }
+
+      const nextBlock = infoBlocks[idx + 1];
+      const right = nextBlock && !nextBlock.fullWidth ? nextBlock : undefined;
 
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.1);
@@ -766,32 +851,12 @@ export async function generateQuotePdfDocument(
 
       ensureSpace(rowH);
 
-      const drawCleanInfoColumn = (block: { title: string; body: string }, lines: string[], bx: number) => {
-        // Linha fina superior dourada + título elegante (muito mais chique que caixa fechada!)
-        doc.setDrawColor(...LINE_SUBTLE);
-        doc.setLineWidth(0.25);
-        doc.line(bx, y, bx + colW, y);
-        doc.setFillColor(...GOLD);
-        doc.rect(bx, y - 0.3, 10, 0.6, 'F');
-
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(8.8);
-        doc.setTextColor(...ESPRESSO);
-        doc.text(cleanPdfText(block.title), bx, y + 5.5);
-
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(8.1);
-        doc.setTextColor(...TEXT_BODY);
-        let ly = y + 10.2;
-        for (const line of lines) {
-          doc.text(line, bx, ly);
-          ly += 4.1;
-        }
-      };
-
-      drawCleanInfoColumn(left, leftLines, marginX);
+      drawCleanInfoColumn(left, leftLines, marginX, colW);
       if (right) {
-        drawCleanInfoColumn(right, rightLines, marginX + colW + colGap);
+        drawCleanInfoColumn(right, rightLines, marginX + colW + colGap, colW);
+        idx += 2;
+      } else {
+        idx += 1;
       }
 
       y += rowH + 2;

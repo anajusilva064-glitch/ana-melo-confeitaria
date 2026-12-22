@@ -482,6 +482,8 @@ export type QuoteStatus = 'draft' | 'sent' | 'approved' | 'declined' | 'expired'
 
 export type QuoteItemKind = 'sweets' | 'cake' | 'product' | 'custom';
 
+export type SpecialWrapperOption = 'none' | 'acetate' | 'floral';
+
 export type QuoteItem = {
   id: string;
   kind: QuoteItemKind;
@@ -498,11 +500,13 @@ export type QuoteItem = {
 export type QuoteDefaults = {
   defaultValidityDays: number; // padrão: 7 dias
   weddingSurchargePercent: number; // padrão: 20% para casamentos (produção intensiva)
+  specialWrapperFeePerHundred?: number; // padrão: R$ 5,00 a cada 100 doces (cliente fornece)
   introMessage: string;
   reservationTerms: string;
   paymentTerms: string;
   pickupCareTerms: string;
   cancellationTerms: string;
+  specialWrappersTerms?: string;
   footerNote: string;
 };
 
@@ -528,6 +532,9 @@ export type Quote = {
   surchargePercent?: number; // % extra opcional (ex: casamento / produção intensiva)
   surchargeAmount?: number; // valor em R$ do acréscimo
   surchargeEmbeddedInItems?: boolean; // padrão true: dilui discretamente no preço dos itens pro cliente
+  specialWrapperOption?: SpecialWrapperOption; // 'none' | 'acetate' | 'floral' (fornecidas pelo cliente)
+  specialWrapperFeePerHundred?: number; // padrão R$ 5,00 a cada 100 doces
+  specialWrapperAmount?: number; // valor em R$ calculado sobre o total de doces
   discountType: 'fixed' | 'percent';
   discountValue: number; // valor em R$ (fixed) ou % (percent)
   discountAmount: number; // valor efetivamente descontado em R$
@@ -553,6 +560,7 @@ export type Quote = {
   paymentTerms: string;
   pickupCareTerms: string;
   cancellationTerms: string;
+  specialWrappersTerms?: string;
   footerNote: string;
 
   // Controle interno CRM (NUNCA exposto no link público nem no PDF)

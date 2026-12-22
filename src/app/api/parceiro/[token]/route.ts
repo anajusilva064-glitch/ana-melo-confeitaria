@@ -266,13 +266,6 @@ export async function POST(
     const rawQuantity = baseQuantity + extraQuantity;
     const notes = String(body?.notes || '').trim().slice(0, 300);
 
-    if (!submittedBy || submittedBy.length < 2) {
-      return NextResponse.json(
-        { success: false, error: 'Selecione quem está registrando a encomenda.' },
-        { status: 400 }
-      );
-    }
-
     if (!eventName || eventName.length < 2) {
       return NextResponse.json(
         { success: false, error: 'Informe o nome da festa ou cliente.' },
@@ -354,7 +347,7 @@ export async function POST(
       const rawSummary = [
         eventName,
         quantityToDefine ? 'Quantidade a confirmar' : `${quantity} un`,
-        `Registrado por ${submittedBy}`,
+        submittedBy ? `Registrado por ${submittedBy}` : 'Via Portal do Parceiro',
         notes ? `Obs: ${notes}` : '',
       ]
         .filter(Boolean)
@@ -364,7 +357,7 @@ export async function POST(
         id: orderId,
         orderNumber,
         customerName: eventName,
-        customerPhone: `Portal Parceiro (${submittedBy})`,
+        customerPhone: submittedBy ? `Portal Parceiro (${submittedBy})` : 'Portal do Parceiro',
         isPreOrder: true,
         source: 'partner_excel',
         deliveryType: 'pickup',
@@ -386,13 +379,17 @@ export async function POST(
         paymentStatus: 'pending',
         paymentConfirmedByUser: false,
         orderStatus: 'received',
-        notes: combinedNotes || `Registrado via Portal do Parceiro por ${submittedBy}`,
+        notes:
+          combinedNotes ||
+          (submittedBy
+            ? `Registrado via Portal do Parceiro por ${submittedBy}`
+            : 'Registrado via Portal do Parceiro'),
         createdAt: nowIso,
         partnerInfo: {
           eventName,
           packageType: packageLabel,
           rawText: rawSummary,
-          submittedBy,
+          ...(submittedBy ? { submittedBy } : {}),
           submittedAt: nowIso,
           submittedVia: 'partner_portal',
         },
@@ -462,7 +459,7 @@ export async function POST(
         id: orderId,
         orderNumber: `#PP-${dayPart}${suffix}`,
         customerName: eventName,
-        customerPhone: `Portal Parceiro (${submittedBy})`,
+        customerPhone: submittedBy ? `Portal Parceiro (${submittedBy})` : 'Portal do Parceiro',
         isPreOrder: true,
         source: 'partner_excel',
         deliveryType: 'pickup',
@@ -484,13 +481,19 @@ export async function POST(
         paymentStatus: 'pending',
         paymentConfirmedByUser: false,
         orderStatus: 'received',
-        notes: combinedNotes || `Registrado via Portal do Parceiro por ${submittedBy}`,
+        notes:
+          combinedNotes ||
+          (submittedBy
+            ? `Registrado via Portal do Parceiro por ${submittedBy}`
+            : 'Registrado via Portal do Parceiro'),
         createdAt: nowIso,
         partnerInfo: {
           eventName,
           packageType: packageLabel,
-          rawText: `${eventName} · ${packageLabel} · Por ${submittedBy}`,
-          submittedBy,
+          rawText: submittedBy
+            ? `${eventName} · ${packageLabel} · Por ${submittedBy}`
+            : `${eventName} · ${packageLabel}`,
+          ...(submittedBy ? { submittedBy } : {}),
           submittedAt: nowIso,
           submittedVia: 'partner_portal',
         },
