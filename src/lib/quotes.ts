@@ -21,10 +21,16 @@ export const DEFAULT_SPECIAL_WRAPPERS_TERMS =
 export const DEFAULT_PREMIUM_PACKAGE_TITLE = 'Pacote Premium — Eventos Especiais';
 
 export const DEFAULT_PREMIUM_PACKAGE_NOTE =
-  'Produção diferenciada, com atenção especial aos detalhes, acabamento refinado, padronização e cuidado extra na apresentação de cada doce. Por exigir maior tempo de produção e dedicação em cada unidade, esta modalidade possui precificação especial, com acréscimo de {percent}% sobre os valores convencionais.';
+  'Produção diferenciada, com atenção especial aos detalhes, acabamento refinado, padronização e cuidado extra na apresentação de cada doce, preparada especialmente para eventos especiais.';
+
+const LEGACY_PREMIUM_PACKAGE_SENTENCE_REGEX =
+  /\s*Por exigir maior tempo de produ[cç][aã]o[\s\S]*?valores convencionais\.?/gi;
 
 export function formatPremiumPackageNote(template?: string, percent?: number): string {
-  const base = (template || '').trim() || DEFAULT_PREMIUM_PACKAGE_NOTE;
+  const cleanedRaw = (template || '')
+    .replace(LEGACY_PREMIUM_PACKAGE_SENTENCE_REGEX, '')
+    .trim();
+  const base = cleanedRaw || DEFAULT_PREMIUM_PACKAGE_NOTE;
   const pct = typeof percent === 'number' && percent > 0 ? percent : 30;
   const formattedPct = Number.isInteger(pct) ? String(pct) : String(pct).replace('.', ',');
   return base.replace(/\{percent\}/gi, formattedPct);
@@ -94,8 +100,9 @@ export function resolveQuoteDefaults(settings?: Partial<StoreSettings> | null): 
         ? custom.premiumPackageTitle
         : DEFAULT_PREMIUM_PACKAGE_TITLE,
     premiumPackageNote:
-      typeof custom?.premiumPackageNote === 'string' && custom.premiumPackageNote.trim()
-        ? custom.premiumPackageNote
+      typeof custom?.premiumPackageNote === 'string' &&
+      custom.premiumPackageNote.replace(LEGACY_PREMIUM_PACKAGE_SENTENCE_REGEX, '').trim()
+        ? custom.premiumPackageNote.replace(LEGACY_PREMIUM_PACKAGE_SENTENCE_REGEX, '').trim()
         : DEFAULT_PREMIUM_PACKAGE_NOTE,
     footerNote:
       typeof custom?.footerNote === 'string' && custom.footerNote.trim()
@@ -621,7 +628,7 @@ export function sanitizeQuoteForPublic(quote: Quote): PublicQuoteData {
   };
 }
 
-/** Gera texto minimalista e elegante pronto para envio pelo WhatsApp com o link da proposta */
+/** Gera texto acolhedor, limpo e elegante pronto para envio no WhatsApp junto com o link online e PDF */
 export function buildQuoteWhatsAppMessage(
   quote: Quote,
   settings: Pick<StoreSettings, 'storeName' | 'whatsapp'>,
@@ -631,24 +638,27 @@ export function buildQuoteWhatsAppMessage(
   const visible = getCustomerVisibleQuoteBreakdown(quote);
   const lines: string[] = [];
 
-  lines.push(firstName ? `Olá, ${firstName}.` : 'Olá.');
+  lines.push(firstName ? `Olá, ${firstName}! Tudo bem?` : 'Olá! Tudo bem?');
   lines.push(
-    `Segue sua Proposta de Encomenda da *${settings.storeName || 'Ana Melo Confeitaria'}* (${quote.quoteNumber}).`
+    `Preparamos com muito carinho o seu orçamento da *${settings.storeName || 'Ana Melo Confeitaria'}* (${quote.quoteNumber}):`
   );
   lines.push('');
 
   if (quote.eventLabel || quote.eventDate) {
     const eventParts: string[] = [];
     if (quote.eventLabel) eventParts.push(quote.eventLabel);
-    if (quote.eventDate) eventParts.push(formatDateBR(quote.eventDate));
-    if (quote.eventTime) eventParts.push(quote.eventTime);
-    lines.push(`*Ocasião:* ${eventParts.join(' · ')}`);
+    if (quote.eventDate) eventParts.push(`Data: ${formatDateBR(quote.eventDate)}`);
+    if (quote.eventTime) eventParts.push(`Horário: ${quote.eventTime}`);
+    lines.push(`*Evento:* ${eventParts.join(' · ')}`);
     lines.push('');
   }
 
-  lines.push('*Itens da Encomenda:*');
+  lines.push('*Resumo dos itens:*');
   for (const item of visible.items) {
     lines.push(`• ${item.title}: ${formatCurrency(item.totalPrice)}`);
+    if (item.description?.trim()) {
+      lines.push(`   _${item.description.trim()}_`);
+    }
   }
 
   const specialWrapperAmt = Math.max(0, Number(quote.specialWrapperAmount) || 0);
@@ -671,7 +681,7 @@ export function buildQuoteWhatsAppMessage(
     );
   }
   if (quote.discountAmount > 0) {
-    lines.push(`Desconto: -${formatCurrency(quote.discountAmount)}`);
+    lines.push(`Desconto especial: -${formatCurrency(quote.discountAmount)}`);
   }
   if (quote.deliveryType === 'delivery' && quote.deliveryFee > 0) {
     lines.push(`Entrega: ${formatCurrency(quote.deliveryFee)}`);
@@ -680,23 +690,23 @@ export function buildQuoteWhatsAppMessage(
   lines.push(`*Valor Total: ${formatCurrency(quote.totalAmount)}*`);
   if (quote.enableHalfDeposit && quote.depositAmount > 0) {
     lines.push(
-      `Sinal para Reserva (${quote.depositPercent}%): ${formatCurrency(quote.depositAmount)}`
+      `Sinal para reservar a data (${quote.depositPercent}%): *${formatCurrency(quote.depositAmount)}*`
     );
-    lines.push(`Saldo Restante: ${formatCurrency(quote.remainingAmount)}`);
+    lines.push(`Restante até a véspera: ${formatCurrency(quote.remainingAmount)}`);
   }
 
   if (quote.validUntil) {
-    lines.push(`Validade: até ${formatDateBR(quote.validUntil)}`);
+    lines.push(`Validade da proposta: até ${formatDateBR(quote.validUntil)}`);
   }
 
   if (publicUrl) {
     lines.push('');
-    lines.push('Visualizar proposta online:');
+    lines.push('Veja a proposta completa e todos os detalhes pelo link abaixo:');
     lines.push(publicUrl);
   }
 
   lines.push('');
-  lines.push('Para dúvidas ou ajustes, fico à disposição por aqui.');
+  lines.push('Qualquer dúvida ou ajuste nos sabores e quantidades, é só me chamar por aqui!');
 
   return lines.join('\n');
 }
